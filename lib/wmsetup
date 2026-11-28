@@ -74,6 +74,7 @@ menu Led			{wmapp /Apps/!Led}
 menu 'Limbo REPL'		{wmapp /Apps/!Repl}
 menu Forth			{wmapp /Apps/!Forth}
 menu Lisp			{wmapp /Apps/!Lisp}
+menu Miranda			{wmapp /Apps/!Mira}
 menu Edit			{wmapp /Apps/!Edit}
 menu Charon			{wmapp /Apps/!Web}
 menu NetSurf			{wmrun wm/netsurf}

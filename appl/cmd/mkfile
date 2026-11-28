@@ -107,6 +107,7 @@ TARG=\
 	mdb.dis\
 	memfs.dis\
 	metamorph.dis\
+	mira.dis\
 	mkdir.dis\
 	mntgen.dis\
 	mount.dis\
