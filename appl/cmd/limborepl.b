@@ -318,7 +318,7 @@ eval_input(s: string)
 		(ok, err) := try_compile_and_run("", 0);
 		if(!ok){
 			extra_incs = tl extra_incs;
-			sys->print("error: %s\n", err);
+			print_error(s, err);
 		}
 		return;
 	}
@@ -327,7 +327,7 @@ eval_input(s: string)
 		(ok, err) := try_compile_and_run("", 0);
 		if(!ok){
 			top_decls = tl top_decls;
-			sys->print("error: %s\n", err);
+			print_error(s, err);
 		}
 		return;
 	}
@@ -348,7 +348,7 @@ eval_input(s: string)
 		}
 		if(!ok){
 			stmts = tl stmts;
-			sys->print("error: %s\n", err);
+			print_error(s, err);
 		}
 		return;
 	}
@@ -364,11 +364,10 @@ eval_input(s: string)
 		stmt := ensure_semi(s);
 		(ok2, err2) := try_compile_and_run("\t" + stmt + "\n", 1);
 		if(!ok2){
-			# Show the more relevant error message
 			if(len err2 > 0)
-				sys->print("error: %s\n", err2);
+				print_error(s, err2);
 			else
-				sys->print("error: %s\n", err);
+				print_error(s, err);
 		}
 	}
 }
@@ -495,15 +494,105 @@ run_limbo_proc(epath, src, outpath: string, donec: chan of int)
 	donec <-= ok;
 }
 
+contains(s, sub: string): int
+{
+	if(len sub == 0) return 1;
+	if(len s < len sub) return 0;
+	for(i := 0; i <= len s - len sub; i++)
+		if(s[i:i + len sub] == sub)
+			return 1;
+	return 0;
+}
+
+find_str(s, sub: string): int
+{
+	if(len sub == 0 || len s < len sub) return -1;
+	for(i := 0; i <= len s - len sub; i++)
+		if(s[i:i + len sub] == sub)
+			return i;
+	return -1;
+}
+
 clean_err(raw, bpath: string): string
 {
-	# Strip "/tmp/repl_...b:NN: " prefix if present so errors read cleanly
-	s := trim(raw);
-	if(has_prefix(s, bpath + ":")){
-		i := len bpath + 1;
-		while(i < len s && s[i] >= '0' && s[i] <= '9') i++;
-		if(i < len s && s[i] == ':') i++;
-		s = trim(s[i:]);
+	# Strip "/tmp/repl_...b:NN: " prefix from EVERY diagnostic line
+	(nil, lines) := sys->tokenize(raw, "\n");
+	out := "";
+	pre := bpath + ":";
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0)
+			continue;
+		if(has_prefix(ln, pre)){
+			i := len pre;
+			while(i < len ln && ln[i] >= '0' && ln[i] <= '9') i++;
+			if(i < len ln && ln[i] == ':') i++;
+			ln = trim(ln[i:]);
+		}
+		if(len out > 0)
+			out += "\n";
+		out += ln;
 	}
-	return s;
+	return out;
+}
+
+extract_near_tok(err: string): string
+{
+	p := find_str(err, "near `");
+	if(p < 0)
+		return "";
+	p += 6;
+	q := p;
+	while(q < len err && err[q] != '`') q++;
+	if(q <= p)
+		return "";
+	return trim(err[p:q]);
+}
+
+print_error(input, err: string)
+{
+	(nil, lines) := sys->tokenize(err, "\n");
+	first := "";
+	for(l := lines; l != nil; l = tl l){
+		ln := trim(hd l);
+		if(len ln == 0) continue;
+		if(first == "") first = ln;
+		sys->print("error: %s\n", ln);
+	}
+
+	# Show offending input line with caret pointer when possible
+	tok := extract_near_tok(first);
+	first_in := input;
+	nl := find_str(input, "\n");
+	if(nl >= 0)
+		first_in = input[0:nl];
+	if(len tok > 0){
+		pos := find_str(first_in, tok);
+		if(pos >= 0){
+			sys->print("  %s\n", first_in);
+			pad := "  ";
+			for(i := 0; i < pos; i++)
+				pad += " ";
+			sys->print("%s^\n", pad);
+		}
+	}
+
+	# Context-aware Limbo hints
+	hint := "";
+	if(has_prefix(input, "fn ") && find_str(first_in, "(") < 0 && find_str(first_in, "{") >= 0)
+		hint = "Limbo function parameters use parentheses (), not braces {} — e.g. fn add1(n: int): int { return n + 1; }";
+	else if(contains(err, "no return") || contains(err, "return value") ||
+	        (has_prefix(input, "fn ") && !contains(input, "return")))
+		hint = "Limbo functions with a return type require an explicit 'return <expr>;' statement (no implicit return).";
+	else if(contains(err, "not declared"))
+		hint = "Declare variables with ':=' (e.g. x := 42), or load a module with ':use <mod>' (preloaded: sys, math, str).";
+	else if(contains(err, "incompatible type") || contains(err, "type clash") || contains(err, "cannot convert"))
+		hint = "Limbo has no implicit numeric conversions — use an explicit cast like 'real x', 'int x', or 'string x'.";
+	else if(contains(err, "not a function") || contains(err, "cannot call"))
+		hint = "Call module functions with '->' in Limbo (e.g. math->sqrt(2.0), str->toupper(\"hi\"), sys->print(\"%d\\n\", x)).";
+	else if(contains(err, "syntax error"))
+		hint = "Check parentheses (), braces {}, and semicolons ';' at the end of statements inside blocks.";
+
+	if(hint != "")
+		sys->print("  hint: %s\n", hint);
 }
