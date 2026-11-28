@@ -58,6 +58,25 @@ C_SBTH:     con int 16ra1a1aaff;
 # Font styles
 FS_REG, FS_BOLD, FS_ITAL, FS_MONO: con iota;
 
+# Document kinds
+DOC_PDF, DOC_MD, DOC_TXT, DOC_MAN: con iota;
+
+# Rich text line kinds (for MD, TXT, MAN)
+DL_TEXT, DL_H1, DL_H2, DL_H3, DL_CODE, DL_HR, DL_QUOTE: con iota;
+
+DocSpan: adt {
+	text: string;
+	style: int;
+	col: int;
+};
+
+DocLine: adt {
+	kind: int;
+	indent: int;
+	fsize: real;
+	spans: array of ref DocSpan;
+};
+
 # PDF object representation
 PdfObj: adt {
 	num: int;
@@ -79,17 +98,20 @@ PageInfo: adt {
 };
 
 PdfDoc: adt {
+	kind: int;
 	path: string;
 	name: string;
 	data: array of byte;
 	objs: array of ref PdfObj;
 	pages: array of ref PageInfo;
+	tpages: array of array of ref DocLine;
 };
 
 DirEntry: adt {
 	name: string;
 	path: string;
 	isdir: int;
+	dkind: int;	# DOC_PDF, DOC_MD, DOC_TXT, DOC_MAN
 };
 
 # 2D affine matrix [a b c d e f] -> x' = a*x + c*y + e, y' = b*x + d*y + f
@@ -149,6 +171,7 @@ prev_th := 0;
 
 # Hit rects
 r_btn_side, r_btn_prev, r_btn_next, r_btn_first, r_btn_last, r_btn_zout, r_btn_zin, r_btn_fit, r_btn_quit: Rect;
+r_q_doc, r_q_man, r_q_root: Rect;
 drag_mode := 0;	# 0=none, 1=vscroll, 2=pan
 pan_sx := 0;
 pan_sy := 0;
@@ -203,7 +226,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	display = ctxt.display;
 	init_resources();
 
-	win := wmclient->window(ctxt, "PDF Reader", Wmclient->Appl);
+	win := wmclient->window(ctxt, "Document Viewer", Wmclient->Appl);
 	sz := win.displayr.size();
 	ww := sz.x * 74 / 100;
 	wh := sz.y * 84 / 100;
@@ -229,13 +252,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 	load_dir(curdir);
 	if(startfile != "")
-		open_pdf(startfile);
+		open_doc(startfile);
 	else if(curdir == "/doc" && sys->stat("/doc/styx.pdf").t0 >= 0)
-		open_pdf("/doc/styx.pdf");
+		open_doc("/doc/styx.pdf");
 	else {
 		for(i := 0; i < len entries; i++){
-			if(!entries[i].isdir && has_suffix_ci(entries[i].name, ".pdf")){
-				open_pdf(entries[i].path);
+			if(!entries[i].isdir){
+				open_doc(entries[i].path);
 				break;
 			}
 		}
@@ -287,19 +310,30 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 run_selftest(path: string)
 {
-	(d, err) := load_pdf(path);
+	(d, err) := load_doc(path);
 	if(err != nil){
 		sys->fprint(sys->fildes(2), "pdf -t %s: FAIL: %s\n", path, err);
 		raise "fail:pdf";
 	}
-	tot_ops := 0;
-	for(i := 0; i < len d.pages; i++){
-		raw := get_page_stream(d, d.pages[i]);
-		toks := tokenize_content(raw);
-		tot_ops += len toks;
+	if(d.kind == DOC_PDF){
+		tot_ops := 0;
+		for(i := 0; i < len d.pages; i++){
+			raw := get_page_stream(d, d.pages[i]);
+			toks := tokenize_content(raw);
+			tot_ops += len toks;
+		}
+		sys->print("pdf -t %s: OK [PDF] (%d objs, %d pages, %d content tokens)\n",
+			path, len d.objs, len d.pages, tot_ops);
+	} else {
+		tot_lines := 0;
+		for(i := 0; i < len d.tpages; i++)
+			tot_lines += len d.tpages[i];
+		kname := "TXT";
+		if(d.kind == DOC_MD) kname = "MD";
+		else if(d.kind == DOC_MAN) kname = "MAN";
+		sys->print("pdf -t %s: OK [%s] (%d pages, %d lines)\n",
+			path, kname, len d.tpages, tot_lines);
 	}
-	sys->print("pdf -t %s: OK (%d objs, %d pages, %d content tokens)\n",
-		path, len d.objs, len d.pages, tot_ops);
 }
 
 init_resources()
@@ -445,6 +479,27 @@ contains_ci(s, sub: string): int
 	return 0;
 }
 
+is_man_path(p: string): int
+{
+	if(len p >= 5 && p[0:5] == "/man/")
+		return 1;
+	if(len p >= 3 && p[len p - 2] == '.' && p[len p - 1] >= '1' && p[len p - 1] <= '9')
+		return 1;
+	return 0;
+}
+
+is_readable_doc(dir, nm: string): int
+{
+	if(has_suffix_ci(nm, ".pdf")) return DOC_PDF;
+	if(has_suffix_ci(nm, ".md") || has_suffix_ci(nm, ".markdown")) return DOC_MD;
+	if(has_suffix_ci(nm, ".txt") || nm == "README" || nm == "NOTICE" || nm == "LICENSE" || nm == "CHANGES")
+		return DOC_TXT;
+	p := joinpath(dir, nm);
+	if(is_man_path(p) && nm != "INDEX" && nm != "mkfile")
+		return DOC_MAN;
+	return -1;
+}
+
 load_dir(dir: string)
 {
 	dir = cleanpath(dir);
@@ -463,9 +518,12 @@ load_dir(dir: string)
 		if(len nm == 0 || nm[0] == '.')
 			continue;
 		if((dirs[i].mode & Sys->DMDIR) != 0)
-			dlist = ref DirEntry(nm, joinpath(dir, nm), 1) :: dlist;
-		else if(has_suffix_ci(nm, ".pdf"))
-			flist = ref DirEntry(nm, joinpath(dir, nm), 0) :: flist;
+			dlist = ref DirEntry(nm, joinpath(dir, nm), 1, -1) :: dlist;
+		else {
+			dk := is_readable_doc(dir, nm);
+			if(dk >= 0)
+				flist = ref DirEntry(nm, joinpath(dir, nm), 0, dk) :: flist;
+		}
 	}
 	dlist = rev_entries(dlist);
 	flist = rev_entries(flist);
@@ -476,7 +534,7 @@ load_dir(dir: string)
 	entries = array[cnt] of ref DirEntry;
 	k := 0;
 	if(dir != "/")
-		entries[k++] = ref DirEntry("..", dirname(dir), 1);
+		entries[k++] = ref DirEntry("..", dirname(dir), 1, -1);
 	for(; dlist != nil; dlist = tl dlist)
 		entries[k++] = hd dlist;
 	for(; flist != nil; flist = tl flist)
@@ -557,9 +615,18 @@ read_all_file(path: string): (array of byte, string)
 	return (buf, nil);
 }
 
-open_pdf(path: string)
+doc_page_count(d: ref PdfDoc): int
 {
-	(d, err) := load_pdf(path);
+	if(d == nil)
+		return 0;
+	if(d.kind == DOC_PDF)
+		return len d.pages;
+	return len d.tpages;
+}
+
+open_doc(path: string)
+{
+	(d, err) := load_doc(path);
 	if(err != nil){
 		status_msg = "Error: " + err;
 		return;
@@ -570,14 +637,590 @@ open_pdf(path: string)
 	scroll_y = 0;
 	page_rendered = -1;
 	pageimg = nil;
-	status_msg = sys->sprint("Loaded %s (%d pages)", d.name, len d.pages);
+	status_msg = sys->sprint("Loaded %s (%d pages)", d.name, doc_page_count(d));
 }
 
-load_pdf(path: string): (ref PdfDoc, string)
+load_doc(path: string): (ref PdfDoc, string)
 {
 	(data, err) := read_all_file(path);
 	if(err != nil)
 		return (nil, err);
+	if(len data >= 5 && match_bytes(data, 0, "%PDF-"))
+		return load_pdf_bytes(path, data);
+
+	txt := string data;
+	kind := DOC_TXT;
+	if(has_suffix_ci(path, ".md") || has_suffix_ci(path, ".markdown"))
+		kind = DOC_MD;
+	else if(is_man_path(path) || (len txt >= 3 && (txt[0:3] == ".TH" || txt[0:3] == ".SH")))
+		kind = DOC_MAN;
+
+	lines: array of ref DocLine;
+	case kind {
+	DOC_MD  => lines = parse_markdown(txt);
+	DOC_MAN => lines = parse_man(txt);
+	*       => lines = parse_plaintext(txt);
+	}
+	tpages := paginate_lines(lines);
+	d := ref PdfDoc(kind, path, basename(path), data, array[0] of ref PdfObj, array[0] of ref PageInfo, tpages);
+	return (d, nil);
+}
+
+# --- Plain Text, Markdown & Man Page Parsers ---
+
+split_raw_lines(txt: string): array of string
+{
+	ll: list of string;
+	n := len txt;
+	s := 0;
+	for(i := 0; i <= n; i++){
+		if(i == n || txt[i] == '\n'){
+			e := i;
+			if(e > s && txt[e - 1] == '\r')
+				e--;
+			ll = txt[s:e] :: ll;
+			s = i + 1;
+		}
+	}
+	cnt := len ll;
+	out := array[cnt] of string;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd ll;
+		ll = tl ll;
+	}
+	return out;
+}
+
+expand_tabs(s: string): string
+{
+	out := "";
+	col := 0;
+	for(i := 0; i < len s; i++){
+		if(s[i] == '\t'){
+			sp := 4 - (col % 4);
+			for(k := 0; k < sp; k++)
+				out[len out] = ' ';
+			col += sp;
+		} else {
+			out[len out] = s[i];
+			col++;
+		}
+	}
+	return out;
+}
+
+trim_str(s: string): string
+{
+	a := 0;
+	b := len s;
+	while(a < b && (s[a] == ' ' || s[a] == '\t')) a++;
+	while(b > a && (s[b - 1] == ' ' || s[b - 1] == '\t')) b--;
+	return s[a:b];
+}
+
+wrap_plain(s: string, maxc: int): list of string
+{
+	if(len s <= maxc)
+		return s :: nil;
+	res: list of string;
+	while(len s > maxc){
+		cut := maxc;
+		while(cut > maxc / 2 && s[cut] != ' ')
+			cut--;
+		if(s[cut] != ' ')
+			cut = maxc;
+		res = s[0:cut] :: res;
+		while(cut < len s && s[cut] == ' ')
+			cut++;
+		s = s[cut:];
+	}
+	if(len s > 0)
+		res = s :: res;
+	# Reverse
+	out: list of string;
+	for(; res != nil; res = tl res)
+		out = hd res :: out;
+	return out;
+}
+
+parse_plaintext(txt: string): array of ref DocLine
+{
+	raw := split_raw_lines(txt);
+	dl: list of ref DocLine;
+	for(i := 0; i < len raw; i++){
+		ln := expand_tabs(raw[i]);
+		wl := wrap_plain(ln, 82);
+		for(; wl != nil; wl = tl wl){
+			sp := array[1] of { ref DocSpan(hd wl, FS_MONO, C_INK) };
+			dl = ref DocLine(DL_TEXT, 0, 10.5, sp) :: dl;
+		}
+	}
+	return rev_doclines(dl);
+}
+
+# Parse inline Markdown (**bold**, *italic*, `code`, [text](url)) into DocSpans
+parse_md_inline(s: string, base_style, base_col: int): array of ref DocSpan
+{
+	sl: list of ref DocSpan;
+	cur := "";
+	n := len s;
+	i := 0;
+	while(i < n){
+		# Bold **...**
+		if(i + 1 < n && s[i] == '*' && s[i+1] == '*'){
+			j := i + 2;
+			while(j + 1 < n && !(s[j] == '*' && s[j+1] == '*')) j++;
+			if(j + 1 < n){
+				if(len cur > 0){ sl = ref DocSpan(cur, base_style, base_col) :: sl; cur = ""; }
+				sl = ref DocSpan(s[i+2:j], FS_BOLD, base_col) :: sl;
+				i = j + 2;
+				continue;
+			}
+		}
+		# Inline code `...`
+		if(s[i] == '`'){
+			j := i + 1;
+			while(j < n && s[j] != '`') j++;
+			if(j < n){
+				if(len cur > 0){ sl = ref DocSpan(cur, base_style, base_col) :: sl; cur = ""; }
+				sl = ref DocSpan(s[i+1:j], FS_MONO, C_ACCENTFG) :: sl;
+				i = j + 1;
+				continue;
+			}
+		}
+		# Link [text](url)
+		if(s[i] == '['){
+			j := i + 1;
+			while(j < n && s[j] != ']') j++;
+			if(j + 1 < n && s[j+1] == '('){
+				k := j + 2;
+				while(k < n && s[k] != ')') k++;
+				if(k < n){
+					if(len cur > 0){ sl = ref DocSpan(cur, base_style, base_col) :: sl; cur = ""; }
+					sl = ref DocSpan(s[i+1:j], base_style, C_ACCENT) :: sl;
+					i = k + 1;
+					continue;
+				}
+			}
+		}
+		# Italic *...*
+		if(s[i] == '*' && (i + 1 < n && s[i+1] != ' ')){
+			j := i + 1;
+			while(j < n && s[j] != '*') j++;
+			if(j < n){
+				if(len cur > 0){ sl = ref DocSpan(cur, base_style, base_col) :: sl; cur = ""; }
+				sl = ref DocSpan(s[i+1:j], FS_ITAL, base_col) :: sl;
+				i = j + 1;
+				continue;
+			}
+		}
+		cur[len cur] = s[i++];
+	}
+	if(len cur > 0)
+		sl = ref DocSpan(cur, base_style, base_col) :: sl;
+	cnt := len sl;
+	out := array[cnt] of ref DocSpan;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd sl;
+		sl = tl sl;
+	}
+	return out;
+}
+
+wrap_spans(spans: array of ref DocSpan, kind, indent: int, fsize: real, maxc: int, acc: list of ref DocLine): list of ref DocLine
+{
+	if(len spans == 0)
+		return ref DocLine(kind, indent, fsize, array[0] of ref DocSpan) :: acc;
+
+	cur_spans: list of ref DocSpan;
+	cur_len := 0;
+
+	for(i := 0; i < len spans; i++){
+		sp := spans[i];
+		# Split span into words preserving spaces
+		t := sp.text;
+		p := 0;
+		while(p < len t){
+			q := p;
+			while(q < len t && t[q] != ' ') q++;
+			while(q < len t && t[q] == ' ') q++;
+			word := t[p:q];
+			if(cur_len > 0 && cur_len + len word > maxc){
+				acc = ref DocLine(kind, indent, fsize, rev_spans(cur_spans)) :: acc;
+				cur_spans = nil;
+				cur_len = 0;
+			}
+			cur_spans = ref DocSpan(word, sp.style, sp.col) :: cur_spans;
+			cur_len += len word;
+			p = q;
+		}
+	}
+	if(cur_spans != nil)
+		acc = ref DocLine(kind, indent, fsize, rev_spans(cur_spans)) :: acc;
+	return acc;
+}
+
+rev_spans(l: list of ref DocSpan): array of ref DocSpan
+{
+	cnt := len l;
+	out := array[cnt] of ref DocSpan;
+	for(i := cnt - 1; i >= 0; i--){
+		out[i] = hd l;
+		l = tl l;
+	}
+	return out;
+}
+
+rev_doclines(l: list of ref DocLine): array of ref DocLine
+{
+	cnt := len l;
+	out := array[cnt] of ref DocLine;
+	for(i := cnt - 1; i >= 0; i--){
+		out[i] = hd l;
+		l = tl l;
+	}
+	return out;
+}
+
+parse_markdown(txt: string): array of ref DocLine
+{
+	raw := split_raw_lines(txt);
+	dl: list of ref DocLine;
+	incode := 0;
+	for(i := 0; i < len raw; i++){
+		ln := raw[i];
+		tr := trim_str(ln);
+		if(len tr >= 3 && tr[0:3] == "```"){
+			incode = !incode;
+			if(!incode)
+				dl = ref DocLine(DL_TEXT, 0, 6.0, array[0] of ref DocSpan) :: dl;
+			continue;
+		}
+		if(incode){
+			wl := wrap_plain(expand_tabs(ln), 78);
+			for(; wl != nil; wl = tl wl){
+				sp := array[1] of { ref DocSpan(hd wl, FS_MONO, C_INK) };
+				dl = ref DocLine(DL_CODE, 12, 10.0, sp) :: dl;
+			}
+			continue;
+		}
+		if(len tr == 0){
+			dl = ref DocLine(DL_TEXT, 0, 8.0, array[0] of ref DocSpan) :: dl;
+			continue;
+		}
+		# Horizontal rule
+		if(tr == "---" || tr == "***" || tr == "___"){
+			dl = ref DocLine(DL_HR, 0, 10.0, array[0] of ref DocSpan) :: dl;
+			continue;
+		}
+		# Headings
+		if(len tr >= 2 && tr[0:2] == "# "){
+			dl = ref DocLine(DL_TEXT, 0, 6.0, array[0] of ref DocSpan) :: dl;
+			sp := parse_md_inline(trim_str(tr[2:]), FS_BOLD, C_INK);
+			dl = wrap_spans(sp, DL_H1, 0, 17.0, 48, dl);
+			continue;
+		}
+		if(len tr >= 3 && tr[0:3] == "## "){
+			dl = ref DocLine(DL_TEXT, 0, 6.0, array[0] of ref DocSpan) :: dl;
+			sp := parse_md_inline(trim_str(tr[3:]), FS_BOLD, C_INK);
+			dl = wrap_spans(sp, DL_H2, 0, 14.0, 58, dl);
+			continue;
+		}
+		if(len tr >= 4 && tr[0:4] == "### "){
+			dl = ref DocLine(DL_TEXT, 0, 4.0, array[0] of ref DocSpan) :: dl;
+			sp := parse_md_inline(trim_str(tr[4:]), FS_BOLD, C_INK);
+			dl = wrap_spans(sp, DL_H3, 0, 12.0, 68, dl);
+			continue;
+		}
+		# Blockquote
+		if(tr[0] == '>'){
+			body := trim_str(tr[1:]);
+			sp := parse_md_inline(body, FS_ITAL, C_MUTED);
+			dl = wrap_spans(sp, DL_QUOTE, 18, 10.5, 72, dl);
+			continue;
+		}
+		# Table line (monospace)
+		if(tr[0] == '|'){
+			wl := wrap_plain(tr, 80);
+			for(; wl != nil; wl = tl wl){
+				sp := array[1] of { ref DocSpan(hd wl, FS_MONO, C_INK) };
+				dl = ref DocLine(DL_CODE, 4, 9.5, sp) :: dl;
+			}
+			continue;
+		}
+		# Bullet list
+		if(len tr >= 2 && (tr[0] == '-' || tr[0] == '*') && tr[1] == ' '){
+			sp := parse_md_inline("•  " + trim_str(tr[2:]), FS_REG, C_INK);
+			dl = wrap_spans(sp, DL_TEXT, 16, 11.0, 74, dl);
+			continue;
+		}
+		# Normal paragraph line
+		sp := parse_md_inline(tr, FS_REG, C_INK);
+		dl = wrap_spans(sp, DL_TEXT, 0, 11.0, 78, dl);
+	}
+	return rev_doclines(dl);
+}
+
+# --- Inferno Manual Page (troff) Parser ---
+
+clean_troff(s: string): string
+{
+	out := "";
+	n := len s;
+	i := 0;
+	while(i < n){
+		if(s[i] == '\\' && i + 1 < n){
+			c := s[i+1];
+			if(c == '-' || c == '\\' || c == ' '){
+				out[len out] = c;
+				i += 2;
+				continue;
+			}
+			if(c == '&' || c == '|'){
+				i += 2;
+				continue;
+			}
+			if(c == 'f' && i + 2 < n){
+				i += 3;
+				continue;
+			}
+			if(c == '(' && i + 3 < n){
+				tok := s[i+2:i+4];
+				if(tok == "em") out += "--";
+				else if(tok == "en") out += "-";
+				else if(tok == "bu") out += "•";
+				else out += tok;
+				i += 4;
+				continue;
+			}
+			i += 2;
+			continue;
+		}
+		out[len out] = s[i++];
+	}
+	return out;
+}
+
+split_man_args(s: string): array of string
+{
+	al: list of string;
+	n := len s;
+	i := 0;
+	while(i < n){
+		while(i < n && (s[i] == ' ' || s[i] == '\t')) i++;
+		if(i >= n) break;
+		if(s[i] == '"'){
+			i++;
+			j := i;
+			while(j < n && s[j] != '"') j++;
+			al = clean_troff(s[i:j]) :: al;
+			i = j;
+			if(i < n) i++;
+		} else {
+			j := i;
+			while(j < n && s[j] != ' ' && s[j] != '\t') j++;
+			al = clean_troff(s[i:j]) :: al;
+			i = j;
+		}
+	}
+	cnt := len al;
+	out := array[cnt] of string;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd al;
+		al = tl al;
+	}
+	return out;
+}
+
+man_style_ch(c: int): int
+{
+	case c {
+	'B' => return FS_BOLD;
+	'I' => return FS_ITAL;
+	'L' => return FS_MONO;
+	}
+	return FS_REG;
+}
+
+parse_man(txt: string): array of ref DocLine
+{
+	raw := split_raw_lines(txt);
+	dl: list of ref DocLine;
+	para: list of ref DocSpan;
+	indent := 12;
+	inex := 0;
+
+	for(i := 0; i < len raw; i++){
+		ln := raw[i];
+		if(inex){
+			if(len ln >= 3 && ln[0:3] == ".EE"){
+				inex = 0;
+				dl = ref DocLine(DL_TEXT, 0, 6.0, array[0] of ref DocSpan) :: dl;
+				continue;
+			}
+			wl := wrap_plain(expand_tabs(clean_troff(ln)), 76);
+			for(; wl != nil; wl = tl wl){
+				sp := array[1] of { ref DocSpan(hd wl, FS_MONO, C_INK) };
+				dl = ref DocLine(DL_CODE, 20, 10.0, sp) :: dl;
+			}
+			continue;
+		}
+
+		if(len ln == 0){
+			if(para != nil){
+				dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+				para = nil;
+			}
+			dl = ref DocLine(DL_TEXT, 0, 8.0, array[0] of ref DocSpan) :: dl;
+			continue;
+		}
+
+		if(ln[0] == '.'){
+			# Parse macro name
+			j := 1;
+			while(j < len ln && ln[j] != ' ' && ln[j] != '\t') j++;
+			mac := ln[1:j];
+			rest := "";
+			if(j < len ln)
+				rest = trim_str(ln[j:]);
+
+			if(mac == "\\\"" || mac == "")
+				continue;
+
+			if(mac == "TH"){
+				if(para != nil){
+					dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+					para = nil;
+				}
+				args := split_man_args(rest);
+				hdr := clean_troff(rest);
+				if(len args >= 2)
+					hdr = args[0] + "(" + args[1] + ")";
+				sp := array[1] of { ref DocSpan(hdr, FS_BOLD, C_INK) };
+				dl = ref DocLine(DL_H1, 0, 17.0, sp) :: dl;
+				continue;
+			}
+			if(mac == "SH" || mac == "SS"){
+				if(para != nil){
+					dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+					para = nil;
+				}
+				dl = ref DocLine(DL_TEXT, 0, 6.0, array[0] of ref DocSpan) :: dl;
+				hk := DL_H2;
+				hs := 13.0;
+				if(mac == "SS"){ hk = DL_H3; hs = 11.5; }
+				sp := array[1] of { ref DocSpan(clean_troff(rest), FS_BOLD, C_INK) };
+				dl = ref DocLine(hk, 0, hs, sp) :: dl;
+				indent = 12;
+				continue;
+			}
+			if(mac == "PP" || mac == "LP" || mac == "P" || mac == "br"){
+				if(para != nil){
+					dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+					para = nil;
+				}
+				if(mac != "br")
+					dl = ref DocLine(DL_TEXT, 0, 7.0, array[0] of ref DocSpan) :: dl;
+				indent = 12;
+				continue;
+			}
+			if(mac == "TP" || mac == "IP"){
+				if(para != nil){
+					dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+					para = nil;
+				}
+				dl = ref DocLine(DL_TEXT, 0, 5.0, array[0] of ref DocSpan) :: dl;
+				if(mac == "IP" && len rest > 0){
+					args := split_man_args(rest);
+					if(len args > 0)
+						para = ref DocSpan(args[0] + "  ", FS_BOLD, C_INK) :: para;
+				}
+				indent = 24;
+				continue;
+			}
+			if(mac == "EX"){
+				if(para != nil){
+					dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+					para = nil;
+				}
+				inex = 1;
+				continue;
+			}
+			# Single-style font macros: .B .I .L
+			if(mac == "B" || mac == "I" || mac == "L"){
+				st := man_style_ch(mac[0]);
+				col := C_INK;
+				if(st == FS_MONO) col = C_ACCENTFG;
+				t := clean_troff(rest);
+				if(len t > 0)
+					para = ref DocSpan(t + " ", st, col) :: para;
+				continue;
+			}
+			# Alternating two-style font macros: .BR .RB .IR .RI .LR .RL .BI .IB .BL .LB
+			if(len mac == 2 && (mac[0] == 'B' || mac[0] == 'I' || mac[0] == 'L' || mac[0] == 'R') &&
+			                   (mac[1] == 'B' || mac[1] == 'I' || mac[1] == 'L' || mac[1] == 'R')){
+				st0 := man_style_ch(mac[0]);
+				st1 := man_style_ch(mac[1]);
+				args := split_man_args(rest);
+				for(a := 0; a < len args; a++){
+					st := st0;
+					if((a & 1) != 0) st = st1;
+					col := C_INK;
+					if(st == FS_MONO) col = C_ACCENTFG;
+					suf := "";
+					if(a + 1 == len args) suf = " ";
+					para = ref DocSpan(args[a] + suf, st, col) :: para;
+				}
+				continue;
+			}
+			continue;
+		}
+
+		# Regular body text line
+		t := clean_troff(ln);
+		if(len t > 0)
+			para = ref DocSpan(t + " ", FS_REG, C_INK) :: para;
+	}
+	if(para != nil)
+		dl = wrap_spans(rev_spans(para), DL_TEXT, indent, 11.0, 76, dl);
+	return rev_doclines(dl);
+}
+
+paginate_lines(lines: array of ref DocLine): array of array of ref DocLine
+{
+	# Paginate onto US Letter 612 x 792 pt sheets with 54 pt top/bottom margins (684 pt usable height)
+	MAX_Y: con 684.0;
+	pages: list of array of ref DocLine;
+	cur: list of ref DocLine;
+	y := 0.0;
+
+	for(i := 0; i < len lines; i++){
+		ln := lines[i];
+		lh := ln.fsize * 1.45;
+		if(ln.kind == DL_H1) lh = ln.fsize * 1.65;
+		else if(ln.kind == DL_HR) lh = 14.0;
+		if(y + lh > MAX_Y && cur != nil){
+			pages = rev_doclines(cur) :: pages;
+			cur = nil;
+			y = 0.0;
+		}
+		cur = ln :: cur;
+		y += lh;
+	}
+	if(cur != nil || pages == nil)
+		pages = rev_doclines(cur) :: pages;
+
+	cnt := len pages;
+	out := array[cnt] of array of ref DocLine;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd pages;
+		pages = tl pages;
+	}
+	return out;
+}
+
+load_pdf_bytes(path: string, data: array of byte): (ref PdfDoc, string)
+{
 	if(len data < 8 || !match_bytes(data, 0, "%PDF-"))
 		return (nil, "not a PDF file");
 
@@ -653,7 +1296,7 @@ load_pdf(path: string): (ref PdfDoc, string)
 		ol = tl ol;
 	}
 
-	d := ref PdfDoc(path, basename(path), data, objs, array[0] of ref PageInfo);
+	d := ref PdfDoc(DOC_PDF, path, basename(path), data, objs, array[0] of ref PageInfo, array[0] of array of ref DocLine);
 
 	# Build page list from /Type /Catalog -> /Pages, or fallback to all /Type /Page objects
 	root_pages := -1;
@@ -1320,9 +1963,78 @@ rgb_rgba(r, g, b: real): int
 	return (ri << 24) | (gi << 16) | (bi << 8) | 16rff;
 }
 
+render_text_page(d: ref PdfDoc, pno: int, zoom: int)
+{
+	if(d == nil || pno < 0 || pno >= len d.tpages)
+		return;
+	scale := real zoom / 100.0;
+	pw := int (612.0 * scale);
+	ph := int (792.0 * scale);
+	if(pw < 100) pw = 100;
+	if(ph < 100) ph = 100;
+
+	pageimg = nil;
+	pageimg = display.newimage(Rect((0, 0), (pw, ph)), display.image.chans, 0, Draw->White);
+	if(pageimg == nil)
+		return;
+	page_w = pw;
+	page_h = ph;
+	page_rendered = pno;
+	page_rendered_zoom = zoom;
+
+	margin_x := int (48.0 * scale);
+	y := int (48.0 * scale);
+	lines := d.tpages[pno];
+	for(i := 0; i < len lines; i++){
+		ln := lines[i];
+		lh := int (ln.fsize * 1.45 * scale);
+		if(ln.kind == DL_H1) lh = int (ln.fsize * 1.65 * scale);
+		else if(ln.kind == DL_HR) lh = int (14.0 * scale);
+
+		if(ln.kind == DL_HR){
+			ry := y + lh / 2;
+			pageimg.draw(Rect((margin_x, ry), (pw - margin_x, ry + 1)), c_border, nil, (0, 0));
+			y += lh;
+			continue;
+		}
+		if(ln.kind == DL_CODE){
+			pageimg.draw(Rect((margin_x, y - 1), (pw - margin_x, y + lh)), c_sidebg, nil, (0, 0));
+		} else if(ln.kind == DL_QUOTE){
+			qx := margin_x + int (6.0 * scale);
+			pageimg.draw(Rect((qx, y), (qx + 3, y + lh)), c_accent, nil, (0, 0));
+		}
+
+		x := margin_x + int (real ln.indent * scale);
+		eff_h := ln.fsize * scale * 0.90;
+		if(eff_h < 10.0) eff_h = 10.0;
+		if(eff_h > 28.0) eff_h = 28.0;
+
+		for(j := 0; j < len ln.spans; j++){
+			sp := ln.spans[j];
+			if(len sp.text == 0)
+				continue;
+			f := get_font(sp.style, eff_h);
+			col := display.color(sp.col);
+			pageimg.text((x, y), col, (0, 0), f, sp.text);
+			x += f.width(sp.text);
+		}
+		if(ln.kind == DL_H1){
+			ry := y + lh - int (4.0 * scale);
+			pageimg.draw(Rect((margin_x, ry), (pw - margin_x, ry + 1)), c_subbdr, nil, (0, 0));
+		}
+		y += lh;
+	}
+}
+
 render_page(d: ref PdfDoc, pno: int, zoom: int)
 {
-	if(d == nil || pno < 0 || pno >= len d.pages)
+	if(d == nil)
+		return;
+	if(d.kind != DOC_PDF){
+		render_text_page(d, pno, zoom);
+		return;
+	}
+	if(pno < 0 || pno >= len d.pages)
 		return;
 	pg := d.pages[pno];
 	scale := real zoom / 100.0;
@@ -1694,7 +2406,7 @@ draw_toolbar(img: ref Image, w: int)
 
 	pg_lbl := "0 / 0";
 	if(doc != nil)
-		pg_lbl = sys->sprint("%d / %d", cur_page + 1, len doc.pages);
+		pg_lbl = sys->sprint("%d / %d", cur_page + 1, doc_page_count(doc));
 	pw := f_uibd.width(pg_lbl);
 	img.draw(Rect((x, 7), (x + pw + 16, BAR_H - 7)), c_paper, nil, (0, 0));
 	stroke_rect(img, Rect((x, 7), (x + pw + 16, BAR_H - 7)), c_border);
@@ -1751,18 +2463,28 @@ draw_sidebar(img: ref Image, h: int)
 	img.draw(sr, c_sidebg, nil, (0, 0));
 	img.draw(Rect((SIDEBAR_W - 1, BAR_H), (SIDEBAR_W, h - STAT_H)), c_border, nil, (0, 0));
 
-	img.text((14, BAR_H + 10), c_muted, (0, 0), f_uibd, "DOCUMENTS");
+	img.text((12, BAR_H + 8), c_muted, (0, 0), f_uibd, "DOCUMENTS");
+
+	# Quick-jump pills: [/doc] [/man] [/]
+	qy := BAR_H + 28;
+	r_q_doc  = Rect((10, qy), (66, qy + 22));
+	r_q_man  = Rect((72, qy), (132, qy + 22));
+	r_q_root = Rect((138, qy), (214, qy + 22));
+	draw_qpill(img, r_q_doc,  "/doc", curdir == "/doc");
+	draw_qpill(img, r_q_man,  "/man", len curdir >= 4 && curdir[0:4] == "/man");
+	draw_qpill(img, r_q_root, "/ (md)", curdir == "/");
+
 	dp := curdir;
 	if(len dp > 24)
 		dp = "..." + dp[len dp - 21:];
-	img.text((14, BAR_H + 30), c_ink, (0, 0), f_ui, dp);
-	img.draw(Rect((0, BAR_H + 52), (SIDEBAR_W - 1, BAR_H + 53)), c_subbdr, nil, (0, 0));
+	img.text((12, BAR_H + 56), c_ink, (0, 0), f_ui, dp);
+	img.draw(Rect((0, BAR_H + 76), (SIDEBAR_W - 1, BAR_H + 77)), c_subbdr, nil, (0, 0));
 
 	act := "";
 	if(doc != nil)
 		act = doc.path;
 
-	y := BAR_H + 58;
+	y := BAR_H + 82;
 	maxy := h - STAT_H - 4;
 	for(i := side_top; i < len entries && y + SIDE_ROW <= maxy; i++){
 		e := entries[i];
@@ -1777,7 +2499,14 @@ draw_sidebar(img: ref Image, h: int)
 			if(len lbl > 23) lbl = lbl[0:21] + "..";
 			img.text((14, y + 4), c_ink, (0, 0), f_uibd, lbl);
 		} else {
-			img.draw(Rect((14, y + 8), (20, y + 16)), c_accent, nil, (0, 0));
+			dotc := c_accent;
+			case e.dkind {
+			DOC_PDF => dotc = display.color(int 16rdc2626ff);
+			DOC_MD  => dotc = c_accent;
+			DOC_TXT => dotc = display.color(int 16r0d9488ff);
+			DOC_MAN => dotc = display.color(int 16r7c3aedff);
+			}
+			img.draw(Rect((14, y + 8), (20, y + 16)), dotc, nil, (0, 0));
 			lbl := e.name;
 			if(len lbl > 22) lbl = lbl[0:20] + "..";
 			fg := c_ink;
@@ -1786,6 +2515,15 @@ draw_sidebar(img: ref Image, h: int)
 		}
 		y += SIDE_ROW;
 	}
+}
+
+draw_qpill(img: ref Image, r: Rect, lbl: string, active: int)
+{
+	bg := c_subbdr;
+	fg := c_ink;
+	if(active){ bg = c_accentbg; fg = c_accentfg; }
+	img.draw(r, bg, nil, (0, 0));
+	img.text((r.min.x + 8, r.min.y + 3), fg, (0, 0), f_uibd, lbl);
 }
 
 draw_viewport(img: ref Image, w, h: int)
@@ -1856,16 +2594,17 @@ draw_statusbar(img: ref Image, w, h: int)
 
 change_page(win: ref Window, np: int)
 {
-	if(doc == nil || len doc.pages == 0)
+	pc := doc_page_count(doc);
+	if(doc == nil || pc == 0)
 		return;
 	if(np < 0) np = 0;
-	if(np >= len doc.pages) np = len doc.pages - 1;
+	if(np >= pc) np = pc - 1;
 	if(np == cur_page)
 		return;
 	cur_page = np;
 	scroll_y = 0;
 	page_rendered = -1;
-	status_msg = sys->sprint("%s  —  Page %d of %d", doc.name, cur_page + 1, len doc.pages);
+	status_msg = sys->sprint("%s  —  Page %d of %d", doc.name, cur_page + 1, pc);
 	redraw(win);
 }
 
@@ -1883,12 +2622,13 @@ change_zoom(win: ref Window, delta: int)
 
 fit_width(win: ref Window)
 {
-	if(doc == nil || cur_page < 0 || cur_page >= len doc.pages || win.image == nil)
+	if(doc == nil || win.image == nil)
 		return;
-	pg := doc.pages[cur_page];
 	vr := get_view_rect(win.image.r.dx(), win.image.r.dy());
 	avail := vr.dx() - PAGE_PAD * 2;
-	pgw := pg.mbx1 - pg.mbx0;
+	pgw := 612.0;
+	if(doc.kind == DOC_PDF && cur_page >= 0 && cur_page < len doc.pages)
+		pgw = doc.pages[cur_page].mbx1 - doc.pages[cur_page].mbx0;
 	if(avail > 100 && pgw > 10.0){
 		nz := int (real avail * 100.0 / pgw);
 		if(nz < 60) nz = 60;
@@ -1936,7 +2676,7 @@ handle_ptr(win: ref Window, p: ref Pointer, prev_b: int)
 		} else {
 			maxy := page_h + PAGE_PAD * 2 - vr.dy();
 			if(maxy < 0) maxy = 0;
-			if(scroll_y >= maxy && doc != nil && cur_page + 1 < len doc.pages){
+			if(scroll_y >= maxy && doc != nil && cur_page + 1 < doc_page_count(doc)){
 				change_page(win, cur_page + 1);
 				return;
 			}
@@ -1987,7 +2727,7 @@ handle_ptr(win: ref Window, p: ref Pointer, prev_b: int)
 	}
 	if(lp.in(r_btn_last)){
 		if(doc != nil)
-			change_page(win, len doc.pages - 1);
+			change_page(win, doc_page_count(doc) - 1);
 		return;
 	}
 	if(lp.in(r_btn_zout)){
@@ -2007,15 +2747,32 @@ handle_ptr(win: ref Window, p: ref Pointer, prev_b: int)
 		exit;
 	}
 
+	# Sidebar quick-jump pills
+	if(show_side && lp.in(r_q_doc)){
+		load_dir("/doc");
+		redraw(win);
+		return;
+	}
+	if(show_side && lp.in(r_q_man)){
+		load_dir("/man/1");
+		redraw(win);
+		return;
+	}
+	if(show_side && lp.in(r_q_root)){
+		load_dir("/");
+		redraw(win);
+		return;
+	}
+
 	# Sidebar click
-	if(show_side && lx < SIDEBAR_W && ly >= BAR_H + 58 && ly < h - STAT_H){
-		idx := side_top + (ly - BAR_H - 58) / SIDE_ROW;
+	if(show_side && lx < SIDEBAR_W && ly >= BAR_H + 82 && ly < h - STAT_H){
+		idx := side_top + (ly - BAR_H - 82) / SIDE_ROW;
 		if(idx >= 0 && idx < len entries){
 			e := entries[idx];
 			if(e.isdir)
 				load_dir(e.path);
 			else
-				open_pdf(e.path);
+				open_doc(e.path);
 			redraw(win);
 		}
 		return;
@@ -2065,7 +2822,7 @@ handle_key(win: ref Window, k: int)
 		change_page(win, 0);
 	Keyboard->End =>
 		if(doc != nil)
-			change_page(win, len doc.pages - 1);
+			change_page(win, doc_page_count(doc) - 1);
 	'+' or '=' =>
 		change_zoom(win, 15);
 	'-' or '_' =>
