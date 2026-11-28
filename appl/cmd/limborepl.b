@@ -31,6 +31,9 @@ stmts: list of string;		# persisted variable bindings & assignments
 
 pid := 0;
 seq := 0;
+last_input := "";
+last_fix_line := 0;
+last_fix_text := "";
 
 init(nil: ref Draw->Context, nil: list of string)
 {
@@ -89,7 +92,10 @@ init(nil: ref Draw->Context, nil: list of string)
 		if(depth < 0)
 			depth = 0;
 
-		eval_input(trim(accum));
+		last_input = trim(accum);
+		last_fix_line = 0;
+		last_fix_text = "";
+		eval_input(last_input);
 		accum = "";
 	}
 }
@@ -146,13 +152,58 @@ handle_meta(cmd: string): int
 		return 1;
 	":help" or ":h" =>
 		sys->print("Limbo REPL commands:\n");
-		sys->print("  <expr>          Evaluate & print expression (e.g. 2 + 3 * 4, math->sqrt(2.0))\n");
-		sys->print("  x := <expr>     Bind variable for subsequent inputs\n");
+		sys->print("  <expr>              Evaluate & print expression (e.g. 2 + 3 * 4, math->sqrt(2.0))\n");
+		sys->print("  x := <expr>         Bind variable for subsequent inputs\n");
 		sys->print("  f(n: int): int { ... }   Define a top-level Limbo function\n");
-		sys->print("  :use <mod>      Include & load /module/<mod>.m (e.g. :use daytime)\n");
-		sys->print("  :show           Show current session declarations & bindings\n");
-		sys->print("  :reset          Clear all session definitions\n");
-		sys->print("  :quit / :q      Exit REPL\n");
+		sys->print("  :fix                Apply the suggested error fix & re-run last input\n");
+		sys->print("  :fix <n> <text>     Replace line <n> of last input & re-run\n");
+		sys->print("  :last / :l          Show last input & copy it to clipboard (Cmd/Alt+V)\n");
+		sys->print("  :use <mod>          Include & load /module/<mod>.m (e.g. :use daytime)\n");
+		sys->print("  :show               Show current session declarations & bindings\n");
+		sys->print("  :reset              Clear all session definitions\n");
+		sys->print("  :quit / :q          Exit REPL\n");
+	":last" or ":l" =>
+		if(last_input == ""){
+			sys->print("No previous input.\n");
+			return 0;
+		}
+		ls := split_lines_arr(last_input);
+		for(i := 0; i < len ls; i++)
+			sys->print("  %d | %s\n", i + 1, ls[i]);
+		if(put_snarf(last_input))
+			sys->print("Copied to clipboard (Cmd/Alt+V to paste, or use :fix <line> <new text>).\n");
+		else
+			sys->print("Use :fix <line> <new text> to edit a line and re-run.\n");
+	":fix" or ":f" =>
+		if(last_input == ""){
+			sys->print("No previous input to fix.\n");
+			return 0;
+		}
+		if(tl flds == nil){
+			if(last_fix_line <= 0 || last_fix_text == ""){
+				sys->print("No automatic fix available. Use :fix <line> <new text> (or :last to inspect).\n");
+				return 0;
+			}
+			apply_fix_and_eval(last_fix_line, last_fix_text);
+			return 0;
+		}
+		lno := int hd tl flds;
+		# Extract everything after ":fix <n> " preserving exact spacing
+		rest := trim(cmd[len op:]);
+		j := 0;
+		while(j < len rest && rest[j] >= '0' && rest[j] <= '9') j++;
+		newtxt := trim(rest[j:]);
+		if(lno <= 0 || newtxt == ""){
+			sys->print("usage: :fix <line> <new text>  (e.g. :fix 2 return n + 1;)\n");
+			return 0;
+		}
+		apply_fix_and_eval(lno, newtxt);
+	":retry" or ":r" =>
+		if(last_input == ""){
+			sys->print("No previous input.\n");
+			return 0;
+		}
+		eval_input(last_input);
 	":reset" =>
 		extra_incs = nil;
 		extra_mods = nil;
@@ -195,6 +246,38 @@ handle_meta(cmd: string): int
 		sys->print("Unknown command %s (try :help)\n", op);
 	}
 	return 0;
+}
+
+put_snarf(s: string): int
+{
+	fd := sys->open("/chan/snarf", Sys->OWRITE);
+	if(fd == nil)
+		return 0;
+	b := array of byte s;
+	sys->write(fd, b, len b);
+	return 1;
+}
+
+apply_fix_and_eval(lno: int, newtxt: string)
+{
+	ls := split_lines_arr(last_input);
+	if(lno < 1 || lno > len ls){
+		sys->print("Line %d out of range (last input has %d line(s)).\n", lno, len ls);
+		return;
+	}
+	ls[lno - 1] = newtxt;
+	rebuilt := "";
+	for(i := 0; i < len ls; i++){
+		if(i > 0) rebuilt += "\n";
+		rebuilt += ls[i];
+	}
+	last_input = rebuilt;
+	last_fix_line = 0;
+	last_fix_text = "";
+	sys->print("Re-running:\n");
+	for(i = 0; i < len ls; i++)
+		sys->print("  %d | %s\n", i + 1, ls[i]);
+	eval_input(last_input);
 }
 
 rev_strs(l: list of string): list of string
@@ -655,9 +738,12 @@ print_error(input: string, eline: int, err: string)
 	if(contains(first, "syntax error")){
 		(ckw, cfix) := check_cond_parens(src_line);
 		if(ckw != ""){
+			last_fix_line = eline;
+			last_fix_text = cfix;
 			sys->print("error (line %d): '%s' condition must be in parentheses ()\n", eline, ckw);
 			sys->print("  %d | %s\n", eline, src_line);
 			sys->print("  hint: Limbo requires parentheses around '%s' conditions -> %s\n", ckw, cfix);
+			sys->print("  (type :fix to apply, :fix <line> <text> to edit, or :last to copy)\n");
 			return;
 		}
 	}
@@ -671,9 +757,13 @@ print_error(input: string, eline: int, err: string)
 			if(len before > 0){
 				bl := before[len before - 1];
 				if(bl != ';' && bl != '{' && bl != '}' && bl != ':' && bl != ','){
+					fix := before + ";" + src_line[bpos:];
+					last_fix_line = eline;
+					last_fix_text = fix;
 					sys->print("error (line %d): missing ';' before '}'\n", eline);
 					sys->print("  %d | %s\n", eline, src_line);
-					sys->print("  hint: Add ';' before '}' -> %s;%s\n", before, src_line[bpos:]);
+					sys->print("  hint: Add ';' before '}' -> %s\n", fix);
+					sys->print("  (type :fix to apply, :fix <line> <text> to edit, or :last to copy)\n");
 					return;
 				}
 			}
@@ -689,14 +779,14 @@ print_error(input: string, eline: int, err: string)
 			last := pt[len pt - 1];
 			if(last != ';' && last != '{' && last != '}' && last != ':' && last != ',' && last != '\\'){
 				pnum := pl + 1;
+				fix := pt + ";";
+				last_fix_line = pnum;
+				last_fix_text = fix;
 				sys->print("error (line %d): missing ';' at end of statement\n", pnum);
 				pref := sys->sprint("  %d | ", pnum);
 				sys->print("%s%s\n", pref, in_lines[pl]);
-				pad := "";
-				for(i := 0; i < len pref + len in_lines[pl]; i++)
-					pad += " ";
-				sys->print("%s^\n", pad);
-				sys->print("  hint: Add ';' at the end of line %d -> %s;\n", pnum, pt);
+				sys->print("  hint: Add ';' at the end of line %d -> %s\n", pnum, fix);
+				sys->print("  (type :fix to apply, :fix <line> <text> to edit, or :last to copy)\n");
 				return;
 			}
 		}
@@ -746,4 +836,5 @@ print_error(input: string, eline: int, err: string)
 
 	if(hint != "")
 		sys->print("  hint: %s\n", hint);
+	sys->print("  (type :fix <line> <text> to edit a line, or :last to copy)\n");
 }
