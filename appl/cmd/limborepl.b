@@ -630,6 +630,30 @@ print_error(input: string, eline: int, err: string)
 	if(eline > len in_lines) eline = len in_lines;
 	src_line := in_lines[eline - 1];
 
+	# Detect missing semicolon on previous line when parser fails on '}' or next statement
+	tok := extract_near_tok(first);
+	if(contains(first, "syntax error") && eline > 1){
+		pl := eline - 2;
+		while(pl >= 0 && len trim(in_lines[pl]) == 0)
+			pl--;
+		if(pl >= 0){
+			pt := trim(in_lines[pl]);
+			last := pt[len pt - 1];
+			if(last != ';' && last != '{' && last != '}' && last != ':' && last != ',' && last != '\\'){
+				pnum := pl + 1;
+				sys->print("error (line %d): missing ';' at end of statement\n", pnum);
+				pref := sys->sprint("  %d | ", pnum);
+				sys->print("%s%s\n", pref, in_lines[pl]);
+				pad := "";
+				for(i := 0; i < len pref + len in_lines[pl]; i++)
+					pad += " ";
+				sys->print("%s^\n", pad);
+				sys->print("  hint: Add ';' at the end of line %d -> %s;\n", pnum, pt);
+				return;
+			}
+		}
+	}
+
 	# Print primary error (skip noisy cascading syntax errors after the first)
 	if(len in_lines > 1)
 		sys->print("error (line %d): %s\n", eline, first);
@@ -637,7 +661,6 @@ print_error(input: string, eline: int, err: string)
 		sys->print("error: %s\n", first);
 
 	# Show exact offending line with caret pointer under the token
-	tok := extract_near_tok(first);
 	prefix := "  ";
 	if(len in_lines > 1)
 		prefix = sys->sprint("  %d | ", eline);
