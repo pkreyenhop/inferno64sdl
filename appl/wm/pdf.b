@@ -59,7 +59,7 @@ C_SBTH:     con int 16ra1a1aaff;
 FS_REG, FS_BOLD, FS_ITAL, FS_MONO: con iota;
 
 # Document kinds
-DOC_PDF, DOC_MD, DOC_TXT, DOC_MAN: con iota;
+DOC_PDF, DOC_MD, DOC_TXT, DOC_MAN, DOC_CODE: con iota;
 
 # Rich text line kinds (for MD, TXT, MAN)
 DL_TEXT, DL_H1, DL_H2, DL_H3, DL_CODE, DL_HR, DL_QUOTE: con iota;
@@ -171,7 +171,7 @@ prev_th := 0;
 
 # Hit rects
 r_btn_side, r_btn_prev, r_btn_next, r_btn_first, r_btn_last, r_btn_zout, r_btn_zin, r_btn_fit, r_btn_quit: Rect;
-r_q_doc, r_q_man, r_q_root: Rect;
+r_q_doc, r_q_man, r_q_appl, r_q_root: Rect;
 drag_mode := 0;	# 0=none, 1=vscroll, 2=pan
 pan_sx := 0;
 pan_sy := 0;
@@ -331,6 +331,7 @@ run_selftest(path: string)
 		kname := "TXT";
 		if(d.kind == DOC_MD) kname = "MD";
 		else if(d.kind == DOC_MAN) kname = "MAN";
+		else if(d.kind == DOC_CODE) kname = "CODE";
 		sys->print("pdf -t %s: OK [%s] (%d pages, %d lines)\n",
 			path, kname, len d.tpages, tot_lines);
 	}
@@ -488,14 +489,29 @@ is_man_path(p: string): int
 	return 0;
 }
 
+is_mkfile_name(nm: string): int
+{
+	if(nm == "mkfile" || nm == "mkconfig")
+		return 1;
+	if(len nm >= 7 && nm[0:7] == "mkfile-")
+		return 1;
+	return 0;
+}
+
+is_code_file(nm: string): int
+{
+	return has_suffix_ci(nm, ".b") || has_suffix_ci(nm, ".m") || is_mkfile_name(nm);
+}
+
 is_readable_doc(dir, nm: string): int
 {
 	if(has_suffix_ci(nm, ".pdf")) return DOC_PDF;
 	if(has_suffix_ci(nm, ".md") || has_suffix_ci(nm, ".markdown")) return DOC_MD;
+	if(is_code_file(nm)) return DOC_CODE;
 	if(has_suffix_ci(nm, ".txt") || nm == "README" || nm == "NOTICE" || nm == "LICENSE" || nm == "CHANGES")
 		return DOC_TXT;
 	p := joinpath(dir, nm);
-	if(is_man_path(p) && nm != "INDEX" && nm != "mkfile")
+	if(is_man_path(p) && nm != "INDEX")
 		return DOC_MAN;
 	return -1;
 }
@@ -649,17 +665,21 @@ load_doc(path: string): (ref PdfDoc, string)
 		return load_pdf_bytes(path, data);
 
 	txt := string data;
+	nm := basename(path);
 	kind := DOC_TXT;
-	if(has_suffix_ci(path, ".md") || has_suffix_ci(path, ".markdown"))
+	if(has_suffix_ci(nm, ".md") || has_suffix_ci(nm, ".markdown"))
 		kind = DOC_MD;
+	else if(is_code_file(nm))
+		kind = DOC_CODE;
 	else if(is_man_path(path) || (len txt >= 3 && (txt[0:3] == ".TH" || txt[0:3] == ".SH")))
 		kind = DOC_MAN;
 
 	lines: array of ref DocLine;
 	case kind {
-	DOC_MD  => lines = parse_markdown(txt);
-	DOC_MAN => lines = parse_man(txt);
-	*       => lines = parse_plaintext(txt);
+	DOC_MD   => lines = parse_markdown(txt);
+	DOC_MAN  => lines = parse_man(txt);
+	DOC_CODE => lines = parse_code(txt, has_suffix_ci(nm, ".b") || has_suffix_ci(nm, ".m"));
+	*        => lines = parse_plaintext(txt);
 	}
 	tpages := paginate_lines(lines);
 	d := ref PdfDoc(kind, path, basename(path), data, array[0] of ref PdfObj, array[0] of ref PageInfo, tpages);
@@ -754,6 +774,182 @@ parse_plaintext(txt: string): array of ref DocLine
 			sp := array[1] of { ref DocSpan(hd wl, FS_MONO, C_INK) };
 			dl = ref DocLine(DL_TEXT, 0, 10.5, sp) :: dl;
 		}
+	}
+	return rev_doclines(dl);
+}
+
+# --- Limbo (.b/.m) & mkfile Syntax Highlighter ---
+
+lkw_list := array[] of {
+	"adt", "alt", "array", "break", "case", "chan", "con", "continue",
+	"cyclic", "do", "else", "exception", "exit", "fixed", "fn", "for",
+	"hd", "if", "implement", "import", "in", "include", "iota", "len",
+	"list", "load", "module", "nil", "of", "or", "pick", "raise",
+	"raises", "ref", "return", "self", "spawn", "tagof", "tl", "to",
+	"type", "while"
+};
+
+ltype_list := array[] of {
+	"big", "byte", "int", "real", "string"
+};
+
+is_cid_start(c: int): int
+{
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+is_cid_char(c: int): int
+{
+	return is_cid_start(c) || (c >= '0' && c <= '9');
+}
+
+is_lkw(w: string): int
+{
+	for(i := 0; i < len lkw_list; i++)
+		if(lkw_list[i] == w) return 1;
+	return 0;
+}
+
+is_ltype(w: string): int
+{
+	for(i := 0; i < len ltype_list; i++)
+		if(ltype_list[i] == w) return 1;
+	return 0;
+}
+
+highlight_limbo_line(lno_str, ln: string): array of ref DocSpan
+{
+	sl: list of ref DocSpan;
+	sl = ref DocSpan(lno_str, FS_MONO, C_MUTED) :: sl;
+	n := len ln;
+	i := 0;
+	while(i < n){
+		c := ln[i];
+		if(c == ' '){
+			j := i + 1;
+			while(j < n && ln[j] == ' ') j++;
+			sl = ref DocSpan(ln[i:j], FS_MONO, C_INK) :: sl;
+			i = j;
+			continue;
+		}
+		if(c == '#'){
+			sl = ref DocSpan(ln[i:], FS_MONO, int 16r64748bff) :: sl;
+			break;
+		}
+		if(c == '"' || c == '\''){
+			q := c;
+			j := i + 1;
+			while(j < n){
+				if(ln[j] == '\\' && j + 1 < n) j += 2;
+				else if(ln[j] == q){ j++; break; }
+				else j++;
+			}
+			sl = ref DocSpan(ln[i:j], FS_MONO, int 16r15803dff) :: sl;
+			i = j;
+			continue;
+		}
+		if(is_digit(c)){
+			j := i + 1;
+			while(j < n && (is_cid_char(ln[j]) || ln[j] == '.')) j++;
+			sl = ref DocSpan(ln[i:j], FS_MONO, int 16rb45309ff) :: sl;
+			i = j;
+			continue;
+		}
+		if(is_cid_start(c)){
+			j := i + 1;
+			while(j < n && is_cid_char(ln[j])) j++;
+			w := ln[i:j];
+			col := C_INK;
+			if(is_lkw(w)) col = int 16r7c3aedff;
+			else if(is_ltype(w)) col = int 16r0d9488ff;
+			else if(c >= 'A' && c <= 'Z') col = int 16r1d4ed8ff;
+			sl = ref DocSpan(w, FS_MONO, col) :: sl;
+			i = j;
+			continue;
+		}
+		j := i + 1;
+		while(j < n && ln[j] != ' ' && ln[j] != '#' && ln[j] != '"' && ln[j] != '\'' && !is_cid_start(ln[j]) && !is_digit(ln[j]))
+			j++;
+		sl = ref DocSpan(ln[i:j], FS_MONO, int 16r475569ff) :: sl;
+		i = j;
+	}
+	return rev_spans(sl);
+}
+
+highlight_mkfile_line(lno_str, ln: string): array of ref DocSpan
+{
+	sl: list of ref DocSpan;
+	sl = ref DocSpan(lno_str, FS_MONO, C_MUTED) :: sl;
+	n := len ln;
+	# Comment line
+	tr := trim_str(ln);
+	if(len tr > 0 && tr[0] == '#'){
+		sl = ref DocSpan(ln, FS_MONO, int 16r64748bff) :: sl;
+		return rev_spans(sl);
+	}
+	# Include <...>
+	if(len tr > 0 && tr[0] == '<'){
+		sl = ref DocSpan(ln, FS_MONO, int 16r7c3aedff) :: sl;
+		return rev_spans(sl);
+	}
+	# Highlight target: or VAR= on non-indented lines, plus $VAR and # comments
+	i := 0;
+	if(n > 0 && ln[0] != ' ' && ln[0] != '\t'){
+		for(k := 0; k < n; k++){
+			if(ln[k] == ':'){
+				sl = ref DocSpan(ln[0:k+1], FS_MONO, int 16r1d4ed8ff) :: sl;
+				i = k + 1;
+				break;
+			}
+			if(ln[k] == '='){
+				sl = ref DocSpan(ln[0:k+1], FS_MONO, int 16r7c3aedff) :: sl;
+				i = k + 1;
+				break;
+			}
+			if(ln[k] == '#')
+				break;
+		}
+	}
+	while(i < n){
+		if(ln[i] == '#'){
+			sl = ref DocSpan(ln[i:], FS_MONO, int 16r64748bff) :: sl;
+			break;
+		}
+		if(ln[i] == '$'){
+			j := i + 1;
+			if(j < n && ln[j] == '{'){
+				while(j < n && ln[j] != '}') j++;
+				if(j < n) j++;
+			} else {
+				while(j < n && is_cid_char(ln[j])) j++;
+			}
+			sl = ref DocSpan(ln[i:j], FS_MONO, int 16r0d9488ff) :: sl;
+			i = j;
+			continue;
+		}
+		j := i + 1;
+		while(j < n && ln[j] != '#' && ln[j] != '$') j++;
+		sl = ref DocSpan(ln[i:j], FS_MONO, C_INK) :: sl;
+		i = j;
+	}
+	return rev_spans(sl);
+}
+
+parse_code(txt: string, is_limbo: int): array of ref DocLine
+{
+	raw := split_raw_lines(txt);
+	dl: list of ref DocLine;
+	for(i := 0; i < len raw; i++){
+		ln := expand_tabs(raw[i]);
+		if(len ln > 76)
+			ln = ln[0:76];
+		lno := sys->sprint("%4d  ", i + 1);
+		sp: array of ref DocSpan;
+		if(is_limbo)
+			sp = highlight_limbo_line(lno, ln);
+		else
+			sp = highlight_mkfile_line(lno, ln);
+		dl = ref DocLine(DL_TEXT, 0, 10.0, sp) :: dl;
 	}
 	return rev_doclines(dl);
 }
@@ -2465,14 +2661,16 @@ draw_sidebar(img: ref Image, h: int)
 
 	img.text((12, BAR_H + 8), c_muted, (0, 0), f_uibd, "DOCUMENTS");
 
-	# Quick-jump pills: [/doc] [/man] [/]
+	# Quick-jump pills: [/doc] [/man] [/appl] [/]
 	qy := BAR_H + 28;
-	r_q_doc  = Rect((10, qy), (66, qy + 22));
-	r_q_man  = Rect((72, qy), (132, qy + 22));
-	r_q_root = Rect((138, qy), (214, qy + 22));
-	draw_qpill(img, r_q_doc,  "/doc", curdir == "/doc");
-	draw_qpill(img, r_q_man,  "/man", len curdir >= 4 && curdir[0:4] == "/man");
-	draw_qpill(img, r_q_root, "/ (md)", curdir == "/");
+	r_q_doc  = Rect((8, qy), (58, qy + 22));
+	r_q_man  = Rect((62, qy), (116, qy + 22));
+	r_q_appl = Rect((120, qy), (178, qy + 22));
+	r_q_root = Rect((182, qy), (218, qy + 22));
+	draw_qpill(img, r_q_doc,  "/doc",  curdir == "/doc");
+	draw_qpill(img, r_q_man,  "/man",  len curdir >= 4 && curdir[0:4] == "/man");
+	draw_qpill(img, r_q_appl, "/appl", len curdir >= 5 && curdir[0:5] == "/appl");
+	draw_qpill(img, r_q_root, "/",     curdir == "/");
 
 	dp := curdir;
 	if(len dp > 24)
@@ -2501,10 +2699,11 @@ draw_sidebar(img: ref Image, h: int)
 		} else {
 			dotc := c_accent;
 			case e.dkind {
-			DOC_PDF => dotc = display.color(int 16rdc2626ff);
-			DOC_MD  => dotc = c_accent;
-			DOC_TXT => dotc = display.color(int 16r0d9488ff);
-			DOC_MAN => dotc = display.color(int 16r7c3aedff);
+			DOC_PDF  => dotc = display.color(int 16rdc2626ff);
+			DOC_MD   => dotc = c_accent;
+			DOC_TXT  => dotc = display.color(int 16r0d9488ff);
+			DOC_MAN  => dotc = display.color(int 16r7c3aedff);
+			DOC_CODE => dotc = display.color(int 16rb45309ff);
 			}
 			img.draw(Rect((14, y + 8), (20, y + 16)), dotc, nil, (0, 0));
 			lbl := e.name;
@@ -2755,6 +2954,11 @@ handle_ptr(win: ref Window, p: ref Pointer, prev_b: int)
 	}
 	if(show_side && lp.in(r_q_man)){
 		load_dir("/man/1");
+		redraw(win);
+		return;
+	}
+	if(show_side && lp.in(r_q_appl)){
+		load_dir("/appl/wm");
 		redraw(win);
 		return;
 	}
