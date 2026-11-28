@@ -87,10 +87,12 @@ cwd := "/";
 inbuf := "";
 cur_c := 0;
 
-# Command history
+# Command history (shell) and per-child interactive history (e.g. limborepl)
 hist: array of string;
 nhist := 0;
-hpos := -1;	# -1 = editing current draft, 0..nhist-1 = browsing hist[hpos]
+chist: array of string;
+nchist := 0;
+hpos := -1;	# -1 = editing current draft, 0..n-1 = browsing history
 hdraft := "";
 
 # Running child command state
@@ -105,7 +107,7 @@ builtins := array[] of {
 	"cd", "clear", "exit", "help", "history", "pwd"
 };
 
-init(ctxt: ref Draw->Context, nil: list of string)
+init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
 	draw = load Draw Draw->PATH;
@@ -132,6 +134,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 
 	lines = array[MAX_LINES] of ref TermLine;
 	hist = array[MAX_HIST] of string;
+	chist = array[MAX_HIST] of string;
 	load_history();
 	cwd = workdir->init();
 	if(cwd == nil || cwd == "")
@@ -156,6 +159,13 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	donec := chan of int;
 	prev_b := 0;
 
+	# Optional startup command: wm/bsh -c <cmd>
+	if(argv != nil && tl argv != nil && hd tl argv == "-c" && tl tl argv != nil){
+		inbuf = hd tl tl argv;
+		cur_c = len inbuf;
+		submit_line(win, outc, donec);
+	}
+
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
@@ -177,6 +187,9 @@ init(ctxt: ref Draw->Context, nil: list of string)
 		running = 0;
 		child_pid = 0;
 		child_in = nil;
+		nchist = 0;
+		hpos = -1;
+		hdraft = "";
 		follow_tail = 1;
 		redraw(win);
 
@@ -311,6 +324,21 @@ push_history_mem(cmd: string)
 		nhist--;
 	}
 	hist[nhist++] = cmd;
+}
+
+push_chist(cmd: string)
+{
+	t := trim(cmd);
+	if(len t == 0)
+		return;
+	if(nchist > 0 && chist[nchist - 1] == t)
+		return;
+	if(nchist >= MAX_HIST){
+		for(i := 1; i < nchist; i++)
+			chist[i - 1] = chist[i];
+		nchist--;
+	}
+	chist[nchist++] = t;
 }
 
 add_history(cmd: string)
@@ -547,11 +575,12 @@ submit_line(win: ref Window, outc: chan of string, donec: chan of int)
 	hdraft = "";
 	follow_tail = 1;
 
-	# If a child command is running, forward the line to its stdin
+	# If a child command is running, forward the line to its stdin and save to child history
 	if(running){
 		line := partial + cmd;
 		partial = "";
 		append_line(line, LS_PROMPT);
+		push_chist(cmd);
 		if(child_in != nil){
 			b := array of byte (cmd + "\n");
 			sys->write(child_in, b, len b);
@@ -905,22 +934,28 @@ handle_key(win: ref Window, k: int, outc: chan of string, donec: chan of int)
 			cur_c += len clean;
 		}
 	Keyboard->Up =>
-		if(nhist > 0){
+		harr := hist;
+		hn := nhist;
+		if(running){ harr = chist; hn = nchist; }
+		if(hn > 0){
 			if(hpos < 0){
 				hdraft = inbuf;
-				hpos = nhist - 1;
+				hpos = hn - 1;
 			} else if(hpos > 0){
 				hpos--;
 			}
-			inbuf = hist[hpos];
+			inbuf = harr[hpos];
 			cur_c = len inbuf;
 			follow_tail = 1;
 		}
 	Keyboard->Down =>
+		harr := hist;
+		hn := nhist;
+		if(running){ harr = chist; hn = nchist; }
 		if(hpos >= 0){
-			if(hpos + 1 < nhist){
+			if(hpos + 1 < hn){
 				hpos++;
-				inbuf = hist[hpos];
+				inbuf = harr[hpos];
 			} else {
 				hpos = -1;
 				inbuf = hdraft;
