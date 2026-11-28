@@ -630,8 +630,24 @@ print_error(input: string, eline: int, err: string)
 	if(eline > len in_lines) eline = len in_lines;
 	src_line := in_lines[eline - 1];
 
-	# Detect missing semicolon on previous line when parser fails on '}' or next statement
+	# Detect missing semicolon right before '}' on the same line (e.g. "return (n+1)}")
 	tok := extract_near_tok(first);
+	if(contains(first, "syntax error") && tok == "}"){
+		bpos := find_str(src_line, "}");
+		if(bpos > 0){
+			before := trim(src_line[0:bpos]);
+			if(len before > 0){
+				bl := before[len before - 1];
+				if(bl != ';' && bl != '{' && bl != '}' && bl != ':' && bl != ','){
+					sys->print("error (line %d): missing ';' before '}'\n", eline);
+					sys->print("  %d | %s\n", eline, src_line);
+					sys->print("  hint: Add ';' before '}' -> %s;%s\n", before, src_line[bpos:]);
+					return;
+				}
+			}
+		}
+	}
+	# Detect missing semicolon on previous line when parser fails on '}' or next statement
 	if(contains(first, "syntax error") && eline > 1){
 		pl := eline - 2;
 		while(pl >= 0 && len trim(in_lines[pl]) == 0)
