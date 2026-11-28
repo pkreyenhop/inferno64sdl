@@ -99,6 +99,7 @@
 | App | Bundle | Command | Description |
 | :--- | :--- | :--- | :--- |
 | **DOOM** | *(Start → Games)* | `wm/doom` | Embedded `doomgeneric` engine with Freedoom Phase 1. |
+| **Go (Weiqi/Baduk)** | `Apps/!Go` | `wm/go` | Native Limbo Go game (`appl/wm/go.b`) with 9×9, 13×13, and 19×19 boards, full rules (capture, suicide, Ko), Chinese area scoring (6.5 komi) with territory overlay, Undo, and heuristic AI / 2-Player modes. |
 | **Tetris** | `Apps/!Tetris` | `wm/tetris` | Classic falling-blocks puzzle game. |
 | **Snake** | `Apps/!Snake` | `wm/snake` | Classic arcade snake game. |
 | **Mines** | `Apps/!Mines` | `wm/sweeper` | Minesweeper puzzle game. |
