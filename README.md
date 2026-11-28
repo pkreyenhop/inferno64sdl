@@ -57,6 +57,7 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
   - **Mandelbrot Viewer (`wm/mandelbrot`)**: interactive graphical fractal explorer (`appl/wm/mandelbrot.b`) with left/right-click zoom, `+`/`-` iteration control, `r` reset, and live resize.
   - **Go (`wm/go` / `Apps/!Go`)**: native Limbo Go (Weiqi/Baduk) game (`appl/wm/go.b`) with 9×9 / 13×13 / 19×19 kaya-wood goban, full capture/suicide/Ko rules, Chinese area scoring (6.5 komi) with territory overlay, Undo, and heuristic AI / 2-Player modes. Accessible from **Games → Go**.
   - **Game of Life (`wm/life` / `Apps/!Life`)**: native Limbo Conway's Game of Life (`appl/wm/life.b`) with click-and-drag painting, cell age color shading, Play/Pause/Step, adjustable speed & zoom, toroidal wrap toggle, and classic presets (Gosper Glider Gun, R-Pentomino, Pulsar, Acorn, Spaceships, Diehard). Accessible from **Games → Life**.
+  - **Wordle (`wm/wordle` / `Apps/!Wordle`)**: native Limbo Wordle (`appl/wm/wordle.b`) with 6×5 tile grid, exact duplicate-letter scoring, clickable QWERTY keyboard, 8,500+ word dictionary (`/lib/wordle.words`), Daily & Random modes, optional Hard Mode, and session streak tracking. Accessible from **Games → Wordle**.
   - **Recursive Fibonacci (`fib`)**: CLI Limbo example (`appl/cmd/fib.b`).
 
 ---

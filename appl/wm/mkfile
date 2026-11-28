@@ -75,6 +75,7 @@ TARG=\
 	wish.dis\
 	wm.dis\
 	wmplay.dis\
+	wordle.dis\
 
 MODULES=\
 	wmdeb.m\
