@@ -631,25 +631,20 @@ start_compile(win: ref Window, compc: chan of (int, string, array of ref Diag))
 
 compile_worker(src, outpath: string, compc: chan of (int, string, array of ref Diag))
 {
-	sys->pctl(Sys->NEWFD | Sys->FORKNS, list of {0, 1, 2});
-	pfd := array[2] of ref Sys->FD;
-	if(sys->pipe(pfd) < 0){
-		d := array[1] of { ref Diag(src, -1, "pipe failed", 1) };
-		compc <-= (0, "Compile failed", d);
-		return;
-	}
-
+	epath := sys->sprint("/tmp/led_build_%d.err", sys->pctl(0, nil));
 	donec := chan of int;
-	spawn run_limbo_proc(pfd[1], src, outpath, donec);
-	pfd[1] = nil;
-
-	# Read all output from limbo
-	buf := array[4096] of byte;
-	raw := "";
-	while((n := sys->read(pfd[0], buf, len buf)) > 0)
-		raw += string buf[0:n];
-	pfd[0] = nil;
+	spawn run_limbo_proc(epath, src, outpath, donec);
 	ok := <-donec;
+
+	raw := "";
+	fd := sys->open(epath, Sys->OREAD);
+	if(fd != nil){
+		buf := array[4096] of byte;
+		while((n := sys->read(fd, buf, len buf)) > 0)
+			raw += string buf[0:n];
+		fd = nil;
+	}
+	sys->remove(epath);
 
 	# Parse diagnostic lines
 	(nil, lines) := sys->tokenize(raw, "\n");
@@ -687,12 +682,15 @@ compile_worker(src, outpath: string, compc: chan of (int, string, array of ref D
 	}
 }
 
-run_limbo_proc(wfd: ref Sys->FD, src, outpath: string, donec: chan of int)
+run_limbo_proc(epath, src, outpath: string, donec: chan of int)
 {
-	sys->pctl(Sys->NEWFD, list of {0, wfd.fd});
-	sys->dup(wfd.fd, 1);
-	sys->dup(wfd.fd, 2);
-	wfd = nil;
+	sys->pctl(Sys->NEWFD, list of {0, 1, 2});
+	efd := sys->create(epath, Sys->OWRITE, 8r644);
+	if(efd != nil){
+		sys->dup(efd.fd, 1);
+		sys->dup(efd.fd, 2);
+		efd = nil;
+	}
 
 	cmd := load Command "/dis/limbo.dis";
 	if(cmd == nil){

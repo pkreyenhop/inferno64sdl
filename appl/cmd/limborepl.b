@@ -1,0 +1,509 @@
+implement LimboRepl;
+
+#
+# limborepl — Interactive Compiling Limbo REPL for Inferno
+#   - Compiles each input with /dis/limbo.dis and executes the Dis module immediately
+#   - Pre-loads sys (Sys), math (Math), str (String)
+#   - Auto-prints expression values (int, big, real, string)
+#   - Persists variable bindings, top-level functions, ADTs, constants, and includes
+#   - Multi-line input support (auto-continues until braces {} balance)
+#   - Commands: :help, :show, :reset, :use <mod>, :quit
+#
+
+include "sys.m";
+	sys: Sys;
+include "draw.m";
+include "bufio.m";
+	bufio: Bufio;
+	Iobuf: import bufio;
+include "sh.m";
+
+LimboRepl: module
+{
+	init: fn(ctxt: ref Draw->Context, argv: list of string);
+};
+
+# Session state
+extra_incs: list of string;	# e.g. include "daytime.m";
+extra_mods: list of (string, string, string);	# (var, Type, PATH)
+top_decls: list of string;	# top-level fn / adt / con / type
+stmts: list of string;		# persisted variable bindings & assignments
+
+pid := 0;
+seq := 0;
+
+init(nil: ref Draw->Context, nil: list of string)
+{
+	sys = load Sys Sys->PATH;
+	bufio = load Bufio Bufio->PATH;
+	if(bufio == nil){
+		sys->fprint(sys->fildes(2), "limborepl: cannot load bufio: %r\n");
+		raise "fail:load";
+	}
+	pid = sys->pctl(0, nil);
+
+	stdin := bufio->fopen(sys->fildes(0), Bufio->OREAD);
+	if(stdin == nil){
+		sys->fprint(sys->fildes(2), "limborepl: cannot open stdin\n");
+		raise "fail:stdin";
+	}
+
+	sys->print("Limbo REPL (Inferno 64) — type :help for commands, :quit to exit\n");
+	sys->print("Preloaded: sys (Sys), math (Math), str (String)\n");
+
+	accum := "";
+	depth := 0;
+	for(;;){
+		if(depth == 0)
+			sys->print("limbo> ");
+		else
+			sys->print("...    ");
+
+		line := stdin.gets('\n');
+		if(line == nil){
+			sys->print("\n");
+			break;
+		}
+		if(len line > 0 && line[len line - 1] == '\n')
+			line = line[0:len line - 1];
+		if(len line > 0 && line[len line - 1] == '\r')
+			line = line[0:len line - 1];
+
+		if(depth == 0){
+			tr := trim(line);
+			if(len tr == 0)
+				continue;
+			if(tr[0] == ':'){
+				if(handle_meta(tr))
+					break;
+				continue;
+			}
+			accum = line;
+		} else {
+			accum += "\n" + line;
+		}
+
+		depth = brace_balance(accum);
+		if(depth > 0)
+			continue;
+		if(depth < 0)
+			depth = 0;
+
+		eval_input(trim(accum));
+		accum = "";
+	}
+}
+
+trim(s: string): string
+{
+	a := 0;
+	b := len s;
+	while(a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\n' || s[a] == '\r')) a++;
+	while(b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\n' || s[b - 1] == '\r')) b--;
+	return s[a:b];
+}
+
+has_prefix(s, pre: string): int
+{
+	if(len s < len pre)
+		return 0;
+	return s[0:len pre] == pre;
+}
+
+brace_balance(s: string): int
+{
+	d := 0;
+	in_str := 0;
+	q := 0;
+	in_cmt := 0;
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(in_cmt){
+			if(c == '\n') in_cmt = 0;
+			continue;
+		}
+		if(in_str){
+			if(c == '\\' && i + 1 < len s) i++;
+			else if(c == q) in_str = 0;
+			continue;
+		}
+		if(c == '#'){ in_cmt = 1; continue; }
+		if(c == '"' || c == '\''){ in_str = 1; q = c; continue; }
+		if(c == '{') d++;
+		else if(c == '}') d--;
+	}
+	return d;
+}
+
+handle_meta(cmd: string): int
+{
+	(nil, flds) := sys->tokenize(cmd, " \t");
+	if(flds == nil)
+		return 0;
+	op := hd flds;
+	case op {
+	":q" or ":quit" or ":exit" =>
+		return 1;
+	":help" or ":h" =>
+		sys->print("Limbo REPL commands:\n");
+		sys->print("  <expr>          Evaluate & print expression (e.g. 2 + 3 * 4, math->sqrt(2.0))\n");
+		sys->print("  x := <expr>     Bind variable for subsequent inputs\n");
+		sys->print("  f(n: int): int { ... }   Define a top-level Limbo function\n");
+		sys->print("  :use <mod>      Include & load /module/<mod>.m (e.g. :use daytime)\n");
+		sys->print("  :show           Show current session declarations & bindings\n");
+		sys->print("  :reset          Clear all session definitions\n");
+		sys->print("  :quit / :q      Exit REPL\n");
+	":reset" =>
+		extra_incs = nil;
+		extra_mods = nil;
+		top_decls = nil;
+		stmts = nil;
+		sys->print("Session reset.\n");
+	":show" =>
+		sys->print("--- Includes ---\n");
+		for(l := rev_strs(extra_incs); l != nil; l = tl l)
+			sys->print("  %s\n", hd l);
+		sys->print("--- Top-level declarations ---\n");
+		for(l = rev_strs(top_decls); l != nil; l = tl l)
+			sys->print("  %s\n", hd l);
+		sys->print("--- Bindings ---\n");
+		for(l = rev_strs(stmts); l != nil; l = tl l)
+			sys->print("  %s\n", hd l);
+	":use" =>
+		if(tl flds == nil){
+			sys->print("usage: :use <module>  (e.g. :use daytime)\n");
+			return 0;
+		}
+		m := hd tl flds;
+		inc := sys->sprint("include \"%s.m\";", m);
+		extra_incs = inc :: extra_incs;
+		# Also capitalize first letter for module type name
+		cap := m;
+		if(len cap > 0 && cap[0] >= 'a' && cap[0] <= 'z')
+			cap[0] -= 32;
+		extra_mods = (m, cap, cap + "->PATH") :: extra_mods;
+		# Verify it compiles cleanly
+		(ok, err) := try_compile_and_run("", 0);
+		if(!ok){
+			extra_incs = tl extra_incs;
+			extra_mods = tl extra_mods;
+			sys->print("error: %s\n", err);
+		} else {
+			sys->print("Loaded %s (%s)\n", m, cap);
+		}
+	* =>
+		sys->print("Unknown command %s (try :help)\n", op);
+	}
+	return 0;
+}
+
+rev_strs(l: list of string): list of string
+{
+	r: list of string;
+	for(; l != nil; l = tl l)
+		r = hd l :: r;
+	return r;
+}
+
+# Detect if input is a top-level declaration (include, adt, con, type, or function def)
+is_top_decl(s: string): (int, string)
+{
+	if(has_prefix(s, "include "))
+		return (2, ensure_semi(s));
+	# Allow optional leading "fn " before function definition
+	if(has_prefix(s, "fn "))
+		return (1, trim(s[3:]));
+	# Check for "name(args): ret { ... }" or "name(args) { ... }"
+	has_brace := 0;
+	for(i := 0; i < len s; i++)
+		if(s[i] == '{'){ has_brace = 1; break; }
+	if(has_brace && !has_prefix(s, "if") && !has_prefix(s, "for") && !has_prefix(s, "while") &&
+	   !has_prefix(s, "do") && !has_prefix(s, "case") && !has_prefix(s, "alt") && !has_prefix(s, "pick") && s[0] != '{'){
+		# Check for ": adt" or "name(" before '{'
+		for(j := 0; j < len s && s[j] != '{'; j++){
+			if(s[j] == '(')
+				return (1, s);
+			if(j + 4 <= len s && s[j:j+4] == "adt ")
+				return (1, ensure_semi(s));
+		}
+	}
+	# Check for "NAME: con ..." or "Name: type ..."
+	for(j := 0; j < len s; j++){
+		if(s[j] == ':' && j + 1 < len s && s[j+1] != '='){
+			rest := trim(s[j+1:]);
+			if(has_prefix(rest, "con ") || has_prefix(rest, "type ") || has_prefix(rest, "adt "))
+				return (1, ensure_semi(s));
+			break;
+		}
+	}
+	return (0, s);
+}
+
+# Detect if statement is a variable binding (x := expr) or assignment (x = expr)
+is_binding(s: string): (int, string)
+{
+	# Ignore control structures
+	if(has_prefix(s, "if") || has_prefix(s, "for") || has_prefix(s, "while") ||
+	   has_prefix(s, "case") || has_prefix(s, "alt") || has_prefix(s, "sys->print"))
+		return (0, "");
+	# Scan for top-level ":=" or "=" (not "==" or "!=" or "<=" or ">=")
+	in_str := 0;
+	q := 0;
+	pdepth := 0;
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(in_str){
+			if(c == '\\' && i + 1 < len s) i++;
+			else if(c == q) in_str = 0;
+			continue;
+		}
+		if(c == '"' || c == '\''){ in_str = 1; q = c; continue; }
+		if(c == '(' || c == '[') pdepth++;
+		else if(c == ')' || c == ']') pdepth--;
+		if(pdepth == 0){
+			if(c == ':' && i + 1 < len s && s[i+1] == '='){
+				lhs := trim(s[0:i]);
+				return (1, lhs);
+			}
+			if(c == '=' && i > 0 && s[i-1] != '!' && s[i-1] != '<' && s[i-1] != '>' &&
+			   (i + 1 >= len s || s[i+1] != '=')){
+				lhs := trim(s[0:i]);
+				return (2, lhs);
+			}
+		}
+	}
+	return (0, "");
+}
+
+ensure_semi(s: string): string
+{
+	s = trim(s);
+	if(len s == 0)
+		return s;
+	last := s[len s - 1];
+	if(last != ';' && last != '}')
+		s += ";";
+	return s;
+}
+
+strip_trailing_semi(s: string): string
+{
+	s = trim(s);
+	while(len s > 0 && s[len s - 1] == ';')
+		s = trim(s[0:len s - 1]);
+	return s;
+}
+
+is_simple_ident(s: string): int
+{
+	if(len s == 0)
+		return 0;
+	c := s[0];
+	if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'))
+		return 0;
+	for(i := 1; i < len s; i++){
+		ch := s[i];
+		if(!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_'))
+			return 0;
+	}
+	return 1;
+}
+
+eval_input(s: string)
+{
+	# 1. Top-level declaration (include, fn, adt, con, type)
+	(tkind, norm) := is_top_decl(s);
+	if(tkind == 2){
+		extra_incs = norm :: extra_incs;
+		(ok, err) := try_compile_and_run("", 0);
+		if(!ok){
+			extra_incs = tl extra_incs;
+			sys->print("error: %s\n", err);
+		}
+		return;
+	}
+	if(tkind == 1){
+		top_decls = norm :: top_decls;
+		(ok, err) := try_compile_and_run("", 0);
+		if(!ok){
+			top_decls = tl top_decls;
+			sys->print("error: %s\n", err);
+		}
+		return;
+	}
+
+	# 2. Variable binding / assignment
+	(bkind, lhs) := is_binding(s);
+	if(bkind > 0){
+		stmt := ensure_semi(s);
+		# Try printing the bound variable if lhs is a simple identifier
+		epilogue := "";
+		if(is_simple_ident(lhs))
+			epilogue = sys->sprint("\tsys->print(\"%s = %%s\\n\", string (%s));\n", lhs, lhs);
+		stmts = stmt :: stmts;
+		(ok, err) := try_compile_and_run(epilogue, 1);
+		if(!ok && epilogue != ""){
+			# Variable might be a non-printable type (array, list, ref, chan); retry without print
+			(ok, err) = try_compile_and_run("", 1);
+		}
+		if(!ok){
+			stmts = tl stmts;
+			sys->print("error: %s\n", err);
+		}
+		return;
+	}
+
+	# 3. Try as a printable expression: sys->print("=> %s\n", string (<expr>));
+	expr := strip_trailing_semi(s);
+	if(len expr > 0){
+		code := sys->sprint("\tsys->print(\"=> %%s\\n\", string (%s));\n", expr);
+		(ok, err) := try_compile_and_run(code, 1);
+		if(ok)
+			return;
+		# 4. Fallback: run as a raw statement (e.g. sys->print(...), for(...), etc.)
+		stmt := ensure_semi(s);
+		(ok2, err2) := try_compile_and_run("\t" + stmt + "\n", 1);
+		if(!ok2){
+			# Show the more relevant error message
+			if(len err2 > 0)
+				sys->print("error: %s\n", err2);
+			else
+				sys->print("error: %s\n", err);
+		}
+	}
+}
+
+build_source(epilogue: string): string
+{
+	src := "implement ReplRun;\n";
+	src += "include \"sys.m\";\n\tsys: Sys;\n";
+	src += "include \"draw.m\";\n";
+	src += "include \"math.m\";\n\tmath: Math;\n";
+	src += "include \"string.m\";\n\tstr: String;\n";
+	for(l := rev_strs(extra_incs); l != nil; l = tl l)
+		src += hd l + "\n";
+	# Reverse extra_mods
+	rm: list of (string, string, string);
+	for(ml := extra_mods; ml != nil; ml = tl ml)
+		rm = hd ml :: rm;
+	for(ml = rm; ml != nil; ml = tl ml){
+		(v, t, nil) := hd ml;
+		src += sys->sprint("\t%s: %s;\n", v, t);
+	}
+	src += "ReplRun: module {\n\tinit: fn(ctxt: ref Draw->Context, argv: list of string);\n};\n";
+	for(l = rev_strs(top_decls); l != nil; l = tl l)
+		src += hd l + "\n";
+
+	src += "init(nil: ref Draw->Context, nil: list of string)\n{\n";
+	src += "\tsys = load Sys Sys->PATH;\n";
+	src += "\tmath = load Math Math->PATH;\n";
+	src += "\tstr = load String String->PATH;\n";
+	for(ml = rm; ml != nil; ml = tl ml){
+		(v, t, p) := hd ml;
+		src += sys->sprint("\t%s = load %s %s;\n", v, t, p);
+	}
+	for(l = rev_strs(stmts); l != nil; l = tl l)
+		src += "\t" + hd l + "\n";
+	src += epilogue;
+	src += "}\n";
+	return src;
+}
+
+try_compile_and_run(epilogue: string, runit: int): (int, string)
+{
+	seq++;
+	bpath := sys->sprint("/tmp/repl_%d_%d.b", pid, seq);
+	dpath := sys->sprint("/tmp/repl_%d_%d.dis", pid, seq);
+
+	src := build_source(epilogue);
+	fd := sys->create(bpath, Sys->OWRITE, 8r644);
+	if(fd == nil)
+		return (0, sys->sprint("cannot create %s: %r", bpath));
+	b := array of byte src;
+	sys->write(fd, b, len b);
+	fd = nil;
+
+	(ok, err) := compile_file(bpath, dpath);
+	sys->remove(bpath);
+	if(!ok){
+		sys->remove(dpath);
+		return (0, err);
+	}
+
+	if(runit){
+		cmd := load Command dpath;
+		if(cmd == nil){
+			e := sys->sprint("load failed: %r");
+			sys->remove(dpath);
+			return (0, e);
+		}
+		{
+			cmd->init(nil, "repl" :: nil);
+		} exception e {
+		"*" =>
+			sys->print("runtime exception: %s\n", e);
+		}
+	}
+	sys->remove(dpath);
+	return (1, nil);
+}
+
+compile_file(src, outpath: string): (int, string)
+{
+	epath := outpath + ".err";
+	donec := chan of int;
+	spawn run_limbo_proc(epath, src, outpath, donec);
+	ok := <-donec;
+
+	raw := "";
+	fd := sys->open(epath, Sys->OREAD);
+	if(fd != nil){
+		buf := array[4096] of byte;
+		while((n := sys->read(fd, buf, len buf)) > 0)
+			raw += string buf[0:n];
+		fd = nil;
+	}
+	sys->remove(epath);
+
+	if(ok && len trim(raw) == 0)
+		return (1, nil);
+	return (0, clean_err(raw, src));
+}
+
+run_limbo_proc(epath, src, outpath: string, donec: chan of int)
+{
+	sys->pctl(Sys->NEWFD, list of {0, 1, 2});
+	efd := sys->create(epath, Sys->OWRITE, 8r644);
+	if(efd != nil){
+		sys->dup(efd.fd, 1);
+		sys->dup(efd.fd, 2);
+		efd = nil;
+	}
+	cmd := load Command "/dis/limbo.dis";
+	if(cmd == nil){
+		sys->fprint(sys->fildes(2), "cannot load /dis/limbo.dis: %r\n");
+		donec <-= 0;
+		return;
+	}
+	ok := 1;
+	{
+		cmd->init(nil, "limbo" :: "-I" :: "/module" :: "-o" :: outpath :: src :: nil);
+	} exception {
+	"fail:*" =>
+		ok = 0;
+	}
+	donec <-= ok;
+}
+
+clean_err(raw, bpath: string): string
+{
+	# Strip "/tmp/repl_...b:NN: " prefix if present so errors read cleanly
+	s := trim(raw);
+	if(has_prefix(s, bpath + ":")){
+		i := len bpath + 1;
+		while(i < len s && s[i] >= '0' && s[i] <= '9') i++;
+		if(i < len s && s[i] == ':') i++;
+		s = trim(s[i:]);
+	}
+	return s;
+}
