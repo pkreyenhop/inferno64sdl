@@ -101,6 +101,7 @@ menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}
 menu Games			'Wordle'		{wmapp /Apps/!Wordle}
+menu Games			'2048'			{wmapp /Apps/!2048}
 menu Games			'Doom'			{wmrun wm/doom}
 menu Games			'Tetris'			{wmapp /Apps/!Tetris}
 menu Games			'Bounce'			{wmapp /Apps/!Bounce}

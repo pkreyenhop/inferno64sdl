@@ -9,6 +9,7 @@ DIRS=\
 	mpeg\
 
 TARG=\
+	2048.dis\
 	about.dis\
 	avi.dis\
 	bounce.dis\

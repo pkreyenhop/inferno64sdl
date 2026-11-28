@@ -41,6 +41,7 @@
 | **Mandelbrot (`wm/mandelbrot`)** | `wm/mandelbrot` | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot fractal explorer with left-click zoom in, right-click zoom out, `+`/`-` iteration control, `r` reset, and live window resize. |
 | **Game of Life (`wm/life`)** | Start → **Games → Life**, `wmapp /Apps/!Life`, or `wm/life` | `appl/wm/life.b` | Native Limbo Conway's Game of Life (B3/S23) with click-and-drag painting, cell age color shading, Play/Pause/Step, 4 speeds, zoom, toroidal wrap toggle, and classic presets (Gosper Glider Gun, R-Pentomino, Pulsar, Acorn, Spaceships, Diehard). |
 | **Wordle (`wm/wordle`)** | Start → **Games → Wordle**, `wmapp /Apps/!Wordle`, or `wm/wordle` | `appl/wm/wordle.b` | Native Limbo Wordle with 6×5 grid, exact duplicate-letter scoring, clickable QWERTY keyboard, 8,500+ word dictionary (`/lib/wordle.words`), Daily & Random modes, optional Hard Mode, and session streak tracking. |
+| **2048 (`wm/2048`)** | Start → **Games → 2048**, `wmapp /Apps/!2048`, or `wm/2048` | `appl/wm/2048.b` | Native Limbo 2048 sliding-tile puzzle with Arrow/WASD/HJKL and mouse-swipe controls, Undo stack, persistent Best Score (`/usr/inferno/lib/2048_best`), and endless Keep Going mode. |
 | **Fibonacci (`fib`)** | `fib <n>` | `appl/cmd/fib.b` | Minimal CLI Limbo recursive Fibonacci benchmark/example (e.g. `fib 20`). |
 | **NetSurf Stress (`nsstress`)** | `nsstress` | `appl/cmd/nsstress.b` | Automated headless stress test exercising `$NetSurf` against Hacker News, DuckDuckGo Lite, and Wikipedia. |
 
