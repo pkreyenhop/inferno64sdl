@@ -170,8 +170,10 @@ handle_meta(cmd: string): int
 		ls := split_lines_arr(last_input);
 		for(i := 0; i < len ls; i++)
 			sys->print("  %d | %s\n", i + 1, ls[i]);
-		if(put_snarf(last_input))
-			sys->print("Copied to clipboard (Cmd/Alt+V to paste, or use :fix <line> <new text>).\n");
+		# Copy as a single line (no newlines) so Cmd/Alt+V pastes onto the prompt
+		# for editing without wm/sh immediately submitting the earlier lines!
+		if(put_snarf(flatten_oneline(last_input)))
+			sys->print("Copied as single line (Cmd/Alt+V to paste & edit before Enter, or use :fix <line> <text>).\n");
 		else
 			sys->print("Use :fix <line> <new text> to edit a line and re-run.\n");
 	":fix" or ":f" =>
@@ -246,6 +248,21 @@ handle_meta(cmd: string): int
 		sys->print("Unknown command %s (try :help)\n", op);
 	}
 	return 0;
+}
+
+flatten_oneline(s: string): string
+{
+	ls := split_lines_arr(s);
+	out := "";
+	for(i := 0; i < len ls; i++){
+		t := trim(ls[i]);
+		if(len t == 0)
+			continue;
+		if(len out > 0)
+			out += " ";
+		out += t;
+	}
+	return out;
 }
 
 put_snarf(s: string): int
