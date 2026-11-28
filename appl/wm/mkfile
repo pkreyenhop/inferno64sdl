@@ -12,6 +12,7 @@ TARG=\
 	about.dis\
 	avi.dis\
 	bounce.dis\
+	bsh.dis\
 	brutus.dis\
 	c4.dis\
 	calendar.dis\

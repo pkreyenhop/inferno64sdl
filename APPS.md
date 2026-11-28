@@ -27,6 +27,7 @@
 
 | App | Launch | Source | Description |
 | :--- | :--- | :--- | :--- |
+| **Bsh (`wm/bsh`)** | Start → **Bsh**, `wmapp /Apps/!Bsh`, or `wm/bsh` | `appl/wm/bsh.b` | Native GUI shell with persistent `Up`/`Down` command history (`/usr/inferno/lib/bsh_history`), `Tab` completion for commands & filenames, full line editing (`Ctrl+A/E/U/K/W/L/C/Q`, `Cmd/Alt+C/V`), mouse-wheel scrollback, and interactive child stdin. |
 | **Led (`wm/led`)** | Start → **Led**, `wmapp /Apps/!Led`, or `wm/led [file\|dir]` | `appl/wm/led.b` | Lightweight Zed-inspired Limbo IDE with directory tree sidebar, multi-tab editing, Limbo syntax highlighting, auto-indent, clipboard (`Cmd/Alt+C/V/X`), and integrated `/dis/limbo.dis` compilation (`Ctrl+B`) with clickable error diagnostics. |
 | **Limbo REPL (`limborepl`)** | Start → **Limbo REPL**, `wmapp /Apps/!Repl`, or `limborepl` | `appl/cmd/limborepl.b` | Interactive compiling Limbo REPL backed by `/dis/limbo.dis` with preloaded `sys`/`math`/`str`, auto-printed expressions, persistent bindings & multi-line functions, `:use <mod>`, `:show`, and `:reset`. |
 | **Document / PDF Viewer (`wm/pdf`)** | Start → **PDF**, `wmapp /Apps/!Pdf`, or `wm/pdf [file\|dir]` | `appl/wm/pdf.b` | Native pure-Limbo Xerox Cedar / Tioga-inspired document viewer supporting **PDF** (`FlateDecode` + 2D text/vector), **Markdown** (`.md`), **plain text** (`.txt`), and **Inferno manual pages** (`/man/`), with quick-jump `/doc`, `/man`, `/` sidebar, Tioga left scrollbar, zoom/fit-to-width, and `-t` CLI self-test. |

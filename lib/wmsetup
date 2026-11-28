@@ -68,6 +68,7 @@ if {ftest -f /usr/inferno/lib/wmsession} {
 	wmapp /Apps/!Shell
 }
 menu Shell			{wmapp /Apps/!Shell}
+menu Bsh			{wmapp /Apps/!Bsh}
 menu Acme			{wmapp /Apps/!Acme}
 menu Led			{wmapp /Apps/!Led}
 menu 'Limbo REPL'		{wmapp /Apps/!Repl}
