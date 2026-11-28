@@ -41,6 +41,7 @@ TARG=\
 	memory.dis\
 ##	mpeg.dis\
 	mprof.dis\
+	pdf.dis\
 	pen.dis\
 	pinboard.dis\
 	polyhedra.dis\
