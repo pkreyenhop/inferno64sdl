@@ -34,6 +34,7 @@ TARG=\
 	go.dis\
 	keyboard.dis\
 	led.dis\
+	life.dis\
 	logon.dis\
 	logwindow.dis\
 	man.dis\
