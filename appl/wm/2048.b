@@ -87,6 +87,7 @@ best := 0;
 won := 0;
 keep_going := 0;
 game_over := 0;
+show_help := 0;
 new_idx := -1;
 history: list of ref Snap;
 rng_seed := 24681357;
@@ -96,7 +97,7 @@ swipe_active := 0;
 swipe_start: Point;
 
 # Hit rects
-r_undo, r_new, r_keep: Rect;
+r_undo, r_new, r_help, r_keep, r_help_close: Rect;
 
 BEST_FILE: con "/usr/inferno/lib/2048_best";
 
@@ -130,7 +131,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	win := wmclient->window(ctxt, "2048", Wmclient->Appl);
 	sz := win.displayr.size();
-	side := 460;
+	side := 490;
 	if(side > sz.x - 40) side = sz.x - 40;
 	if(side > sz.y - 120) side = sz.y - 120;
 	win.reshape(((0, 0), (side, side + BAR_H + STAT_H)));
@@ -458,14 +459,18 @@ redraw(win: ref Window)
 
 	bufimg.text((14, (BAR_H - f_big.height) / 2), c_inkdark, (0, 0), f_big, "2048");
 
-	# Right-aligned New & Undo buttons + Score & Best badges
+	# Right-aligned ?, New & Undo buttons + Score & Best badges
 	by := (BAR_H - 30) / 2;
-	nw := f_uibd.width("New") + 20;
-	uw := f_uibd.width("Undo") + 20;
-	r_new  = draw_btn(bufimg, w - 12 - nw, by, "New", c_btn);
+	hw := f_uibd.width("?") + 18;
+	nw := f_uibd.width("New") + 18;
+	uw := f_uibd.width("Undo") + 18;
+	hbg := c_btn;
+	if(show_help) hbg = c_newbdr;
+	r_help = draw_btn(bufimg, w - 12 - hw, by, "?", hbg);
+	r_new  = draw_btn(bufimg, r_help.min.x - 6 - nw, by, "New", c_btn);
 	r_undo = draw_btn(bufimg, r_new.min.x - 6 - uw, by, "Undo", c_btn);
 
-	bw := 72;
+	bw := 68;
 	bh := 38;
 	bgy := (BAR_H - bh) / 2;
 	draw_badge(bufimg, r_undo.min.x - 10 - bw, bgy, bw, bh, "BEST", sys->sprint("%d", best));
@@ -517,9 +522,60 @@ redraw(win: ref Window)
 		}
 	}
 
-	# Victory or Game Over banner overlay
+	# Help screen overlay (takes priority over victory/game-over banner)
 	r_keep = Rect((0, 0), (0, 0));
-	if(game_over || (won && !keep_going)){
+	r_help_close = Rect((0, 0), (0, 0));
+	if(show_help){
+		ow := bside - 16;
+		if(ow < 260) ow = w - 24;
+		oh := 336;
+		if(oh > bside - 8) oh = bside - 8;
+		ox := bx0 + (bside - ow) / 2;
+		oy := by0 + (bside - oh) / 2;
+		hr := Rect((ox, oy), (ox + ow, oy + oh));
+		bufimg.draw(hr, c_bg, nil, (0, 0));
+		bufimg.border(hr, 2, c_btn, (0, 0));
+
+		# Header strip
+		bufimg.draw(Rect((ox + 2, oy + 2), (ox + ow - 2, oy + 40)), c_barbg, nil, (0, 0));
+		bufimg.draw(Rect((ox + 2, oy + 40), (ox + ow - 2, oy + 41)), c_border, nil, (0, 0));
+		htitle := "HOW TO PLAY 2048";
+		htw := f_med.width(htitle);
+		bufimg.text((ox + (ow - htw) / 2, oy + 12), c_inkdark, (0, 0), f_med, htitle);
+
+		lines := array[] of {
+			"Goal: Slide tiles to merge matching numbers",
+			"and reach the 2048 tile (or keep going!).",
+			"",
+			"Rules:",
+			"  - Each move slides all tiles in one direction.",
+			"  - Equal neighbors merge once per move.",
+			"  - A new 2 (90%) or 4 (10%) spawns (blue).",
+			"  - Game ends when no moves remain.",
+			"",
+			"Controls:",
+			"  Arrows / WASD / HJKL / Swipe : Slide tiles",
+			"  U / Z : Undo     N : New     ? : Help     Q : Quit",
+		};
+		ly := oy + 52;
+		lh := f_ui.height + 4;
+		for(li := 0; li < len lines; li++){
+			s := lines[li];
+			if(s == ""){
+				ly += lh / 2;
+				continue;
+			}
+			f := f_ui;
+			if(s == "Rules:" || s == "Controls:")
+				f = f_uibd;
+			if(ly + lh < oy + oh - 46)
+				bufimg.text((ox + 16, ly), c_inkdark, (0, 0), f, s);
+			ly += lh;
+		}
+
+		cw := f_uibd.width("Got it") + 28;
+		r_help_close = draw_btn(bufimg, ox + (ow - cw) / 2, oy + oh - 42, "Got it", c_btn);
+	} else if(game_over || (won && !keep_going)){
 		oh := 104;
 		ow := bside - 32;
 		ox := bx0 + (bside - ow) / 2;
@@ -551,7 +607,7 @@ redraw(win: ref Window)
 	bufimg.draw(stat_r, c_barbg, nil, (0, 0));
 	bufimg.draw(Rect((0, h - STAT_H), (w, h - STAT_H + 1)), c_border, nil, (0, 0));
 	sy := h - STAT_H + (STAT_H - f_ui.height) / 2;
-	hint := "Arrows / WASD / Swipe: slide  |  U: undo  |  N: new";
+	hint := "Arrows/WASD/Swipe: slide  |  U: undo  |  N: new  |  ?: help";
 	bufimg.text((12, sy), c_inkdark, (0, 0), f_ui, hint);
 
 	win.image.draw(wr, bufimg, nil, (0, 0));
@@ -569,6 +625,16 @@ handle_press(win: ref Window, screen_pt: Point)
 {
 	local := screen_pt.sub(win.image.r.min);
 
+	if(in_rect(local, r_help)){
+		show_help = !show_help;
+		redraw(win);
+		return;
+	}
+	if(show_help){
+		show_help = 0;
+		redraw(win);
+		return;
+	}
 	if(in_rect(local, r_new)){
 		new_game();
 		redraw(win);
@@ -593,6 +659,8 @@ handle_press(win: ref Window, screen_pt: Point)
 
 handle_swipe(win: ref Window, screen_pt: Point)
 {
+	if(show_help)
+		return;
 	local := screen_pt.sub(win.image.r.min);
 	dx := local.x - swipe_start.x;
 	dy := local.y - swipe_start.y;
@@ -614,6 +682,20 @@ handle_swipe(win: ref Window, screen_pt: Point)
 
 handle_key(win: ref Window, k: int)
 {
+	if(k == '?' || k == (Keyboard->KF|1)){
+		show_help = !show_help;
+		redraw(win);
+		return;
+	}
+	if(show_help){
+		if(k == Keyboard->Esc || k == ' ' || k == '\n' || k == '\r'){
+			show_help = 0;
+			redraw(win);
+		} else if(k == 'q' || k == 'Q' || k == 17){
+			exit;
+		}
+		return;
+	}
 	case k {
 	Keyboard->Left or 'a' or 'A' or 'h' or 'H' =>
 		if(do_move(DIR_LEFT)) redraw(win);
