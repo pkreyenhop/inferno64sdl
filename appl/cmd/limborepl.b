@@ -409,6 +409,29 @@ is_simple_ident(s: string): int
 	return 1;
 }
 
+decl_name(s: string): string
+{
+	s = trim(s);
+	i := 0;
+	while(i < len s && ((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') ||
+	                    (s[i] >= '0' && s[i] <= '9') || s[i] == '_'))
+		i++;
+	if(i == 0)
+		return "";
+	return s[0:i];
+}
+
+remove_decl_by_name(dl: list of string, name: string): list of string
+{
+	if(name == "")
+		return dl;
+	out: list of string;
+	for(l := dl; l != nil; l = tl l)
+		if(decl_name(hd l) != name)
+			out = hd l :: out;
+	return rev_strs(out);
+}
+
 eval_input(s: string)
 {
 	# 1. Top-level declaration (include, fn, adt, con, type)
@@ -423,10 +446,12 @@ eval_input(s: string)
 		return;
 	}
 	if(tkind == 1){
-		top_decls = norm :: top_decls;
+		old_decls := top_decls;
+		nm := decl_name(norm);
+		top_decls = norm :: remove_decl_by_name(top_decls, nm);
 		(ok, eline, err) := try_compile_and_run("", 0, 1);
 		if(!ok){
-			top_decls = tl top_decls;
+			top_decls = old_decls;
 			print_error(s, eline, err);
 		}
 		return;
