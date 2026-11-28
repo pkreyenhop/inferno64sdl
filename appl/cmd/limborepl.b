@@ -618,6 +618,27 @@ extract_near_tok(err: string): string
 	return trim(err[p:q]);
 }
 
+check_cond_parens(src_line: string): (string, string)
+{
+	st := trim(src_line);
+	kw := "";
+	rest := "";
+	if(has_prefix(st, "else if ")){ kw = "else if"; rest = trim(st[8:]); }
+	else if(has_prefix(st, "if ")){ kw = "if"; rest = trim(st[3:]); }
+	else if(has_prefix(st, "while ")){ kw = "while"; rest = trim(st[6:]); }
+	else if(has_prefix(st, "for ")){ kw = "for"; rest = trim(st[4:]); }
+	if(kw == "" || len rest == 0 || rest[0] == '(')
+		return ("", "");
+	# Split condition before '{' if present to show exact fix
+	bp := find_str(rest, "{");
+	fix := "";
+	if(bp > 0)
+		fix = kw + " (" + trim(rest[0:bp]) + ") " + rest[bp:];
+	else
+		fix = kw + " (" + rest + ")";
+	return (kw, fix);
+}
+
 print_error(input: string, eline: int, err: string)
 {
 	(nil, elines) := sys->tokenize(err, "\n");
@@ -629,6 +650,17 @@ print_error(input: string, eline: int, err: string)
 	if(eline < 1) eline = 1;
 	if(eline > len in_lines) eline = len in_lines;
 	src_line := in_lines[eline - 1];
+
+	# Detect Go/Rust-style 'if cond { ... }' / 'while cond' / 'for ...' missing parentheses
+	if(contains(first, "syntax error")){
+		(ckw, cfix) := check_cond_parens(src_line);
+		if(ckw != ""){
+			sys->print("error (line %d): '%s' condition must be in parentheses ()\n", eline, ckw);
+			sys->print("  %d | %s\n", eline, src_line);
+			sys->print("  hint: Limbo requires parentheses around '%s' conditions -> %s\n", ckw, cfix);
+			return;
+		}
+	}
 
 	# Detect missing semicolon right before '}' on the same line (e.g. "return (n+1)}")
 	tok := extract_near_tok(first);
