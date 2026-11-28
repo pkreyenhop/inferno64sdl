@@ -92,6 +92,7 @@ TARG=\
 	itreplay.dis\
 	kill.dis\
 	limborepl.dis\
+	lisp.dis\
 	listen.dis\
 	lockfs.dis\
 	logfile.dis\
