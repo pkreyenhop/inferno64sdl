@@ -183,7 +183,7 @@ handle_meta(cmd: string): int
 			cap[0] -= 32;
 		extra_mods = (m, cap, cap + "->PATH") :: extra_mods;
 		# Verify it compiles cleanly
-		(ok, err) := try_compile_and_run("", 0);
+		(ok, nil, err) := try_compile_and_run("", 0, 2);
 		if(!ok){
 			extra_incs = tl extra_incs;
 			extra_mods = tl extra_mods;
@@ -315,19 +315,19 @@ eval_input(s: string)
 	(tkind, norm) := is_top_decl(s);
 	if(tkind == 2){
 		extra_incs = norm :: extra_incs;
-		(ok, err) := try_compile_and_run("", 0);
+		(ok, eline, err) := try_compile_and_run("", 0, 2);
 		if(!ok){
 			extra_incs = tl extra_incs;
-			print_error(s, err);
+			print_error(s, eline, err);
 		}
 		return;
 	}
 	if(tkind == 1){
 		top_decls = norm :: top_decls;
-		(ok, err) := try_compile_and_run("", 0);
+		(ok, eline, err) := try_compile_and_run("", 0, 1);
 		if(!ok){
 			top_decls = tl top_decls;
-			print_error(s, err);
+			print_error(s, eline, err);
 		}
 		return;
 	}
@@ -341,14 +341,14 @@ eval_input(s: string)
 		if(is_simple_ident(lhs))
 			epilogue = sys->sprint("\tsys->print(\"%s = %%s\\n\", string (%s));\n", lhs, lhs);
 		stmts = stmt :: stmts;
-		(ok, err) := try_compile_and_run(epilogue, 1);
+		(ok, eline, err) := try_compile_and_run(epilogue, 1, 3);
 		if(!ok && epilogue != ""){
 			# Variable might be a non-printable type (array, list, ref, chan); retry without print
-			(ok, err) = try_compile_and_run("", 1);
+			(ok, eline, err) = try_compile_and_run("", 1, 3);
 		}
 		if(!ok){
 			stmts = tl stmts;
-			print_error(s, err);
+			print_error(s, eline, err);
 		}
 		return;
 	}
@@ -357,30 +357,43 @@ eval_input(s: string)
 	expr := strip_trailing_semi(s);
 	if(len expr > 0){
 		code := sys->sprint("\tsys->print(\"=> %%s\\n\", string (%s));\n", expr);
-		(ok, err) := try_compile_and_run(code, 1);
+		(ok, eline, err) := try_compile_and_run(code, 1, 4);
 		if(ok)
 			return;
 		# 4. Fallback: run as a raw statement (e.g. sys->print(...), for(...), etc.)
 		stmt := ensure_semi(s);
-		(ok2, err2) := try_compile_and_run("\t" + stmt + "\n", 1);
+		(ok2, eline2, err2) := try_compile_and_run("\t" + stmt + "\n", 1, 4);
 		if(!ok2){
 			if(len err2 > 0)
-				print_error(s, err2);
+				print_error(s, eline2, err2);
 			else
-				print_error(s, err);
+				print_error(s, eline, err);
 		}
 	}
 }
 
-build_source(epilogue: string): string
+count_newlines(s: string): int
+{
+	n := 0;
+	for(i := 0; i < len s; i++)
+		if(s[i] == '\n') n++;
+	return n;
+}
+
+# loc: 1=last top_decl, 2=last extra_inc, 3=last stmt, 4=epilogue
+build_source(epilogue: string, loc: int): (string, int)
 {
 	src := "implement ReplRun;\n";
 	src += "include \"sys.m\";\n\tsys: Sys;\n";
 	src += "include \"draw.m\";\n";
 	src += "include \"math.m\";\n\tmath: Math;\n";
 	src += "include \"string.m\";\n\tstr: String;\n";
-	for(l := rev_strs(extra_incs); l != nil; l = tl l)
+	startline := 1;
+	for(l := rev_strs(extra_incs); l != nil; l = tl l){
+		if(loc == 2 && tl l == nil)
+			startline = count_newlines(src) + 1;
 		src += hd l + "\n";
+	}
 	# Reverse extra_mods
 	rm: list of (string, string, string);
 	for(ml := extra_mods; ml != nil; ml = tl ml)
@@ -390,8 +403,11 @@ build_source(epilogue: string): string
 		src += sys->sprint("\t%s: %s;\n", v, t);
 	}
 	src += "ReplRun: module {\n\tinit: fn(ctxt: ref Draw->Context, argv: list of string);\n};\n";
-	for(l = rev_strs(top_decls); l != nil; l = tl l)
+	for(l = rev_strs(top_decls); l != nil; l = tl l){
+		if(loc == 1 && tl l == nil)
+			startline = count_newlines(src) + 1;
 		src += hd l + "\n";
+	}
 
 	src += "init(nil: ref Draw->Context, nil: list of string)\n{\n";
 	src += "\tsys = load Sys Sys->PATH;\n";
@@ -401,32 +417,37 @@ build_source(epilogue: string): string
 		(v, t, p) := hd ml;
 		src += sys->sprint("\t%s = load %s %s;\n", v, t, p);
 	}
-	for(l = rev_strs(stmts); l != nil; l = tl l)
+	for(l = rev_strs(stmts); l != nil; l = tl l){
+		if(loc == 3 && tl l == nil)
+			startline = count_newlines(src) + 1;
 		src += "\t" + hd l + "\n";
+	}
+	if(loc == 4)
+		startline = count_newlines(src) + 1;
 	src += epilogue;
 	src += "}\n";
-	return src;
+	return (src, startline);
 }
 
-try_compile_and_run(epilogue: string, runit: int): (int, string)
+try_compile_and_run(epilogue: string, runit: int, loc: int): (int, int, string)
 {
 	seq++;
 	bpath := sys->sprint("/tmp/repl_%d_%d.b", pid, seq);
 	dpath := sys->sprint("/tmp/repl_%d_%d.dis", pid, seq);
 
-	src := build_source(epilogue);
+	(src, startline) := build_source(epilogue, loc);
 	fd := sys->create(bpath, Sys->OWRITE, 8r644);
 	if(fd == nil)
-		return (0, sys->sprint("cannot create %s: %r", bpath));
+		return (0, 1, sys->sprint("cannot create %s: %r", bpath));
 	b := array of byte src;
 	sys->write(fd, b, len b);
 	fd = nil;
 
-	(ok, err) := compile_file(bpath, dpath);
+	(ok, eline, err) := compile_file(bpath, dpath, startline);
 	sys->remove(bpath);
 	if(!ok){
 		sys->remove(dpath);
-		return (0, err);
+		return (0, eline, err);
 	}
 
 	if(runit){
@@ -434,7 +455,7 @@ try_compile_and_run(epilogue: string, runit: int): (int, string)
 		if(cmd == nil){
 			e := sys->sprint("load failed: %r");
 			sys->remove(dpath);
-			return (0, e);
+			return (0, 1, e);
 		}
 		{
 			cmd->init(nil, "repl" :: nil);
@@ -444,10 +465,10 @@ try_compile_and_run(epilogue: string, runit: int): (int, string)
 		}
 	}
 	sys->remove(dpath);
-	return (1, nil);
+	return (1, 0, nil);
 }
 
-compile_file(src, outpath: string): (int, string)
+compile_file(src, outpath: string, startline: int): (int, int, string)
 {
 	epath := outpath + ".err";
 	donec := chan of int;
@@ -465,8 +486,9 @@ compile_file(src, outpath: string): (int, string)
 	sys->remove(epath);
 
 	if(ok && len trim(raw) == 0)
-		return (1, nil);
-	return (0, clean_err(raw, src));
+		return (1, 0, nil);
+	(eline, msg) := clean_err(raw, src, startline);
+	return (0, eline, msg);
 }
 
 run_limbo_proc(epath, src, outpath: string, donec: chan of int)
@@ -513,11 +535,13 @@ find_str(s, sub: string): int
 	return -1;
 }
 
-clean_err(raw, bpath: string): string
+clean_err(raw, bpath: string, startline: int): (int, string)
 {
-	# Strip "/tmp/repl_...b:NN: " prefix from EVERY diagnostic line
+	# Strip "/tmp/repl_...b:NN: " prefix from every line and compute 1-based user line number
 	(nil, lines) := sys->tokenize(raw, "\n");
 	out := "";
+	first_line := 1;
+	got_line := 0;
 	pre := bpath + ":";
 	for(; lines != nil; lines = tl lines){
 		ln := trim(hd lines);
@@ -525,15 +549,60 @@ clean_err(raw, bpath: string): string
 			continue;
 		if(has_prefix(ln, pre)){
 			i := len pre;
-			while(i < len ln && ln[i] >= '0' && ln[i] <= '9') i++;
-			if(i < len ln && ln[i] == ':') i++;
-			ln = trim(ln[i:]);
+			j := i;
+			while(j < len ln && ln[j] >= '0' && ln[j] <= '9') j++;
+			if(!got_line && j > i){
+				rel := int ln[i:j] - startline + 1;
+				if(rel < 1) rel = 1;
+				first_line = rel;
+				got_line = 1;
+			}
+			if(j < len ln && ln[j] == ':') j++;
+			ln = trim(ln[j:]);
 		}
 		if(len out > 0)
 			out += "\n";
 		out += ln;
 	}
+	return (first_line, out);
+}
+
+split_lines_arr(s: string): array of string
+{
+	ll: list of string;
+	st := 0;
+	for(i := 0; i <= len s; i++){
+		if(i == len s || s[i] == '\n'){
+			ll = s[st:i] :: ll;
+			st = i + 1;
+		}
+	}
+	cnt := len ll;
+	out := array[cnt] of string;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd ll;
+		ll = tl ll;
+	}
 	return out;
+}
+
+paren_balance(s: string): int
+{
+	d := 0;
+	in_str := 0;
+	q := 0;
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(in_str){
+			if(c == '\\' && i + 1 < len s) i++;
+			else if(c == q) in_str = 0;
+			continue;
+		}
+		if(c == '"' || c == '\''){ in_str = 1; q = c; continue; }
+		if(c == '(') d++;
+		else if(c == ')') d--;
+	}
+	return d;
 }
 
 extract_near_tok(err: string): string
@@ -549,37 +618,48 @@ extract_near_tok(err: string): string
 	return trim(err[p:q]);
 }
 
-print_error(input, err: string)
+print_error(input: string, eline: int, err: string)
 {
-	(nil, lines) := sys->tokenize(err, "\n");
+	(nil, elines) := sys->tokenize(err, "\n");
 	first := "";
-	for(l := lines; l != nil; l = tl l){
-		ln := trim(hd l);
-		if(len ln == 0) continue;
-		if(first == "") first = ln;
-		sys->print("error: %s\n", ln);
-	}
+	if(elines != nil)
+		first = trim(hd elines);
 
-	# Show offending input line with caret pointer when possible
+	in_lines := split_lines_arr(input);
+	if(eline < 1) eline = 1;
+	if(eline > len in_lines) eline = len in_lines;
+	src_line := in_lines[eline - 1];
+
+	# Print primary error (skip noisy cascading syntax errors after the first)
+	if(len in_lines > 1)
+		sys->print("error (line %d): %s\n", eline, first);
+	else
+		sys->print("error: %s\n", first);
+
+	# Show exact offending line with caret pointer under the token
 	tok := extract_near_tok(first);
-	first_in := input;
-	nl := find_str(input, "\n");
-	if(nl >= 0)
-		first_in = input[0:nl];
+	prefix := "  ";
+	if(len in_lines > 1)
+		prefix = sys->sprint("  %d | ", eline);
 	if(len tok > 0){
-		pos := find_str(first_in, tok);
+		pos := find_str(src_line, tok);
 		if(pos >= 0){
-			sys->print("  %s\n", first_in);
-			pad := "  ";
-			for(i := 0; i < pos; i++)
+			sys->print("%s%s\n", prefix, src_line);
+			pad := "";
+			for(i := 0; i < len prefix + pos; i++)
 				pad += " ";
 			sys->print("%s^\n", pad);
 		}
 	}
 
-	# Context-aware Limbo hints
+	# Specific, actionable Limbo hints
+	pb := paren_balance(src_line);
 	hint := "";
-	if(has_prefix(input, "fn ") && find_str(first_in, "(") < 0 && find_str(first_in, "{") >= 0)
+	if(pb < 0)
+		hint = "Unmatched ')' on this line — remove the extra ')' (and end the statement with ';').";
+	else if(pb > 0)
+		hint = "Unclosed '(' on this line — add a matching ')'.";
+	else if(has_prefix(input, "fn ") && find_str(in_lines[0], "(") < 0 && find_str(in_lines[0], "{") >= 0)
 		hint = "Limbo function parameters use parentheses (), not braces {} — e.g. fn add1(n: int): int { return n + 1; }";
 	else if(contains(err, "no return") || contains(err, "return value") ||
 	        (has_prefix(input, "fn ") && !contains(input, "return")))
