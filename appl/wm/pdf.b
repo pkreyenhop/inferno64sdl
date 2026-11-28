@@ -137,11 +137,15 @@ show_side := 1;
 
 doc: ref PdfDoc;
 cur_page := 0;
-zoom_pct := 135;	# default 135% for comfortable HiDPI reading
+zoom_pct := 150;	# default 150% for comfortable HiDPI reading
 scroll_x := 0;
 scroll_y := 0;
 status_msg := "Ready";
 last_text_count := 0;
+prev_ty := -9999;
+prev_tx := -9999;
+prev_tend := -9999;
+prev_th := 0;
 
 # Hit rects
 r_btn_side, r_btn_prev, r_btn_next, r_btn_first, r_btn_last, r_btn_zout, r_btn_zin, r_btn_fit, r_btn_quit: Rect;
@@ -1351,6 +1355,10 @@ render_page(d: ref PdfDoc, pno: int, zoom: int)
 	t_fstyle := FS_REG;
 	t_fsize := 11.0;
 	last_text_count = 0;
+	prev_ty = -9999;
+	prev_tx = -9999;
+	prev_tend = -9999;
+	prev_th = 0;
 
 	# Current vector path
 	path_pts := array[64] of Point;
@@ -1547,22 +1555,47 @@ stroke_rect(img: ref Image, r: Rect, col: ref Image)
 	img.draw(Rect((r.max.x - 1, r.min.y), r.max), col, nil, (0, 0));
 }
 
+is_tight_punct(c: int): int
+{
+	return c == '.' || c == ',' || c == ';' || c == ':' || c == ')' || c == ']' || c == '!' || c == '?' || c == '\'' || c == '"';
+}
+
 draw_pdf_text(pg: ref PageInfo, gs: ref GState, tm: ref Mat, style: int, fsize, scale: real, txt: string): int
 {
 	if(len txt == 0)
 		return 0;
 	m := mat_mul(tm, gs.ctm);
-	# Effective vertical font size in pixels
-	eff_h := fsize * abs_real(m.d) * scale;
-	if(eff_h < 8.0) eff_h = 8.0;
-	if(eff_h > 36.0) eff_h = 36.0;
+	# Vera Sans is ~18% wider than Times/Computer Modern at the same point size;
+	# scaling font height by 0.82 aligns glyph metrics with PDF word positions.
+	eff_h := fsize * abs_real(m.d) * scale * 0.82;
+	if(eff_h < 9.0) eff_h = 9.0;
+	if(eff_h > 32.0) eff_h = 32.0;
 	f := get_font(style, eff_h);
 	pt := pdf_to_px(pg, m.e, m.f, scale);
 	# PDF y is text baseline; Inferno Draw text y is top-left of glyph box
+	base_y := pt.y;
 	pt.y -= f.ascent;
+
+	# Prevent horizontal overlap on the same baseline when Vera glyphs run slightly wider
+	dy := base_y - prev_ty;
+	if(dy < 0) dy = -dy;
+	if(prev_ty != -9999 && dy <= f.height / 2 && pt.x >= prev_tx - 4){
+		gap := f.width(" ");
+		if(gap < 3) gap = 3;
+		if(is_tight_punct(txt[0]) || txt[0] == ' ')
+			gap = 1;
+		if(pt.x < prev_tend + gap)
+			pt.x = prev_tend + gap;
+	}
+
 	col := display.color(gs.fill_col);
 	pageimg.text(pt, col, (0, 0), f, txt);
-	return f.width(txt);
+	w := f.width(txt);
+	prev_ty = base_y;
+	prev_tx = pt.x;
+	prev_tend = pt.x + w;
+	prev_th = f.height;
+	return w;
 }
 
 # --- GUI Rendering ---
