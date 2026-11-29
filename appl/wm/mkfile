@@ -53,6 +53,7 @@ TARG=\
 	prof.dis\
 ##	qt.dis\
 	readmail.dis\
+	reddit.dis\
 	remotelogon.dis\
 	reversi.dis\
 	rmtdir.dis\

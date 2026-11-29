@@ -79,6 +79,7 @@ menu Edit			{wmapp /Apps/!Edit}
 menu Charon			{wmapp /Apps/!Web}
 menu NetSurf			{wmrun wm/netsurf}
 menu 'Hacker News'		{wmapp /Apps/!HN}
+menu Reddit			{wmapp /Apps/!Reddit}
 menu Sheet			{wmapp /Apps/!Sheet}
 menu FIRE			{wmapp /Apps/!Fire}
 menu PDF			{wmapp /Apps/!Pdf}
