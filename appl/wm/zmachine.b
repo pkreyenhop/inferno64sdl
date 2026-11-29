@@ -16,6 +16,7 @@ include "draw.m";
 	Display, Font, Image, Point, Rect, Pointer: import draw;
 include "readdir.m";
 	readdir: Readdir;
+include "sh.m";
 include "tk.m";
 include "wmclient.m";
 	wmclient: Wmclient;
@@ -49,6 +50,13 @@ FileEnt: adt {
 	is_dir: int;
 };
 
+NetMsg: adt {
+	kind: int;		# 0=catalog, 1=download
+	zfiles: array of string;
+	saved_path: string;
+	err: string;
+};
+
 # Globals — UI
 display: ref Display;
 f_ui, f_uibd, f_sm, f_mono: ref Font;
@@ -75,14 +83,24 @@ hist_pos := 0;
 status_left := "Z-Machine";
 status_right := "";
 
-# Story picker
+# Story picker & eblong.com downloader
 cur_dir := "/lib/zmachine";
 file_ents: array of ref FileEnt;
 side_scroll := 0;
+side_mode := 0;			# 0=local files, 1=eblong.com catalog
+dl_all: array of string;
+dl_filt: array of string;
+dl_query := "";
+dl_focus := 0;
+dl_loading := 0;
+dl_loaded := 0;
+netc: chan of ref NetMsg;
 
 # Hit rects
-r_files_btn, r_restart, r_theme: Rect;
-r_q_built, r_q_zgames, r_q_root: Rect;
+r_files_btn, r_dl_btn, r_restart, r_theme: Rect;
+r_q_built, r_q_zgames, r_q_root, r_dl_filter: Rect;
+
+EBLONG_URL: con "https://eblong.com/infocom/";
 
 # Z-Machine VM state
 story_path := "";
@@ -151,6 +169,9 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	wrapped = array[0] of string;
 	file_ents = array[0] of ref FileEnt;
+	dl_all = array[0] of string;
+	dl_filt = array[0] of string;
+	netc = chan of ref NetMsg;
 	load_dir("/lib/zmachine");
 
 	start_story := DEFAULT_STORY;
@@ -184,6 +205,9 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			wrap_w = 0;
 			redraw(win);
 		}
+
+	nmsg := <-netc =>
+		handle_net_msg(win, nmsg);
 
 	p := <-win.ctxt.ptr =>
 		if(win.pointer(*p))
@@ -1407,6 +1431,196 @@ parent_dir(dir: string): string
 	return "/";
 }
 
+# --- eblong.com/infocom/ .z3 Downloader ---
+
+lower_str(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c >= 'A' && c <= 'Z') c = c - 'A' + 'a';
+		out[i] = c;
+	}
+	return out;
+}
+
+str_contains(hay, needle: string): int
+{
+	if(needle == "") return 1;
+	hl := len hay;
+	nl := len needle;
+	if(nl > hl) return 0;
+	for(i := 0; i <= hl - nl; i++)
+		if(hay[i:i+nl] == needle)
+			return 1;
+	return 0;
+}
+
+curl_to_file(url, dest: string): string
+{
+	fd := sys->create(dest, Sys->OWRITE, 8r644);
+	if(fd == nil)
+		return sys->sprint("cannot create %s: %r", dest);
+	donec := chan of string;
+	spawn exec_curl(url, fd, donec);
+	err := <-donec;
+	fd = nil;
+	if(err != nil){
+		sys->remove(dest);
+		return err;
+	}
+	return nil;
+}
+
+exec_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
+{
+	sys->pctl(Sys->FORKFD, nil);
+	sys->dup(outfd.fd, 1);
+	nullfd := sys->open("/dev/null", Sys->OWRITE);
+	if(nullfd != nil)
+		sys->dup(nullfd.fd, 2);
+
+	oscmd := load Command "/dis/os.dis";
+	if(oscmd == nil){
+		donec <-= "cannot load /dis/os.dis";
+		return;
+	}
+	args := "os" :: "curl" :: "-sSL" :: "--max-time" :: "25" :: "-A" :: "Inferno64-ZMachine/1.0" :: url :: nil;
+	{
+		oscmd->init(nil, args);
+		donec <-= nil;
+	} exception e {
+	"fail:*" =>
+		donec <-= e;
+	}
+}
+
+parse_eblong_z3(html: string): array of string
+{
+	# Extract unique href="gamefiles/*.z3" filenames
+	acc: list of string;
+	lo := lower_str(html);
+	prefix := "href=\"gamefiles/";
+	plen := len prefix;
+	n := len html;
+	pos := 0;
+	while(pos + plen < n){
+		if(lo[pos:pos+plen] == prefix){
+			s := pos + plen;
+			e := s;
+			while(e < n && html[e] != '"') e++;
+			fnm := html[s:e];
+			if(len fnm > 3 && lower_str(fnm[len fnm - 3:]) == ".z3"){
+				# Deduplicate
+				dup := 0;
+				for(l := acc; l != nil; l = tl l)
+					if(hd l == fnm){ dup = 1; break; }
+				if(!dup)
+					acc = fnm :: acc;
+			}
+			pos = e + 1;
+			continue;
+		}
+		pos++;
+	}
+	cnt := len acc;
+	res := array[cnt] of string;
+	for(i := cnt - 1; i >= 0; i--){ res[i] = hd acc; acc = tl acc; }
+	return res;
+}
+
+apply_dl_filter()
+{
+	q := lower_str(dl_query);
+	acc: list of string;
+	for(i := 0; i < len dl_all; i++){
+		if(str_contains(lower_str(dl_all[i]), q))
+			acc = dl_all[i] :: acc;
+	}
+	cnt := len acc;
+	dl_filt = array[cnt] of string;
+	for(i = cnt - 1; i >= 0; i--){ dl_filt[i] = hd acc; acc = tl acc; }
+	side_scroll = 0;
+}
+
+start_eblong_catalog()
+{
+	dl_loading = 1;
+	status_right = "Fetching eblong.com...";
+	spawn eblong_catalog_worker();
+}
+
+eblong_catalog_worker()
+{
+	tmp := sys->sprint("/tmp/zm_eblong_%d.html", sys->pctl(0, nil));
+	err := curl_to_file(EBLONG_URL, tmp);
+	if(err != nil){
+		netc <-= ref NetMsg(0, nil, "", err);
+		return;
+	}
+	fd := sys->open(tmp, Sys->OREAD);
+	raw := "";
+	if(fd != nil){
+		buf := array[16384] of byte;
+		while((n := sys->read(fd, buf, len buf)) > 0){
+			raw += string buf[0:n];
+			if(len raw > 250000) break;
+		}
+		fd = nil;
+	}
+	sys->remove(tmp);
+	zfs := parse_eblong_z3(raw);
+	netc <-= ref NetMsg(0, zfs, "", nil);
+}
+
+start_eblong_download(fnm: string)
+{
+	if(dl_loading) return;
+	dl_loading = 1;
+	status_right = "Downloading " + fnm + "...";
+	spawn eblong_download_worker(fnm);
+}
+
+eblong_download_worker(fnm: string)
+{
+	if(sys->stat(ZGAMES_DIR).t0 < 0)
+		sys->create(ZGAMES_DIR, Sys->OREAD, Sys->DMDIR | 8r755);
+	dest := ZGAMES_DIR + "/" + fnm;
+	url := EBLONG_URL + "gamefiles/" + fnm;
+	err := curl_to_file(url, dest);
+	if(err != nil){
+		netc <-= ref NetMsg(1, nil, "", err);
+		return;
+	}
+	netc <-= ref NetMsg(1, nil, dest, nil);
+}
+
+handle_net_msg(win: ref Window, msg: ref NetMsg)
+{
+	dl_loading = 0;
+	if(msg.err != nil){
+		out_print("[Download error: " + msg.err + "]\n");
+		update_status_bar();
+		redraw(win);
+		return;
+	}
+	if(msg.kind == 0){
+		dl_all = msg.zfiles;
+		dl_loaded = 1;
+		apply_dl_filter();
+		status_right = sys->sprint("%d .z3 files on eblong.com", len dl_all);
+		redraw(win);
+		return;
+	}
+	if(msg.kind == 1 && msg.saved_path != ""){
+		show_files = 0;
+		dl_focus = 0;
+		wrap_w = 0;
+		load_story(msg.saved_path);
+		redraw(win);
+	}
+}
+
 # --- Word Wrap & Rendering ---
 
 rewrap(maxw: int)
@@ -1494,8 +1708,9 @@ redraw(win: ref Window)
 	bufimg.draw(Rect((0, 0), (w, BAR_H)), c_barbg, nil, (0, 0));
 	bufimg.draw(Rect((0, BAR_H - 1), (w, BAR_H)), c_border, nil, (0, 0));
 	by := (BAR_H - 24) / 2;
-	r_files_btn = draw_pill(bufimg, 10, by, "Stories", show_files);
-	r_restart   = draw_pill(bufimg, r_files_btn.max.x + 6, by, "Restart", 0);
+	r_files_btn = draw_pill(bufimg, 10, by, "Stories", show_files && side_mode == 0);
+	r_dl_btn    = draw_pill(bufimg, r_files_btn.max.x + 6, by, "Download", show_files && side_mode == 1);
+	r_restart   = draw_pill(bufimg, r_dl_btn.max.x + 6, by, "Restart", 0);
 	th_lbl := "Amber CRT";
 	if(dark_theme) th_lbl = "Parchment";
 	tw_th := f_uibd.width(th_lbl) + 20;
@@ -1518,31 +1733,60 @@ redraw(win: ref Window)
 	r_q_built = Rect((0,0),(0,0));
 	r_q_zgames = Rect((0,0),(0,0));
 	r_q_root = Rect((0,0),(0,0));
+	r_dl_filter = Rect((0,0),(0,0));
 
 	if(show_files){
-		side_w = 240;
+		side_w = 260;
 		main_x0 = side_w;
 		bufimg.draw(Rect((0, top_y), (side_w, h)), c_sidebg, nil, (0, 0));
 		bufimg.draw(Rect((side_w - 1, top_y), (side_w, h)), c_border, nil, (0, 0));
 
 		qy := top_y + 8;
-		r_q_built  = draw_pill(bufimg, 8, qy, "Built-in", cur_dir == "/lib/zmachine");
-		r_q_zgames = draw_pill(bufimg, r_q_built.max.x + 4, qy, "zgames", cur_dir == ZGAMES_DIR);
-		r_q_root   = draw_pill(bufimg, r_q_zgames.max.x + 4, qy, "/", cur_dir == "/");
+		if(side_mode == 0){
+			r_q_built  = draw_pill(bufimg, 8, qy, "Built-in", cur_dir == "/lib/zmachine");
+			r_q_zgames = draw_pill(bufimg, r_q_built.max.x + 4, qy, "zgames", cur_dir == ZGAMES_DIR);
+			r_q_root   = draw_pill(bufimg, r_q_zgames.max.x + 4, qy, "/", cur_dir == "/");
 
-		ly0 := qy + 32;
-		bufimg.draw(Rect((0, ly0 - 2), (side_w - 1, ly0 - 1)), c_border, nil, (0, 0));
-		ly := ly0 - side_scroll;
-		for(i := 0; i < len file_ents; i++){
-			fe := file_ents[i];
-			if(ly >= ly0 && ly + 26 <= h){
-				bufimg.draw(Rect((8, ly + 25), (side_w - 8, ly + 26)), c_subbdr, nil, (0, 0));
-				lbl := fe.name;
-				fg := c_ink;
-				if(fe.is_dir){ lbl += "/"; fg = c_accent; }
-				bufimg.text((10, ly + 5), fg, (0, 0), f_sm, clip_text(f_sm, lbl, side_w - 20));
+			ly0 := qy + 32;
+			bufimg.draw(Rect((0, ly0 - 2), (side_w - 1, ly0 - 1)), c_border, nil, (0, 0));
+			ly := ly0 - side_scroll;
+			for(i := 0; i < len file_ents; i++){
+				fe := file_ents[i];
+				if(ly >= ly0 && ly + 26 <= h){
+					bufimg.draw(Rect((8, ly + 25), (side_w - 8, ly + 26)), c_subbdr, nil, (0, 0));
+					lbl := fe.name;
+					fg := c_ink;
+					if(fe.is_dir){ lbl += "/"; fg = c_accent; }
+					bufimg.text((10, ly + 5), fg, (0, 0), f_sm, clip_text(f_sm, lbl, side_w - 20));
+				}
+				ly += 26;
 			}
-			ly += 26;
+		} else {
+			r_dl_filter = Rect((8, qy), (side_w - 10, qy + 24));
+			bufimg.draw(r_dl_filter, c_inbg, nil, (0, 0));
+			fbdr := c_border;
+			if(dl_focus) fbdr = c_accent;
+			bufimg.border(r_dl_filter, 1, fbdr, (0, 0));
+			ft := dl_query;
+			ffg := c_ink;
+			if(ft == "" && !dl_focus){ ft = "Filter eblong.com .z3..."; ffg = c_muted; }
+			else if(dl_focus){ ft += "|"; }
+			bufimg.text((14, qy + (24 - f_sm.height) / 2), ffg, (0, 0), f_sm, clip_text(f_sm, ft, r_dl_filter.dx() - 10));
+
+			ly0 := qy + 32;
+			bufimg.draw(Rect((0, ly0 - 2), (side_w - 1, ly0 - 1)), c_border, nil, (0, 0));
+			if(dl_loading && len dl_filt == 0){
+				bufimg.text((10, ly0 + 10), c_muted, (0, 0), f_sm, "Loading eblong.com/infocom/...");
+			} else {
+				ly := ly0 - side_scroll;
+				for(i := 0; i < len dl_filt; i++){
+					if(ly >= ly0 && ly + 26 <= h){
+						bufimg.draw(Rect((8, ly + 25), (side_w - 8, ly + 26)), c_subbdr, nil, (0, 0));
+						bufimg.text((10, ly + 5), c_ink, (0, 0), f_sm, clip_text(f_sm, dl_filt[i], side_w - 20));
+					}
+					ly += 26;
+				}
+			}
 		}
 	}
 
@@ -1591,35 +1835,67 @@ handle_click(win: ref Window, screen_pt: Point)
 {
 	local := screen_pt.sub(win.image.r.min);
 	if(local.y < BAR_H){
-		if(in_rect(local, r_files_btn)){ show_files = !show_files; wrap_w = 0; redraw(win); return; }
+		dl_focus = 0;
+		if(in_rect(local, r_files_btn)){
+			if(show_files && side_mode == 0) show_files = 0;
+			else { show_files = 1; side_mode = 0; side_scroll = 0; }
+			wrap_w = 0; redraw(win); return;
+		}
+		if(in_rect(local, r_dl_btn)){
+			if(show_files && side_mode == 1) show_files = 0;
+			else {
+				show_files = 1; side_mode = 1; side_scroll = 0;
+				if(!dl_loaded && !dl_loading) start_eblong_catalog();
+			}
+			wrap_w = 0; redraw(win); return;
+		}
 		if(in_rect(local, r_restart)){ zm_restart(); redraw(win); return; }
 		if(in_rect(local, r_theme)){ apply_theme(!dark_theme); redraw(win); return; }
 		return;
 	}
 	if(show_files && local.x < side_w){
-		if(in_rect(local, r_q_built)){ load_dir("/lib/zmachine"); redraw(win); return; }
-		if(in_rect(local, r_q_zgames)){
-			if(sys->stat(ZGAMES_DIR).t0 < 0)
-				sys->create(ZGAMES_DIR, Sys->OREAD, Sys->DMDIR | 8r755);
-			load_dir(ZGAMES_DIR); redraw(win); return;
-		}
-		if(in_rect(local, r_q_root)){ load_dir("/"); redraw(win); return; }
-		ly0 := BAR_H + STATUS_H + 8 + 32;
-		if(local.y >= ly0){
-			idx := (local.y - ly0 + side_scroll) / 26;
-			if(idx >= 0 && idx < len file_ents){
-				fe := file_ents[idx];
-				if(fe.name == ".."){
-					load_dir(parent_dir(cur_dir));
-				} else {
-					np := cur_dir + "/" + fe.name;
-					if(cur_dir == "/") np = "/" + fe.name;
-					if(fe.is_dir) load_dir(np);
-					else { load_story(np); show_files = 0; wrap_w = 0; }
+		if(side_mode == 0){
+			dl_focus = 0;
+			if(in_rect(local, r_q_built)){ load_dir("/lib/zmachine"); redraw(win); return; }
+			if(in_rect(local, r_q_zgames)){
+				if(sys->stat(ZGAMES_DIR).t0 < 0)
+					sys->create(ZGAMES_DIR, Sys->OREAD, Sys->DMDIR | 8r755);
+				load_dir(ZGAMES_DIR); redraw(win); return;
+			}
+			if(in_rect(local, r_q_root)){ load_dir("/"); redraw(win); return; }
+			ly0 := BAR_H + STATUS_H + 8 + 32;
+			if(local.y >= ly0){
+				idx := (local.y - ly0 + side_scroll) / 26;
+				if(idx >= 0 && idx < len file_ents){
+					fe := file_ents[idx];
+					if(fe.name == ".."){
+						load_dir(parent_dir(cur_dir));
+					} else {
+						np := cur_dir + "/" + fe.name;
+						if(cur_dir == "/") np = "/" + fe.name;
+						if(fe.is_dir) load_dir(np);
+						else { load_story(np); show_files = 0; wrap_w = 0; }
+					}
+					redraw(win);
 				}
-				redraw(win);
+			}
+		} else {
+			if(in_rect(local, r_dl_filter)){
+				dl_focus = 1; redraw(win); return;
+			}
+			dl_focus = 0;
+			ly0 := BAR_H + STATUS_H + 8 + 32;
+			if(local.y >= ly0){
+				idx := (local.y - ly0 + side_scroll) / 26;
+				if(idx >= 0 && idx < len dl_filt){
+					start_eblong_download(dl_filt[idx]);
+					redraw(win);
+				}
 			}
 		}
+	} else {
+		dl_focus = 0;
+		redraw(win);
 	}
 }
 
@@ -1639,6 +1915,23 @@ handle_wheel(win: ref Window, screen_pt: Point, dir: int)
 handle_key(win: ref Window, k: int)
 {
 	if(k == 17) exit;	# Ctrl+Q
+
+	if(dl_focus){
+		if(k == Keyboard->Esc || k == '\n' || k == '\r'){
+			dl_focus = 0; redraw(win); return;
+		}
+		if(k == 8 || k == 127){
+			if(len dl_query > 0){ dl_query = dl_query[0:len dl_query - 1]; apply_dl_filter(); }
+			redraw(win); return;
+		}
+		if(k == 21){ dl_query = ""; apply_dl_filter(); redraw(win); return; }
+		if(k >= 32 && k < 127 && len dl_query < 30){
+			dl_query[len dl_query] = k;
+			apply_dl_filter();
+			redraw(win);
+		}
+		return;
+	}
 
 	if(zm_state == ZM_READCHAR){
 		if(read_store >= 0) set_var(read_store, k & 16rff);
@@ -1714,5 +2007,30 @@ run_selftest()
 		sys->fprint(sys->fildes(2), "FAIL quit did not halt (state=%d)\n", zm_state);
 		raise "fail:test";
 	}
-	sys->print("wm/zmachine -t: OK (Z-Machine v3 CPU, ZSCII, object tree, dictionary, and playthrough [score=20] verified)\n");
+
+	# Verify live eblong.com/infocom/ .z3 catalog parsing
+	tmp := "/tmp/zm_eblong_test.html";
+	cerr := curl_to_file(EBLONG_URL, tmp);
+	if(cerr != nil){
+		sys->fprint(sys->fildes(2), "FAIL eblong fetch: %s\n", cerr);
+		raise "fail:test";
+	}
+	fd := sys->open(tmp, Sys->OREAD);
+	raw := "";
+	if(fd != nil){
+		buf := array[16384] of byte;
+		while((n := sys->read(fd, buf, len buf)) > 0){
+			raw += string buf[0:n];
+			if(len raw > 250000) break;
+		}
+		fd = nil;
+	}
+	sys->remove(tmp);
+	zfs := parse_eblong_z3(raw);
+	if(len zfs < 50){
+		sys->fprint(sys->fildes(2), "FAIL eblong parse: got %d .z3 files\n", len zfs);
+		raise "fail:test";
+	}
+
+	sys->print("wm/zmachine -t: OK (Z-Machine v3 playthrough [score=20] + eblong.com live catalog [%d .z3 files] verified)\n", len zfs);
 }
