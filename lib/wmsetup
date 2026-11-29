@@ -99,6 +99,7 @@ menu Misc			'Colours'			{wmapp /Apps/!Colours}
 menu Misc			'Clock'			{wmapp /Apps/!Clock}
 menu Misc			'Calculator'		{wmapp /Apps/!Calc}
 menu Misc			'HP-41CV'		{wmapp /Apps/!HP41CV}
+menu Misc			'HP-12C'		{wmapp /Apps/!HP12C}
 menu Misc			'Calendar'		{wmapp /Apps/!Calendar}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
 menu Games			'Go'			{wmapp /Apps/!Go}

@@ -34,6 +34,7 @@ TARG=\
 	getauthinfo.dis\
 	go.dis\
 	hn.dis\
+	hp12c.dis\
 	hp41cv.dis\
 	keyboard.dis\
 	led.dis\
