@@ -3376,9 +3376,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	req := <-reqc =>
 		dirty := 0;
+		oldfn := book.filename;
 		(book, cur_sheet, dirty) = handle_fsreq(srv, book, cur_sheet, req);
-		if(dirty)
+		if(dirty){
+			if(book.filename != oldfn)
+				win.settitle("Sheet - " + book.filename);
 			redraw(win, book, cur_sheet, editing, editbuf, 1);
+		}
 
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
@@ -3514,14 +3518,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								if(len p < 3 || p[len p - 3:] != ".s9") p += ".s9";
 								serr := save_s9(book, p);
 								if(serr != nil) bar_notice = "Save error: " + serr;
-								else{ book.filename = p; bar_notice = "Saved " + p; }
+								else{ book.filename = p; win.settitle("Sheet - " + p); bar_notice = "Saved " + p; }
 							}else if(dlg_mode == 1 && len p > 0){
 								if(!is_sheet_file(p)){
 									bar_notice = "Open only supports .s9 files";
 								}else{
 									(nb, lerr) := load_s9(p);
 									if(lerr != nil) bar_notice = "Open error: " + lerr;
-									else{ book = nb; cur_sheet = 0; bar_notice = "Opened " + p; emit_event(srv, "load\n"); }
+									else{ book = nb; cur_sheet = 0; win.settitle("Sheet - " + p); bar_notice = "Opened " + p; emit_event(srv, "load\n"); }
 								}
 							}
 							dlg_mode = 0;
@@ -3551,6 +3555,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 										}else{
 											book = nb;
 											cur_sheet = 0;
+											win.settitle("Sheet - " + np);
 											bar_notice = "Opened " + np;
 											emit_event(srv, "load\n");
 										}
@@ -3638,6 +3643,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							bar_notice = "Save error: " + serr;
 						else{
 							book.filename = p;
+							win.settitle("Sheet - " + p);
 							bar_notice = "Saved " + p;
 						}
 					}
@@ -3652,6 +3658,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							else{
 								book = nb;
 								cur_sheet = 0;
+								win.settitle("Sheet - " + p);
 								bar_notice = "Opened " + p;
 								emit_event(srv, "load\n");
 							}
