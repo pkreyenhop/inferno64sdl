@@ -2170,6 +2170,39 @@ sheet_tsv(sh: ref Sheet): string
 	return out;
 }
 
+escape_s9(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c == '\\') out += "\\\\";
+		else if(c == '\n') out += "\\n";
+		else if(c == '\r') out += "\\r";
+		else if(c == '\t') out += "\\t";
+		else out[len out] = c;
+	}
+	return out;
+}
+
+unescape_s9(s: string): string
+{
+	out := "";
+	i := 0;
+	n := len s;
+	while(i < n){
+		if(s[i] == '\\' && i + 1 < n){
+			nc := s[i + 1];
+			if(nc == 'n'){ out[len out] = '\n'; i += 2; continue; }
+			if(nc == 'r'){ out[len out] = '\r'; i += 2; continue; }
+			if(nc == 't'){ out[len out] = '\t'; i += 2; continue; }
+			if(nc == '\\'){ out[len out] = '\\'; i += 2; continue; }
+		}
+		out[len out] = s[i];
+		i++;
+	}
+	return out;
+}
+
 sheet_raw_s9(b: ref Book, sidx: int): string
 {
 	if(sidx < 0 || sidx >= len b.sheets)
@@ -2185,8 +2218,9 @@ sheet_raw_s9(b: ref Book, sidx: int): string
 			kind := "";
 			val := "";
 			if(len cl.formula > 0){
-				kind = "fml";
-				val = format_raw(cl);
+				if(cl.vtype == "percentage") kind = "pfml";
+				else kind = "fml";
+				val = escape_s9(format_raw(cl));
 			}else if(cl.vtype == "percentage"){
 				kind = "pct";
 				val = sys->sprint("%.10g", cl.raw_num);
@@ -2195,7 +2229,7 @@ sheet_raw_s9(b: ref Book, sidx: int): string
 				val = sys->sprint("%.10g", cl.raw_num);
 			}else if(len cl.raw_str > 0){
 				kind = "str";
-				val = cl.raw_str;
+				val = escape_s9(cl.raw_str);
 			}else{
 				continue;
 			}
@@ -2350,11 +2384,14 @@ apply_s9_text(b: ref Book, text: string): (int, string)
 				cl.raw_num = real f[3];
 			"str" =>
 				cl.vtype = "string";
-				cl.raw_str = f[3];
+				cl.raw_str = unescape_s9(f[3]);
 			"fml" =>
-				cl.formula = f[3];
+				cl.formula = unescape_s9(f[3]);
 				if(cl.vtype != "percentage")
 					cl.vtype = "float";
+			"pfml" =>
+				cl.formula = unescape_s9(f[3]);
+				cl.vtype = "percentage";
 			"empty" =>
 				cl.vtype = "";
 			* =>
@@ -2385,6 +2422,7 @@ load_s9(path: string): (ref Book, string)
 		return (nil, err);
 	if(len book.sheets == 0)
 		return (nil, "no sheets found in " + path);
+	recalc(book);
 	return (book, nil);
 }
 
