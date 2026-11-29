@@ -33,6 +33,7 @@ TARG=\
 	fire.dis\
 	getauthinfo.dis\
 	go.dis\
+	hn.dis\
 	keyboard.dis\
 	led.dis\
 	life.dis\

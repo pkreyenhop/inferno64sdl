@@ -78,6 +78,7 @@ menu Miranda			{wmapp /Apps/!Mira}
 menu Edit			{wmapp /Apps/!Edit}
 menu Charon			{wmapp /Apps/!Web}
 menu NetSurf			{wmrun wm/netsurf}
+menu 'Hacker News'		{wmapp /Apps/!HN}
 menu Sheet			{wmapp /Apps/!Sheet}
 menu FIRE			{wmapp /Apps/!Fire}
 menu PDF			{wmapp /Apps/!Pdf}
