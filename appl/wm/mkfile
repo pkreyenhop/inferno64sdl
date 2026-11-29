@@ -17,6 +17,7 @@ TARG=\
 	brutus.dis\
 	c4.dis\
 	calendar.dis\
+	castle.dis\
 	clock.dis\
 	coffee.dis\
 	collide.dis\

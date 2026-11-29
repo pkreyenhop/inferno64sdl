@@ -110,6 +110,7 @@ menu Games			'Redactle'		{wmapp /Apps/!Redactle}
 menu Games			'2048'			{wmapp /Apps/!2048}
 menu Games			'Mahjong'		{wmapp /Apps/!Mahjong}
 menu Games			'Infocom'		{wmapp /Apps/!ZMachine}
+menu Games			'Castlevania'		{wmapp /Apps/!Castle}
 menu Games			'Doom'			{wmrun wm/doom}
 menu Games			'Tetris'			{wmapp /Apps/!Tetris}
 menu Games			'Bounce'			{wmapp /Apps/!Bounce}
