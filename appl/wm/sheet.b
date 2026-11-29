@@ -1730,6 +1730,14 @@ base_of_path(p: string): string
 	return p;
 }
 
+strip_s9(name: string): string
+{
+	n := len name;
+	if(n >= 3 && (name[n-3:] == ".s9" || name[n-3:] == ".S9"))
+		return name[0:n-3];
+	return name;
+}
+
 resolve_dlg_path(dir, name: string): string
 {
 	name = trim(name);
@@ -1809,7 +1817,13 @@ draw_open_picker(img: ref Image, w, h: int)
 
 	img.text((px + 12, ly1 + 12), c_text, (0, 0), uifont, "File name:");
 	in_x := px + 12 + uifont.width("File name:") + 8;
-	in_r := Rect((in_x, ly1 + 7), (px + pw - 12, ly1 + 35));
+	in_x1 := px + pw - 12;
+	if(dlg_mode == 2){
+		ext_w := uifont.width(".s9") + 8;
+		in_x1 -= ext_w;
+		img.text((in_x1 + 6, ly1 + 12), c_text, (0, 0), uifont, ".s9");
+	}
+	in_r := Rect((in_x, ly1 + 7), (in_x1, ly1 + 35));
 	img.draw(in_r, c_tabact, nil, (0, 0));
 	img.border(in_r, 2, c_sel, (0, 0));
 	shown := dlg_buf + "_";
@@ -1857,7 +1871,7 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	if(dlg_mode == 1){
 		bartext = "Open (.s9): " + dlg_buf + "_";
 	}else if(dlg_mode == 2){
-		bartext = "Save (.s9): " + dlg_buf + "_";
+		bartext = "Save: " + dlg_buf + "_.s9";
 	}else if(editing){
 		bartext = celladdr(sh.cur_r, sh.cur_c) + " = " + editbuf + "_";
 	}else if(bar_notice != ""){
@@ -3504,7 +3518,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							dlg_mode = 2;
 							bar_notice = "";
 							dp := default_s9_path(book.filename);
-							dlg_buf = base_of_path(dp);
+							dlg_buf = strip_s9(base_of_path(dp));
 							load_dlg_dir(dir_of_path(dp));
 						}
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
@@ -3547,7 +3561,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 									if(fe.is_dir){
 										load_dlg_dir(np);
 									}else if(dlg_mode == 2){
-										dlg_buf = fe.name;
+										dlg_buf = strip_s9(fe.name);
 									}else{
 										(nb, lerr) := load_s9(np);
 										if(lerr != nil){
@@ -3729,7 +3743,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				19 =>	# Ctrl+S -> Save As (.s9)
 					dlg_mode = 2;
 					dp := default_s9_path(book.filename);
-					dlg_buf = base_of_path(dp);
+					dlg_buf = strip_s9(base_of_path(dp));
 					load_dlg_dir(dir_of_path(dp));
 					force = 1;
 					break KbdLoop;
