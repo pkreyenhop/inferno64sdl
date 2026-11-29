@@ -41,6 +41,8 @@ wm/sheet -t [file.ods]              # Headless CLI formula verification
 | **Commit edit** | Press `Enter` (evaluates & recalculates the entire workbook immediately) |
 | **Cancel edit** | Press `Esc` |
 | **Clear cell** | Press `Delete` or `Backspace` (outside edit mode) |
+| **Open workbook (`.s9` / `.ods`)** | Click **Open** in the top bar or press `Ctrl+O` (pick from file dropdown or type path + `Enter`) |
+| **Save workbook (`.s9`)** | Click **Save** in the top bar or press `Ctrl+S` (edit `.s9` path + `Enter`) |
 
 ### Input Value Parsing on Edit
 When committing an edit:

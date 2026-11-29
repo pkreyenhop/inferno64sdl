@@ -29,6 +29,8 @@ include "styx.m";
 include "styxservers.m";
 	styxservers: Styxservers;
 	Styxserver, Fid, Navigator, Navop: import styxservers;
+include "readdir.m";
+	readdir: Readdir;
 
 WmSheet: module
 {
@@ -1352,8 +1354,22 @@ c_bg, c_hdr, c_grid, c_text, c_sel, c_selbg, c_tab, c_tabact, c_editbg, c_sb, c_
 bufimg: ref Image;
 bufw, bufh: int;
 prev_sheet, prev_top_r, prev_left_c, prev_cur_r, prev_cur_c: int;
-font: ref Font;
+font, uifont: ref Font;
 charw: int;
+
+# Open / Save (.s9) toolbar & file picker state
+FileEnt: adt {
+	name: string;
+	is_dir: int;
+};
+r_open, r_save: Rect;
+r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root: Rect;
+dlg_mode := 0;		# 0=none, 1=open, 2=save
+dlg_buf := "";
+dlg_dir := "/usr/inferno";
+dlg_ents: array of ref FileEnt;
+dlg_scroll := 0;
+bar_notice := "";
 
 initcolors(d: ref Display)
 {
@@ -1381,6 +1397,9 @@ initcolors(d: ref Display)
 		font = Font.open(d, "/fonts/vera/verabd/verabd.16.font");
 	if(font == nil)
 		font = Font.open(d, "*default*");
+	uifont = Font.open(d, "/fonts/vera/verabd/verabd.14.font");
+	if(uifont == nil)
+		uifont = font;
 	charw = 9;
 	if(font != nil){
 		cw := font.width("0");
@@ -1628,20 +1647,155 @@ draw_scrollbars(img: ref Image, sh: ref Sheet, w, h, grid_y0, grid_y1, grid_x1, 
 	}
 }
 
+default_s9_path(cur: string): string
+{
+	if(cur == nil || cur == "")
+		return "/usr/inferno/sheet.s9";
+	n := len cur;
+	if(n >= 3 && cur[n-3:] == ".s9")
+		return cur;
+	if(n >= 4 && cur[n-4:] == ".ods")
+		return cur[0:n-4] + ".s9";
+	return cur + ".s9";
+}
+
+dir_of_path(p: string): string
+{
+	for(i := len p - 1; i > 0; i--)
+		if(p[i] == '/')
+			return p[0:i];
+	return "/";
+}
+
+is_sheet_file(name: string): int
+{
+	n := len name;
+	if(n >= 3 && (name[n-3:] == ".s9" || name[n-3:] == ".S9"))
+		return 1;
+	if(n >= 4 && (name[n-4:] == ".ods" || name[n-4:] == ".ODS"))
+		return 1;
+	return 0;
+}
+
+load_dlg_dir(dir: string)
+{
+	if(readdir == nil)
+		return;
+	(ds, n) := readdir->init(dir, Readdir->NAME);
+	if(n < 0)
+		return;
+	dlg_dir = dir;
+	dlg_scroll = 0;
+	acc: list of ref FileEnt;
+	if(dir != "/")
+		acc = ref FileEnt("..", 1) :: acc;
+	for(i := 0; i < n; i++){
+		d := ds[i];
+		isdir := (d.mode & Sys->DMDIR) != 0;
+		if(isdir)
+			acc = ref FileEnt(d.name, 1) :: acc;
+		else if(is_sheet_file(d.name))
+			acc = ref FileEnt(d.name, 0) :: acc;
+	}
+	cnt := len acc;
+	dlg_ents = array[cnt] of ref FileEnt;
+	for(i = cnt - 1; i >= 0; i--){
+		dlg_ents[i] = hd acc;
+		acc = tl acc;
+	}
+}
+
+draw_bar_btn(img: ref Image, x, y: int, label: string, active: int): Rect
+{
+	pad := 10;
+	tw := uifont.width(label);
+	bh := 26;
+	bw := tw + pad * 2;
+	r := Rect((x, y), (x + bw, y + bh));
+	bg := c_tabact;
+	bdr := c_grid;
+	if(active){
+		bg = c_selbg;
+		bdr = c_sel;
+	}
+	img.draw(r, bg, nil, (0, 0));
+	img.border(r, 1, bdr, (0, 0));
+	img.text((x + pad, y + (bh - uifont.height) / 2), c_text, (0, 0), uifont, label);
+	return r;
+}
+
+draw_open_picker(img: ref Image, w, h: int)
+{
+	if(dlg_mode != 1)
+		return;
+	pw := 360;
+	if(pw > w - 24) pw = w - 24;
+	ph := 320;
+	if(ph > h - BAR_H - 24) ph = h - BAR_H - 24;
+	if(pw < 160 || ph < 100)
+		return;
+	px := w - pw - 10;
+	if(px < 8) px = 8;
+	py := BAR_H + 2;
+	r_dlg_box = Rect((px, py), (px + pw, py + ph));
+	img.draw(r_dlg_box, c_tabact, nil, (0, 0));
+	img.border(r_dlg_box, 2, c_sel, (0, 0));
+
+	# Header strip with quick-jump pills
+	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 36)), c_hdr, nil, (0, 0));
+	img.draw(Rect((px + 2, py + 36), (px + pw - 2, py + 37)), c_grid, nil, (0, 0));
+	r_dlg_home = draw_bar_btn(img, px + 8, py + 6, "Home", dlg_dir == "/usr/inferno");
+	r_dlg_tmp  = draw_bar_btn(img, r_dlg_home.max.x + 6, py + 6, "/tmp", dlg_dir == "/tmp");
+	r_dlg_root = draw_bar_btn(img, r_dlg_tmp.max.x + 6, py + 6, "/", dlg_dir == "/");
+
+	ly0 := py + 40;
+	row_h := 26;
+	ly := ly0 - dlg_scroll;
+	if(dlg_ents != nil){
+		for(i := 0; i < len dlg_ents; i++){
+			fe := dlg_ents[i];
+			if(ly >= ly0 && ly + row_h <= py + ph - 4){
+				img.draw(Rect((px + 8, ly + row_h - 1), (px + pw - 8, ly + row_h)), c_hdr, nil, (0, 0));
+				lbl := fe.name;
+				col := c_text;
+				if(fe.is_dir){ lbl += "/"; col = c_sel; }
+				img.text((px + 12, ly + 4), col, (0, 0), uifont, clipstr(lbl, pw - 24));
+			}
+			ly += row_h;
+		}
+	}
+}
+
 draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf: string)
 {
 	sh := b.sheets[cur_sheet];
 	bar_r := Rect((0, 0), (w, BAR_H));
-	if(editing)
+	if(editing || dlg_mode != 0)
 		img.draw(bar_r, c_editbg, nil, (0, 0));
 	else
 		img.draw(bar_r, c_hdr, nil, (0, 0));
 	img.draw(Rect((0, BAR_H - 1), (w, BAR_H)), c_grid, nil, (0, 0));
 
+	# Right-aligned Open and Save buttons
+	by := (BAR_H - 26) / 2;
+	sw := uifont.width("Save") + 20;
+	ow := uifont.width("Open") + 20;
+	r_save = draw_bar_btn(img, w - 8 - sw, by, "Save", dlg_mode == 2);
+	r_open = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
+
+	max_tw := r_open.min.x - 16;
+	if(max_tw < 40) max_tw = 40;
+
 	cell := getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
 	bartext := "";
-	if(editing){
+	if(dlg_mode == 1){
+		bartext = "Open (.s9/.ods): " + dlg_buf + "_";
+	}else if(dlg_mode == 2){
+		bartext = "Save (.s9): " + dlg_buf + "_";
+	}else if(editing){
 		bartext = celladdr(sh.cur_r, sh.cur_c) + " = " + editbuf + "_";
+	}else if(bar_notice != ""){
+		bartext = bar_notice;
 	}else{
 		valshow := "";
 		if(cell != nil){
@@ -1652,7 +1806,7 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 		}
 		bartext = celladdr(sh.cur_r, sh.cur_c) + ": " + valshow;
 	}
-	img.text((8, 6), c_text, (0, 0), font, clipstr(bartext, w - 16));
+	img.text((8, 6), c_text, (0, 0), font, clipstr(bartext, max_tw));
 }
 
 blit_subrect(wimg, img: ref Image, wr, sub: Rect)
@@ -1677,6 +1831,8 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 		return;
 
 	full := force_full;
+	if(dlg_mode == 1)
+		full = 1;
 	if(bufimg == nil || bufw != w || bufh != h){
 		bufimg = nil;
 		bufimg = win.display.newimage(Rect((0, 0), (w, h)), wimg.chans, 0, Draw->White);
@@ -1872,6 +2028,8 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 	prev_left_c = sh.left_c;
 	prev_cur_r = sh.cur_r;
 	prev_cur_c = sh.cur_c;
+
+	draw_open_picker(img, w, h);
 
 	wimg.draw(wr, img, nil, (0, 0));
 	win.display.image.flush(Draw->Flushnow);
@@ -3015,6 +3173,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	str = load String String->PATH;
 	math = load Math Math->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
+	readdir = load Readdir Readdir->PATH;
 
 	if(bufio == nil) { sys->fprint(sys->fildes(2), "wm/sheet: cannot load bufio: %r\n"); raise "fail:load"; }
 	if(zip == nil) { sys->fprint(sys->fildes(2), "wm/sheet: cannot load zip: %r\n"); raise "fail:load"; }
@@ -3156,10 +3315,18 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						break DrainW;
 					}
 				}
-				sh.top_r += delta;
-				if(sh.top_r < 0) sh.top_r = 0;
-				if(sh.top_r >= sh.nrows) sh.top_r = sh.nrows - 1;
-				redraw(win, book, cur_sheet, editing, editbuf, 0);
+				lx := mx - r.min.x;
+				ly := my - r.min.y;
+				if(dlg_mode == 1 && lx >= r_dlg_box.min.x && lx < r_dlg_box.max.x && ly >= r_dlg_box.min.y && ly < r_dlg_box.max.y){
+					dlg_scroll += delta * 18;
+					if(dlg_scroll < 0) dlg_scroll = 0;
+					redraw(win, book, cur_sheet, editing, editbuf, 1);
+				}else{
+					sh.top_r += delta;
+					if(sh.top_r < 0) sh.top_r = 0;
+					if(sh.top_r >= sh.nrows) sh.top_r = sh.nrows - 1;
+					redraw(win, book, cur_sheet, editing, editbuf, 0);
+				}
 			}else if(p.buttons & 1){
 				# Capture scrollbar drag on initial button press
 				if(!(lastb & 1)){
@@ -3206,7 +3373,67 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						redraw(win, book, cur_sheet, editing, editbuf, 0);
 					}
 				}else if(!(lastb & 1)){
-					if(my >= tab_y0){
+					lx := mx - r.min.x;
+					ly := my - r.min.y;
+					# Check Open / Save toolbar buttons first
+					if(ly < BAR_H && lx >= r_open.min.x && lx < r_open.max.x){
+						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+						if(dlg_mode == 1){
+							dlg_mode = 0;
+						}else{
+							dlg_mode = 1;
+							bar_notice = "";
+							dlg_buf = default_s9_path(book.filename);
+							load_dlg_dir(dir_of_path(dlg_buf));
+						}
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(ly < BAR_H && lx >= r_save.min.x && lx < r_save.max.x){
+						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+						if(dlg_mode == 2){
+							dlg_mode = 0;
+						}else{
+							dlg_mode = 2;
+							bar_notice = "";
+							dlg_buf = default_s9_path(book.filename);
+						}
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(dlg_mode == 1 && lx >= r_dlg_box.min.x && lx < r_dlg_box.max.x && ly >= r_dlg_box.min.y && ly < r_dlg_box.max.y){
+						if(ly < r_dlg_box.min.y + 37){
+							if(lx >= r_dlg_home.min.x && lx < r_dlg_home.max.x) load_dlg_dir("/usr/inferno");
+							else if(lx >= r_dlg_tmp.min.x && lx < r_dlg_tmp.max.x) load_dlg_dir("/tmp");
+							else if(lx >= r_dlg_root.min.x && lx < r_dlg_root.max.x) load_dlg_dir("/");
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(dlg_ents != nil){
+							idx := (ly - (r_dlg_box.min.y + 40) + dlg_scroll) / 26;
+							if(idx >= 0 && idx < len dlg_ents){
+								fe := dlg_ents[idx];
+								if(fe.name == ".."){
+									load_dlg_dir(dir_of_path(dlg_dir));
+								}else{
+									np := dlg_dir + "/" + fe.name;
+									if(dlg_dir == "/") np = "/" + fe.name;
+									if(fe.is_dir){
+										load_dlg_dir(np);
+									}else{
+										(nb, lerr) := load_book(np);
+										if(lerr != nil){
+											bar_notice = "Open error: " + lerr;
+										}else{
+											book = nb;
+											cur_sheet = 0;
+											bar_notice = "Opened " + np;
+											emit_event(srv, "load\n");
+										}
+										dlg_mode = 0;
+									}
+								}
+								redraw(win, book, cur_sheet, editing, editbuf, 1);
+							}
+						}
+					}else if(dlg_mode != 0 && ly >= BAR_H){
+						dlg_mode = 0;
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(my >= tab_y0){
 						tx := r.min.x + 4;
 						for(si := 0; si < len book.sheets; si++){
 							tw := font.width(book.sheets[si].name) + 18;
@@ -3268,7 +3495,58 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	c := <-win.ctxt.kbd =>
 		sh := book.sheets[cur_sheet];
-		if(editing){
+		if(dlg_mode != 0){
+			case c {
+			'\n' or '\r' =>
+				p := trim(dlg_buf);
+				if(dlg_mode == 2){
+					if(len p > 0){
+						if(len p < 3 || p[len p - 3:] != ".s9")
+							p += ".s9";
+						serr := save_s9(book, p);
+						if(serr != nil)
+							bar_notice = "Save error: " + serr;
+						else{
+							book.filename = p;
+							bar_notice = "Saved " + p;
+						}
+					}
+				}else if(dlg_mode == 1){
+					if(len p > 0){
+						(nb, lerr) := load_book(p);
+						if(lerr != nil)
+							bar_notice = "Open error: " + lerr;
+						else{
+							book = nb;
+							cur_sheet = 0;
+							bar_notice = "Opened " + p;
+							emit_event(srv, "load\n");
+						}
+					}
+				}
+				dlg_mode = 0;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			Keyboard->Esc =>
+				dlg_mode = 0;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			'\b' or 127 =>
+				if(len dlg_buf > 0)
+					dlg_buf = dlg_buf[0:len dlg_buf - 1];
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			21 =>	# Ctrl+U
+				dlg_buf = "";
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			Keyboard->APP | 'v' =>
+				sn := trim(wmclient->snarfget());
+				if(len sn > 0) dlg_buf += sn;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			* =>
+				if(c >= 32 && c < 127){
+					dlg_buf[len dlg_buf] = c;
+					redraw(win, book, cur_sheet, editing, editbuf, 1);
+				}
+			}
+		}else if(editing){
 			force := 0;
 			case c {
 			'\n' or '\r' =>
@@ -3294,11 +3572,23 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			}
 			redraw(win, book, cur_sheet, editing, editbuf, force);
 		}else{
+			bar_notice = "";
 			force := 0;
 			# Process this key plus any immediately queued navigation repeats
 		KbdLoop:
 			for(;;){
 				case c {
+				15 =>	# Ctrl+O -> Open (.s9/.ods)
+					dlg_mode = 1;
+					dlg_buf = default_s9_path(book.filename);
+					load_dlg_dir(dir_of_path(dlg_buf));
+					force = 1;
+					break KbdLoop;
+				19 =>	# Ctrl+S -> Save (.s9)
+					dlg_mode = 2;
+					dlg_buf = default_s9_path(book.filename);
+					force = 1;
+					break KbdLoop;
 				Keyboard->Up =>
 					if(sh.cur_r > 0) sh.cur_r--;
 					ensure_visible(win, sh);
