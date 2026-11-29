@@ -83,6 +83,7 @@ menu Reddit			{wmapp /Apps/!Reddit}
 menu Sheet			{wmapp /Apps/!Sheet}
 menu FIRE			{wmapp /Apps/!Fire}
 menu PDF			{wmapp /Apps/!Pdf}
+menu EPUB			{wmapp /Apps/!Epub}
 menu Manual			{wmapp /Apps/!Manual}
 menu Apps			{wmrun wm/filer /Apps}
 menu Files			{if {ftest -d $home} {wmapp /Apps/!Filer $home} {wmapp /Apps/!Filer /}}

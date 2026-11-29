@@ -28,6 +28,7 @@ TARG=\
 	debsrc.dis\
 	dir.dis\
 	edit.dis\
+	epub.dis\
 	filename.dis\
 	filer.dis\
 	fire.dis\
