@@ -349,7 +349,9 @@ Window.settitle(w: self ref Window, title: string): string
 	sizetb(w);
 	if(w.screen == nil || w.titlebar.image == nil)
 		return old;
-	tk->putimage(w.titlebar, ".", w.titlebar.image, nil);	# unsuspend the window
+	tbimage := w.screen.newwindow(w.tbrect, Draw->Refnone, Draw->Nofill);
+	w.titlebar.image = tbimage;
+	tk->putimage(w.titlebar, ".", tbimage, nil);	# unsuspend and redraw titlebar
 	tk->cmd(w.titlebar, "update");
 	w.display.image.flush(Draw->Flushnow);
 	return old;
