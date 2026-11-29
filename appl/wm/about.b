@@ -1,4 +1,4 @@
-implement WmAbout;
+implement WmAbout; #what? PK
 
 include "sys.m";
 	sys: Sys;
