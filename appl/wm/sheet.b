@@ -1672,8 +1672,6 @@ is_sheet_file(name: string): int
 	n := len name;
 	if(n >= 3 && (name[n-3:] == ".s9" || name[n-3:] == ".S9"))
 		return 1;
-	if(n >= 4 && (name[n-4:] == ".ods" || name[n-4:] == ".ODS"))
-		return 1;
 	return 0;
 }
 
@@ -1766,7 +1764,7 @@ draw_open_picker(img: ref Image, w, h: int)
 
 	# Title bar
 	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_sel, nil, (0, 0));
-	title := "Open Workbook (.s9 / .ods)";
+	title := "Open Workbook (.s9)";
 	if(dlg_mode == 2)
 		title = "Save Workbook As (.s9)";
 	img.text((px + 12, py + 10), c_tabact, (0, 0), uifont, title);
@@ -1857,7 +1855,7 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	cell := getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
 	bartext := "";
 	if(dlg_mode == 1){
-		bartext = "Open (.s9/.ods): " + dlg_buf + "_";
+		bartext = "Open (.s9): " + dlg_buf + "_";
 	}else if(dlg_mode == 2){
 		bartext = "Save (.s9): " + dlg_buf + "_";
 	}else if(editing){
@@ -3518,9 +3516,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								if(serr != nil) bar_notice = "Save error: " + serr;
 								else{ book.filename = p; bar_notice = "Saved " + p; }
 							}else if(dlg_mode == 1 && len p > 0){
-								(nb, lerr) := load_book(p);
-								if(lerr != nil) bar_notice = "Open error: " + lerr;
-								else{ book = nb; cur_sheet = 0; bar_notice = "Opened " + p; emit_event(srv, "load\n"); }
+								if(!is_sheet_file(p)){
+									bar_notice = "Open only supports .s9 files";
+								}else{
+									(nb, lerr) := load_s9(p);
+									if(lerr != nil) bar_notice = "Open error: " + lerr;
+									else{ book = nb; cur_sheet = 0; bar_notice = "Opened " + p; emit_event(srv, "load\n"); }
+								}
 							}
 							dlg_mode = 0;
 							redraw(win, book, cur_sheet, editing, editbuf, 1);
@@ -3543,7 +3545,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 									}else if(dlg_mode == 2){
 										dlg_buf = fe.name;
 									}else{
-										(nb, lerr) := load_book(np);
+										(nb, lerr) := load_s9(np);
 										if(lerr != nil){
 											bar_notice = "Open error: " + lerr;
 										}else{
@@ -3641,14 +3643,18 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					}
 				}else if(dlg_mode == 1){
 					if(len p > 0){
-						(nb, lerr) := load_book(p);
-						if(lerr != nil)
-							bar_notice = "Open error: " + lerr;
-						else{
-							book = nb;
-							cur_sheet = 0;
-							bar_notice = "Opened " + p;
-							emit_event(srv, "load\n");
+						if(!is_sheet_file(p)){
+							bar_notice = "Open only supports .s9 files";
+						}else{
+							(nb, lerr) := load_s9(p);
+							if(lerr != nil)
+								bar_notice = "Open error: " + lerr;
+							else{
+								book = nb;
+								cur_sheet = 0;
+								bar_notice = "Opened " + p;
+								emit_event(srv, "load\n");
+							}
 						}
 					}
 				}
