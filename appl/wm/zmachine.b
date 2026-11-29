@@ -427,8 +427,8 @@ decode_zstr_rec(addr, depth: int): (string, int)
 						z10_st = 1;
 					} else if(c == 7){
 						out[len out] = '\n';
-					} else if(c - 7 < len A2){
-						out[len out] = A2[c - 7];
+					} else if(c - 6 < len A2){
+						out[len out] = A2[c - 6];
 					}
 				}
 				shift = 0;
@@ -674,11 +674,11 @@ encode_dict_word(w: string): array of byte
 		} else {
 			# Check A2
 			found := -1;
-			for(k := 0; k < len A2; k++)
+			for(k := 2; k < len A2; k++)
 				if(A2[k] == c){ found = k; break; }
 			if(found >= 0){
 				zc[zn++] = 5;
-				if(zn < need) zc[zn++] = 7 + found;
+				if(zn < need) zc[zn++] = 6 + found;
 			} else {
 				zc[zn++] = 5;
 				if(zn < need) zc[zn++] = 6;
@@ -1698,14 +1698,15 @@ run_selftest()
 		sys->fprint(sys->fildes(2), "FAIL load_story: %s (state=%d)\n", err, zm_state);
 		raise "fail:test";
 	}
+	deliver_line("help");		# verify parentheses/A2 ZSCII decoding
 	deliver_line("take");		# takes brass lantern (+10)
-	deliver_line("east");		# moves to Great Hall
+	deliver_line("go east");	# moves to Great Hall
 	deliver_line("north");		# moves to Archive Vault
 	deliver_line("take");		# takes silver key (+10)
 	deliver_line("score");		# score should be 20
-	if(u16(glob_addr + 2) != 20 || obj_get_parent(5) != 8 || obj_get_parent(6) != 8){
-		sys->fprint(sys->fildes(2), "FAIL playthrough: score=%d obj5=%d obj6=%d\n",
-			u16(glob_addr + 2), obj_get_parent(5), obj_get_parent(6));
+	if(zm_state != ZM_READ || u16(glob_addr + 2) != 20 || obj_get_parent(5) != 8 || obj_get_parent(6) != 8){
+		sys->fprint(sys->fildes(2), "FAIL playthrough: state=%d err=%s score=%d obj5=%d obj6=%d\n",
+			zm_state, zm_err, u16(glob_addr + 2), obj_get_parent(5), obj_get_parent(6));
 		raise "fail:test";
 	}
 	deliver_line("quit");
