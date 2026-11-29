@@ -62,6 +62,7 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
   - **Wordle (`wm/wordle` / `Apps/!Wordle`)**: native Limbo Wordle (`appl/wm/wordle.b`) with 6×5 tile grid, exact duplicate-letter scoring, clickable QWERTY keyboard, 8,500+ word dictionary (`/lib/wordle.words`), Daily & Random modes, optional Hard Mode, and session streak tracking. Accessible from **Games → Wordle**.
   - **Redactle (`wm/redactle` / `Apps/!Redactle`)**: native Limbo Redactle (`appl/wm/redactle.b`) that fetches real Wikipedia articles, blacks out content words (leaving prepositions and punctuation visible), supports plural/singular guess matching, click-for-letter-count bars, clickable guess history with match highlighting, and Daily/Random modes. Accessible from **Games → Redactle**.
   - **2048 (`wm/2048` / `Apps/!2048`)**: native Limbo 2048 puzzle (`appl/wm/2048.b`) with classic warm tile palette, Arrow/WASD/HJKL and mouse-swipe controls, Undo stack, persistent Best Score (`/usr/inferno/lib/2048_best`), and endless Keep Going mode. Accessible from **Games → 2048**.
+  - **HP-41CV (`wm/hp41cv` / `Apps/!HP41CV`)**: native Limbo HP-41CV RPN programmable scientific calculator (`appl/wm/hp41cv.b`) with classic charcoal/gold faceplate, green LCD + live stack strip (`T/Z/Y/LASTX`), 100 registers (`R00`–`R99`), full scientific & statistical suite, `XEQ` command runner, and `PRGM` keystroke programming (`LBL`/`GTO`/`RTN`/conditionals). Accessible from **Misc → HP-41CV**.
   - **Recursive Fibonacci (`fib`)**: CLI Limbo example (`appl/cmd/fib.b`).
 
 ---
