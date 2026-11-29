@@ -60,6 +60,8 @@ NetMsg: adt {
 # Globals — UI
 display: ref Display;
 f_ui, f_uibd, f_sm, f_mono: ref Font;
+f_monos: array of ref Font;
+font_idx := 1;		# 0=12pt, 1=14pt, 2=16pt, 3=18pt, 4=20pt
 c_bg, c_ink, c_muted, c_barbg, c_border, c_statbg, c_statfg: ref Image;
 c_inbg, c_inbdr, c_accent, c_accentbg, c_accentfg, c_sidebg, c_subbdr: ref Image;
 
@@ -97,7 +99,7 @@ dl_loaded := 0;
 netc: chan of ref NetMsg;
 
 # Hit rects
-r_files_btn, r_dl_btn, r_restart, r_theme: Rect;
+r_files_btn, r_dl_btn, r_save, r_load, r_restart, r_zminus, r_zplus, r_theme: Rect;
 r_q_built, r_q_zgames, r_q_root, r_dl_filter: Rect;
 
 EBLONG_URL: con "https://eblong.com/infocom/";
@@ -228,16 +230,27 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 }
 
+open_font_fb(path: string, fb: ref Font): ref Font
+{
+	f := Font.open(display, path);
+	if(f != nil) return f;
+	return fb;
+}
+
 init_fonts()
 {
 	f_ui = Font.open(display, "/fonts/vera/vera/vera.14.font");
 	if(f_ui == nil) f_ui = Font.open(display, "/fonts/pelm/unicode.8.font");
-	f_uibd = Font.open(display, "/fonts/vera/verabd/verabd.14.font");
-	if(f_uibd == nil) f_uibd = f_ui;
-	f_sm = Font.open(display, "/fonts/vera/vera/vera.12.font");
-	if(f_sm == nil) f_sm = f_ui;
-	f_mono = Font.open(display, "/fonts/vera/veramono/veramono.14.font");
-	if(f_mono == nil) f_mono = f_ui;
+	f_uibd = open_font_fb("/fonts/vera/verabd/verabd.14.font", f_ui);
+	f_sm = open_font_fb("/fonts/vera/vera/vera.12.font", f_ui);
+	f_monos = array[] of {
+		open_font_fb("/fonts/vera/veramono/veramono.12.font", f_ui),
+		open_font_fb("/fonts/vera/veramono/veramono.14.font", f_ui),
+		open_font_fb("/fonts/vera/veramono/veramono.16.font", f_ui),
+		open_font_fb("/fonts/vera/veramono/veramono.18.font", f_ui),
+		open_font_fb("/fonts/vera/veramono/veramono.20.font", f_ui),
+	};
+	f_mono = f_monos[font_idx];
 }
 
 apply_theme(dark: int)
@@ -1347,46 +1360,130 @@ sav_path(): string
 	return ZGAMES_DIR + "/" + base + ".sav";
 }
 
+read_sav_line(fd: ref Sys->FD): string
+{
+	b := array[1] of byte;
+	s := "";
+	while(sys->read(fd, b, 1) > 0){
+		if(b[0] == byte '\n') break;
+		s[len s] = int b[0];
+	}
+	return s;
+}
+
 zm_save(): int
 {
+	if(mem == nil || stat_addr <= 0) return 0;
 	sp := sav_path();
 	fd := sys->create(sp, Sys->OWRITE, 8r644);
-	if(fd == nil) return 0;
-	# Simple header: pc, esp, fsp, stat_addr + dynamic mem
-	hdr := sys->sprint("%d %d %d %d\n", pc, esp, fsp, stat_addr);
+	if(fd == nil){
+		out_print("[Save failed: cannot create " + sp + "]\n");
+		return 0;
+	}
+	# Line 1: magic + core VM registers
+	hdr := sys->sprint("ZMSAV2 %d %d %d %d %d %d %d %d\n",
+		pc, zm_state, read_tbuf, read_pbuf, read_store, esp, fsp, stat_addr);
 	sys->write(fd, array of byte hdr, len hdr);
+
+	# Line 2: evaluation stack entries
+	es := "";
+	for(i := 0; i < esp; i++){
+		if(i > 0) es += " ";
+		es += sys->sprint("%d", estack[i]);
+	}
+	es += "\n";
+	sys->write(fd, array of byte es, len es);
+
+	# Lines 3..3+fsp-1: call frames
+	for(i = 0; i < fsp; i++){
+		fr := frames[i];
+		fl := sys->sprint("%d %d %d %d %d", fr.ret_pc, fr.store_var, fr.nargs, fr.base_sp, len fr.locals);
+		for(k := 0; k < len fr.locals; k++)
+			fl += sys->sprint(" %d", fr.locals[k]);
+		fl += "\n";
+		sys->write(fd, array of byte fl, len fl);
+	}
+
+	# Raw dynamic memory
 	sys->write(fd, mem[0:stat_addr], stat_addr);
-	out_print("[Saved to " + sp + "]\n");
+	out_print("[Progress saved to " + sp + "]\n");
 	return 1;
 }
 
 zm_restore(): int
 {
+	if(mem == nil || stat_addr <= 0) return 0;
 	sp := sav_path();
 	fd := sys->open(sp, Sys->OREAD);
-	if(fd == nil) return 0;
-	buf := array[64] of byte;
-	n := sys->read(fd, buf, 1);
-	line := "";
-	while(n > 0 && buf[0] != byte '\n'){
-		line[len line] = int buf[0];
-		n = sys->read(fd, buf, 1);
+	if(fd == nil){
+		out_print("[No saved game found at " + sp + "]\n");
+		return 0;
 	}
+	line := read_sav_line(fd);
 	(nf, flds) := sys->tokenize(line, " ");
-	if(nf < 4) return 0;
+	if(nf < 9 || hd flds != "ZMSAV2"){
+		out_print("[Incompatible save file]\n");
+		return 0;
+	}
+	flds = tl flds;
 	npc := int hd flds; flds = tl flds;
+	nst := int hd flds; flds = tl flds;
+	ntb := int hd flds; flds = tl flds;
+	npb := int hd flds; flds = tl flds;
+	nrs := int hd flds; flds = tl flds;
 	nesp := int hd flds; flds = tl flds;
 	nfsp := int hd flds; flds = tl flds;
 	nsz := int hd flds;
-	if(nsz != stat_addr) return 0;
+	if(nsz != stat_addr || nesp < 0 || nesp > len estack || nfsp < 0 || nfsp > len frames){
+		out_print("[Save file does not match this story]\n");
+		return 0;
+	}
+
+	# Read eval stack
+	eline := read_sav_line(fd);
+	(en, eflds) := sys->tokenize(eline, " ");
+	if(en < nesp) return 0;
+	for(i := 0; i < nesp; i++){
+		estack[i] = int hd eflds;
+		eflds = tl eflds;
+	}
+
+	# Read call frames
+	for(i = 0; i < nfsp; i++){
+		fline := read_sav_line(fd);
+		(fnm, ff) := sys->tokenize(fline, " ");
+		if(fnm < 5) return 0;
+		rpc := int hd ff; ff = tl ff;
+		sv  := int hd ff; ff = tl ff;
+		na  := int hd ff; ff = tl ff;
+		bsp := int hd ff; ff = tl ff;
+		nl  := int hd ff; ff = tl ff;
+		locs := array[nl] of int;
+		for(k := 0; k < nl && ff != nil; k++){
+			locs[k] = int hd ff;
+			ff = tl ff;
+		}
+		frames[i] = ref Frame(rpc, sv, locs, na, bsp);
+	}
+
+	# Read dynamic memory
 	got := 0;
 	while(got < nsz){
 		r := sys->read(fd, mem[got:nsz], nsz - got);
 		if(r <= 0) break;
 		got += r;
 	}
-	pc = npc; esp = nesp; fsp = nfsp;
-	out_print("[Restored from " + sp + "]\n");
+	if(got < nsz) return 0;
+
+	pc = npc;
+	zm_state = nst;
+	read_tbuf = ntb;
+	read_pbuf = npb;
+	read_store = nrs;
+	esp = nesp;
+	fsp = nfsp;
+	update_status_bar();
+	out_print("[Progress restored from " + sp + "]\n");
 	return 1;
 }
 
@@ -1710,14 +1807,22 @@ redraw(win: ref Window)
 	by := (BAR_H - 24) / 2;
 	r_files_btn = draw_pill(bufimg, 10, by, "Stories", show_files && side_mode == 0);
 	r_dl_btn    = draw_pill(bufimg, r_files_btn.max.x + 6, by, "Download", show_files && side_mode == 1);
-	r_restart   = draw_pill(bufimg, r_dl_btn.max.x + 6, by, "Restart", 0);
+	r_save      = draw_pill(bufimg, r_dl_btn.max.x + 8, by, "Save", 0);
+	r_load      = draw_pill(bufimg, r_save.max.x + 5, by, "Load", 0);
+	r_restart   = draw_pill(bufimg, r_load.max.x + 5, by, "Restart", 0);
+
 	th_lbl := "Amber CRT";
 	if(dark_theme) th_lbl = "Parchment";
 	tw_th := f_uibd.width(th_lbl) + 20;
-	r_theme = draw_pill(bufimg, w - 10 - tw_th, by, th_lbl, 0);
+	tw_zp := f_uibd.width("+") + 20;
+	tw_zm := f_uibd.width("-") + 20;
+	r_theme  = draw_pill(bufimg, w - 10 - tw_th, by, th_lbl, 0);
+	r_zplus  = draw_pill(bufimg, r_theme.min.x - 6 - tw_zp, by, "+", 0);
+	r_zminus = draw_pill(bufimg, r_zplus.min.x - 4 - tw_zm, by, "-", 0);
 
-	hdr := sys->sprint("Infocom Z-Machine v%d", zver);
-	bufimg.text((r_restart.max.x + 14, (BAR_H - f_uibd.height) / 2), c_muted, (0, 0), f_uibd, hdr);
+	hdr := sys->sprint("v%d", zver);
+	if(r_zminus.min.x - r_restart.max.x > f_uibd.width(hdr) + 18)
+		bufimg.text((r_restart.max.x + 10, (BAR_H - f_uibd.height) / 2), c_muted, (0, 0), f_uibd, hdr);
 
 	# Classic Infocom Reverse-Video Status Line
 	sty := BAR_H;
@@ -1849,7 +1954,17 @@ handle_click(win: ref Window, screen_pt: Point)
 			}
 			wrap_w = 0; redraw(win); return;
 		}
+		if(in_rect(local, r_save)){ zm_save(); redraw(win); return; }
+		if(in_rect(local, r_load)){ zm_restore(); redraw(win); return; }
 		if(in_rect(local, r_restart)){ zm_restart(); redraw(win); return; }
+		if(in_rect(local, r_zminus)){
+			if(font_idx > 0){ font_idx--; f_mono = f_monos[font_idx]; wrap_w = 0; auto_scroll = 1; redraw(win); }
+			return;
+		}
+		if(in_rect(local, r_zplus)){
+			if(font_idx < len f_monos - 1){ font_idx++; f_mono = f_monos[font_idx]; wrap_w = 0; auto_scroll = 1; redraw(win); }
+			return;
+		}
 		if(in_rect(local, r_theme)){ apply_theme(!dark_theme); redraw(win); return; }
 		return;
 	}
@@ -1993,6 +2108,10 @@ run_selftest()
 	}
 	deliver_line("help");		# verify parentheses/A2 ZSCII decoding
 	deliver_line("take");		# takes brass lantern (+10)
+	if(!zm_save()){
+		sys->fprint(sys->fildes(2), "FAIL zm_save\n");
+		raise "fail:test";
+	}
 	deliver_line("go east");	# moves to Great Hall
 	deliver_line("north");		# moves to Archive Vault
 	deliver_line("take");		# takes silver key (+10)
@@ -2002,6 +2121,13 @@ run_selftest()
 			zm_state, zm_err, u16(glob_addr + 2), obj_get_parent(5), obj_get_parent(6));
 		raise "fail:test";
 	}
+	# Restore back to score=10, West of Tower (room=1, obj6 still in room 3)
+	if(!zm_restore() || u16(glob_addr) != 1 || u16(glob_addr + 2) != 10 || obj_get_parent(6) != 3){
+		sys->fprint(sys->fildes(2), "FAIL zm_restore: room=%d score=%d obj6=%d\n",
+			u16(glob_addr), u16(glob_addr + 2), obj_get_parent(6));
+		raise "fail:test";
+	}
+	sys->remove(sav_path());
 	deliver_line("quit");
 	if(zm_state != ZM_HALT){
 		sys->fprint(sys->fildes(2), "FAIL quit did not halt (state=%d)\n", zm_state);
