@@ -163,6 +163,7 @@ putimage(w: ref Window, i: ref Image)
 		tbimage := w.screen.newwindow(w.tbrect, Draw->Refnone, Draw->Nofill);
 		w.titlebar.image = tbimage;
 		tk->putimage(w.titlebar, ".", tbimage, nil);
+		tk->cmd(w.titlebar, "update");
 		ir.min.y = w.tbrect.max.y;
 	}
 	if(ir.dy() < 0)
@@ -344,14 +345,13 @@ Window.settitle(w: self ref Window, title: string): string
 {
 	if(w.titlebar == nil)
 		return nil;
-	oldr := w.imager(w.r);
 	old := titlebar->settitle(w.titlebar, title);
 	sizetb(w);
-	if(w.tbsize.x < w.r.dx()){
-		tk->putimage(w.titlebar, ".", w.titlebar.image, nil);	# unsuspend the window
-		tk->cmd(w.titlebar, "update");
-	}else
-		w.wmctl("!reshape . -1 " + r2s(w.screenr(oldr)));
+	if(w.screen == nil || w.titlebar.image == nil)
+		return old;
+	tk->putimage(w.titlebar, ".", w.titlebar.image, nil);	# unsuspend the window
+	tk->cmd(w.titlebar, "update");
+	w.display.image.flush(Draw->Flushnow);
 	return old;
 }
 
