@@ -42,6 +42,7 @@ TARG=\
 	life.dis\
 	logon.dis\
 	logwindow.dis\
+	mahjong.dis\
 	man.dis\
 	mand.dis\
 	mandelbrot.dis\
