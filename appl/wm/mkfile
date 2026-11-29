@@ -83,6 +83,7 @@ TARG=\
 	wm.dis\
 	wmplay.dis\
 	wordle.dis\
+	zmachine.dis\
 
 MODULES=\
 	wmdeb.m\
