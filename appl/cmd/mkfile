@@ -31,6 +31,7 @@ TARG=\
 	B.dis\
 	ar.dis\
 	archfs.dis\
+	audiotest.dis\
 	auplay.dis\
 	auhdr.dis\
 	basename.dis\

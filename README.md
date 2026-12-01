@@ -69,6 +69,7 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
   - **HP-41CV (`wm/hp41cv` / `Apps/!HP41CV`)**: native Limbo HP-41CV RPN programmable scientific calculator (`appl/wm/hp41cv.b`) with classic charcoal/gold faceplate, green LCD + live stack strip (`T/Z/Y/LASTX`), 100 registers (`R00`–`R99`), full scientific & statistical suite, `XEQ` command runner, and `PRGM` keystroke programming (`LBL`/`GTO`/`RTN`/conditionals). Accessible from **Misc → HP-41CV**.
   - **HP-12C (`wm/hp12c` / `Apps/!HP12C`)**: native Limbo HP-12C Financial RPN calculator (`appl/wm/hp12c.b`) in the iconic horizontal brushed-gold Voyager layout with gold `f` & blue `g` shifts, full TVM solver (`n`, `i`, `PV`, `PMT`, `FV`, `12×`, `12÷`, `BEG`/`END`, `AMORT`), cash flows (`CF0`/`CFj`/`Nj`/`NPV`/`IRR`), depreciation (`SL`/`SOYD`/`DB`), percentages, and Gregorian date math (`ΔDYS`, `DATE`). Accessible from **Misc → HP-12C**.
   - **Recursive Fibonacci (`fib`)**: CLI Limbo example (`appl/cmd/fib.b`).
+  - **Audio Test (`audiotest`)**: CLI Limbo audio-output check (`appl/cmd/audiotest.b`) that plays a two-second 400 Hz stereo PCM tone through `#A/audio`.
 
 ---
 
@@ -152,5 +153,5 @@ After a `git pull`, rebuild quickly with `./build-linux.sh` (or `./build-linux.s
 | `appl/wm/sheet.b`, `Apps/!Sheet/` | Native Limbo ODS spreadsheet app (`wm/sheet`) and `!App` bundle |
 | `appl/wm/fire.b`, `Apps/!Fire/` | FIRE Scenario Explorer GUI driving `wm/sheet` over 9P/Styx |
 | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot viewer |
-| `appl/cmd/fib.b`, `appl/cmd/nsstress.b` | Recursive Fibonacci CLI and NetSurf Hacker News stress test |
+| `appl/cmd/fib.b`, `appl/cmd/audiotest.b`, `appl/cmd/nsstress.b` | Fibonacci CLI, hosted audio output test, and NetSurf Hacker News stress test |
 | `lib/wmsetup`, `lib/wmapp` | Desktop startup, session restore (`/usr/inferno/lib/wmsession`), `!App` launcher, and Start menu |

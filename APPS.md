@@ -52,6 +52,7 @@
 | **HP-41CV (`wm/hp41cv`)** | Start → **Misc → HP-41CV**, `wmapp /Apps/!HP41CV`, or `wm/hp41cv` | `appl/wm/hp41cv.b` | Native Limbo HP-41CV RPN programmable scientific calculator with 4-level stack (`X/Y/Z/T`) + `LASTX`, 100 registers (`R00`–`R99`), gold SHIFT functions, `FIX`/`SCI`/`ENG`, `DEG`/`RAD`/`GRAD`, stats (`Σ+`/`MEAN`/`SDEV`), `XEQ`, and `PRGM` mode (`LBL`/`GTO`/`RTN`/conditionals, with built-in `C` & `H` demos). |
 | **HP-12C (`wm/hp12c`)** | Start → **Misc → HP-12C**, `wmapp /Apps/!HP12C`, or `wm/hp12c` | `appl/wm/hp12c.b` | Native Limbo HP-12C Financial RPN calculator in the classic horizontal brushed-gold Voyager layout with gold `f` & blue `g` shifts, full TVM (`n`, `i`, `PV`, `PMT`, `FV`, `12×`, `12÷`, `BEG`/`END`, `AMORT`), cash flows (`CF0`/`CFj`/`Nj`/`NPV`/`IRR`), depreciation (`SL`/`SOYD`/`DB`), percentages (`%`, `Δ%`, `%T`), and Gregorian date math (`ΔDYS`, `DATE`). |
 | **Fibonacci (`fib`)** | `fib <n>` | `appl/cmd/fib.b` | Minimal CLI Limbo recursive Fibonacci benchmark/example (e.g. `fib 20`). |
+| **Audio Test (`audiotest`)** | `audiotest` | `appl/cmd/audiotest.b` | Plays a two-second 400 Hz stereo PCM tone through the emulator audio device (`#A/audio`) to check hosted audio output. |
 | **NetSurf Stress (`nsstress`)** | `nsstress` | `appl/cmd/nsstress.b` | Automated headless stress test exercising `$NetSurf` against Hacker News, DuckDuckGo Lite, and Wikipedia. |
 
 ---

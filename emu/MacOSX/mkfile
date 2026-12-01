@@ -61,3 +61,4 @@ install:V: $O.$CONF
 devfs.$O:	../port/devfs-posix.c
 devds.$O:	../port/devds.c
 win-sdl3.$O:	../port/win-sdl3.c
+audio-sdl3.$O:	audio-sdl3.c ../port/audio.h ../port/audio-tbls.c

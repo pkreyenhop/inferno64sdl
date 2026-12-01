@@ -19,6 +19,7 @@ dev
 	draw	win-sdl3
 	pointer
 	snarf
+	audio	audio-sdl3
 
 	ip	ipif6-posix ipaux
 	eia
