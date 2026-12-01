@@ -12,8 +12,8 @@ Inferno represents services, devices, network interfaces, and application state 
 
 ## What `inferno64sdl` Provides
 
-### Native macOS Apple Silicon (`MacOSX/arm64`) & SDL3 GUI
-- **Native `MacOSX/arm64` target**: platform headers (`MacOSX/arm64/include/`), `mkfiles/mkfile-MacOSX-arm64`, arm64 floating-point control (`lib9/setfcr-MacOSX-arm64.c`), atomic `_tas`, and 64-bit pthreads.
+### Native macOS Apple Silicon and Intel & SDL3 GUI
+- **Native macOS targets**: Apple Silicon builds use `MacOSX/arm64`; Intel builds use `MacOSX/amd64`. Each has architecture-specific platform headers and mkfiles, floating-point control, atomic `_tas`, and 64-bit pthreads. `build-macos.sh` detects the host architecture and builds the matching target.
 - **Native SDL3 display backend** (`emu/port/win-sdl3.c`): runs natively on macOS (Metal) and Linux (Wayland/X11) without XQuartz, supporting native fullscreen, high-DPI scaling, UTF-8 text input, custom cursors, scroll wheel, coalesced mouse-motion/frame presentation for smooth dragging, host clipboard integration (`Cmd/Alt+C` copy and `Cmd/Alt+V` paste in Shell, Acme, and Sheet), Option/Cmd click emulation for 3-button mouse, and `Cmd+Q` to quit.
 - **Startup launcher (`./start-inferno.sh`)**: auto-detects OS/architecture, sets `ROOT`, `PATH`, and a 256 MB image pool (`-pimage=256m`) for high-resolution displays, supports in-place **Restart** from the Start menu, and launches `wm/wm` in native SDL3 fullscreen by default (with `--windowed` and `--shell` modes).
 
@@ -99,7 +99,7 @@ cd inferno64sdl
 ./start-inferno.sh                 # Native SDL3 fullscreen
 ```
 
-After a `git pull`, rebuild quickly with `./build-macos.sh` (or `--dis-only` / `--emu-only`).
+The build script detects Apple Silicon (`arm64`) or Intel (`amd64`) automatically and writes binaries under `MacOSX/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current Mac. After a `git pull`, rebuild with `./build-macos.sh`; use `--dis-only` for Limbo application changes or `--emu-only` for emulator changes.
 
 > **Note on third-party static libraries**: `libdoom.a` (from [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric)), `libnetsurf.a` (from `netsurf-all-3.11`), and `lib/doom/freedoom1.wad` (from [Freedoom](https://github.com/freedoom/freedoom/releases)) are excluded from git via `.gitignore` and should be built/placed in `MacOSX/<architecture>/lib/` (`arm64` or `amd64`) and `lib/doom/` when building from a fresh clone (or remove `doom` / `netsurf` from `emu/MacOSX/emu` and `emu/MacOSX/mkfile` for a minimal build).
 
@@ -136,7 +136,7 @@ After a `git pull`, rebuild quickly with `./build-linux.sh` (or `./build-linux.s
 | Path | Description |
 | :--- | :--- |
 | `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, restart loop) |
-| `build-macos.sh`, `build-linux.sh` | Automated build scripts for macOS (`arm64`) and Linux (`amd64`/`arm64`) |
+| `build-macos.sh`, `build-linux.sh` | Automated build scripts for macOS (`arm64`/`amd64`) and Linux (`amd64`/`arm64`) |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
