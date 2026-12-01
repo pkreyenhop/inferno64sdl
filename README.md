@@ -1,6 +1,6 @@
 # inferno64sdl
 
-**inferno64sdl** is a fork of [caerwynj/inferno64](https://github.com/caerwynj/inferno64) (the 64-bit fork of Bell Labs' [Inferno](https://www.vitanuova.com/inferno/) distributed operating system) focused on running Inferno natively on **macOS Apple Silicon (`arm64`)** and **Omarchy / Arch Linux (`amd64` / `arm64`)** with a shared native **SDL3** GUI backend (Metal on macOS, Wayland/X11 on Linux—no XQuartz or XWayland required)—alongside a modernized desktop, native Limbo developer tools (**Bsh** GUI shell, **Led** Zed-inspired Limbo IDE, **Limbo REPL**, **Cedar/Tioga Document & PDF Viewer**), a native ODS spreadsheet (`wm/sheet` + `/mnt/sheet` 9P/Styx FS), **FIRE Scenario Explorer** (`wm/fire`), and embedded **NetSurf 3.11** and **DOOM** builtin modules.
+**inferno64sdl** is a fork of [caerwynj/inferno64](https://github.com/caerwynj/inferno64) (the 64-bit fork of Bell Labs' [Inferno](https://www.vitanuova.com/inferno/) distributed operating system) focused on running Inferno natively on **macOS (`arm64` Apple Silicon and `amd64` Intel)** and **Omarchy / Arch Linux (`amd64` / `arm64`)** with a shared native **SDL3** GUI backend (Metal on macOS, Wayland/X11 on Linux—no XQuartz or XWayland required)—alongside a modernized desktop, native Limbo developer tools (**Bsh** GUI shell, **Led** Zed-inspired Limbo IDE, **Limbo REPL**, **Cedar/Tioga Document & PDF Viewer**), a native ODS spreadsheet (`wm/sheet` + `/mnt/sheet` 9P/Styx FS), **FIRE Scenario Explorer** (`wm/fire`), and embedded **NetSurf 3.11** and **DOOM** builtin modules.
 
 ---
 
@@ -72,7 +72,7 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
 
 ---
 
-## Quick Start (macOS arm64)
+## Quick Start (macOS arm64 or Intel amd64)
 
 ```sh
 git clone https://github.com/pkreyenhop/inferno64sdl.git
@@ -88,7 +88,7 @@ cd inferno64sdl
 
 ## Building from Source
 
-### macOS (Apple Silicon)
+### macOS (Apple Silicon or Intel)
 
 Clone and run the automated build script (`--deps` installs `sdl3 libpng jpeg-turbo pkg-config bison` via Homebrew):
 ```sh
@@ -101,7 +101,7 @@ cd inferno64sdl
 
 After a `git pull`, rebuild quickly with `./build-macos.sh` (or `--dis-only` / `--emu-only`).
 
-> **Note on third-party static libraries**: `libdoom.a` (from [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric)), `libnetsurf.a` (from `netsurf-all-3.11`), and `lib/doom/freedoom1.wad` (from [Freedoom](https://github.com/freedoom/freedoom/releases)) are excluded from git via `.gitignore` and should be built/placed in `MacOSX/arm64/lib/` and `lib/doom/` when building from a fresh clone (or remove `doom` / `netsurf` from `emu/MacOSX/emu` and `emu/MacOSX/mkfile` for a minimal build).
+> **Note on third-party static libraries**: `libdoom.a` (from [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric)), `libnetsurf.a` (from `netsurf-all-3.11`), and `lib/doom/freedoom1.wad` (from [Freedoom](https://github.com/freedoom/freedoom/releases)) are excluded from git via `.gitignore` and should be built/placed in `MacOSX/<architecture>/lib/` (`arm64` or `amd64`) and `lib/doom/` when building from a fresh clone (or remove `doom` / `netsurf` from `emu/MacOSX/emu` and `emu/MacOSX/mkfile` for a minimal build).
 
 ### Omarchy Linux / Arch Linux (`amd64` / `arm64` — Native SDL3 / Wayland)
 

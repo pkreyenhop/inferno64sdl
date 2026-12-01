@@ -52,8 +52,6 @@ mod
 	ipints
 	loader
 	sqlite
-	doom
-	netsurf
 
 port
 	alloc

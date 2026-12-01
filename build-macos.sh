@@ -22,6 +22,15 @@ case "$(uname -m)" in
 esac
 export objtype
 
+if command -v brew >/dev/null 2>&1; then
+    HOMEBREW_PREFIX="$(brew --prefix)"
+elif [ "$objtype" = "amd64" ]; then
+    HOMEBREW_PREFIX="/usr/local"
+else
+    HOMEBREW_PREFIX="/opt/homebrew"
+fi
+export HOMEBREW_PREFIX
+
 INSTALL_DEPS=0
 DIS_ONLY=0
 EMU_ONLY=0
@@ -75,9 +84,18 @@ export PATH="$BIN_DIR:$PATH"
 
 mkdir -p "$ROOT/mnt/sheet" "$ROOT/tmp"
 
+# The legacy mk process-substitution path uses a temporary shell file that
+# fails on current macOS. Materialize the generated device/module variables.
+(cd "$ROOT/emu/MacOSX" && AWK=awk O=o /bin/sh ../port/mkdevlist emu > mkdevlist.vars)
+
 if [ "$FORCE_MK" -eq 1 ] || [ ! -x "$BIN_DIR/mk" ]; then
     echo "==> Bootstrapping mk for MacOSX/$objtype..."
     (cd "$ROOT" && ./makemk.sh)
+fi
+
+if [ "$DIS_ONLY" -eq 0 ]; then
+    echo "==> Building ndate for the emulator build..."
+    (cd "$ROOT/utils/ndate" && mk ROOT="$ROOT" SYSHOST=MacOSX OBJTYPE="$objtype" install)
 fi
 
 if [ "$DIS_ONLY" -eq 1 ]; then

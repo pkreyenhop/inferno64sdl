@@ -1,0 +1,26 @@
+TARGMODEL=Posix
+TARGSHTYPE=sh
+CPUS=amd64
+
+O=o
+OS=o
+
+AR=ar
+ARFLAGS=ruvs
+AS=cc -c
+ASFLAGS=
+CC=cc -c
+COPTFLAGS=-O2
+CDEBUGFLAGS=-g
+CTHREADFLAGS=
+CFLAGS=-arch x86_64 -fno-strict-aliasing \
+    -Wno-deprecated-declarations -Wuninitialized -Wunused-variable -Wreturn-type \
+    -I$ROOT/MacOSX/amd64/include -I$ROOT/include \
+    $COPTFLAGS $CDEBUGFLAGS
+
+ANSICPP=
+LD=cc -arch x86_64
+LDFLAGS=
+SYSLIBS=-lm
+YACC=iyacc
+YFLAGS=-d

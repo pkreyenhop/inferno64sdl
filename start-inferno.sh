@@ -19,12 +19,6 @@ export objtype
 
 BIN_DIR="$ROOT/$SYSHOST/$objtype/bin"
 EMU="$BIN_DIR/emu"
-
-if [ ! -x "$EMU" ]; then
-    echo "Error: Inferno emu binary not found at $EMU" >&2
-    exit 1
-fi
-
 export PATH="$BIN_DIR:$PATH"
 
 run_wm() {
@@ -46,6 +40,21 @@ run_wm() {
         exit "$rc"
     done
 }
+
+case "${1:-}" in
+    --help|-h) ;;
+    *)
+        if [ ! -x "$EMU" ]; then
+            echo "Error: Inferno emu binary not found at $EMU" >&2
+            case "$SYSHOST" in
+                MacOSX) echo "Build it with ./build-macos.sh" >&2 ;;
+                Linux)  echo "Build it with ./build-linux.sh" >&2 ;;
+                *)      echo "Build the Inferno emulator for $SYSHOST/$objtype first." >&2 ;;
+            esac
+            exit 1
+        fi
+        ;;
+esac
 
 case "${1:-}" in
     --shell|-s)
@@ -76,6 +85,16 @@ EOF
         exit 0
         ;;
     *)
+        if [ ! -f "$ROOT/dis/wm/wm.dis" ]; then
+            echo "Error: window manager module not found at $ROOT/dis/wm/wm.dis" >&2
+            case "$SYSHOST" in
+                MacOSX) echo "Build it with ./build-macos.sh --dis-only" >&2 ;;
+                Linux)  echo "Build it with ./build-linux.sh --dis-only" >&2 ;;
+                *)      echo "Build the Limbo/Dis applications for $SYSHOST/$objtype first." >&2 ;;
+            esac
+            exit 1
+        fi
+
         HAS_GEOM=0
         for arg in "$@"; do
             case "$arg" in

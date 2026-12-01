@@ -373,6 +373,7 @@ lib/sshkeys
 # MacOSX build outputs & generated headers
 /MacOSX/*/bin/*
 /MacOSX/*/lib/*
+/emu/MacOSX/mkdevlist.vars
 /libinterp/doommod.h
 /libinterp/netsurfmod.h
 /dis/**/*.sbl
