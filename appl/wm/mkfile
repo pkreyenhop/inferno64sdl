@@ -54,6 +54,7 @@ TARG=\
 	pdf.dis\
 	pen.dis\
 	pinboard.dis\
+	pleasant.dis\
 	polyhedra.dis\
 	prof.dis\
 ##	qt.dis\

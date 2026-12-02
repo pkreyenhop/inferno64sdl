@@ -102,6 +102,7 @@ menu Misc			'Calculator'		{wmapp /Apps/!Calc}
 menu Misc			'HP-41CV'		{wmapp /Apps/!HP41CV}
 menu Misc			'HP-12C'		{wmapp /Apps/!HP12C}
 menu Misc			'Calendar'		{wmapp /Apps/!Calendar}
+menu Misc			'Weather'		{wmapp /Apps/!Pleasant}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}
