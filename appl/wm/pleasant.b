@@ -176,6 +176,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
+	sys->pctl(Sys->NEWPGRP, nil);
+
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
 	if(draw == nil || wmclient == nil){
@@ -216,6 +218,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
 		win.wmctl(ctl);
+		if(ctl == "exit")
+			exit;
 		redraw(win);
 
 	msg := <-resc =>
@@ -419,8 +423,11 @@ fetch_city_day(c: City, idx: int): (ref CityRow, string)
 
 run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
 {
-	sys->pctl(Sys->FORKFD, nil);
+	sys->pctl(Sys->NEWFD, outfd.fd :: nil);
 	sys->dup(outfd.fd, 1);
+	nullin := sys->open("/dev/null", Sys->OREAD);
+	if(nullin != nil)
+		sys->dup(nullin.fd, 0);
 	nullfd := sys->open("/dev/null", Sys->OWRITE);
 	if(nullfd != nil)
 		sys->dup(nullfd.fd, 2);
