@@ -82,6 +82,7 @@ TARG=\
 	unibrowse.dis\
 	view.dis\
 	vt.dis\
+	vtstock.dis\
 	wish.dis\
 	wm.dis\
 	wmplay.dis\
