@@ -93,8 +93,7 @@ CityRow: adt {
 
 FetchMsg: adt {
 	seq: int;
-	city: string;
-	row: ref CityRow;
+	rows: array of ref CityRow;
 	err: string;
 };
 
@@ -335,7 +334,7 @@ score_city(name: string, tmax, tmin, precip, wind, sun_hrs: real): ref CityRow
 	return ref CityRow(name, tmax, tmin, precip, wind, sun_hrs, tscore, sscore, pscore, wscore, total, 0);
 }
 
-# --- Concurrent Background Fetching ---
+# --- Background Batch Fetching (single Open-Meteo multi-city request) ---
 
 start_fetch()
 {
@@ -344,47 +343,39 @@ start_fetch()
 	fetch_done = 0;
 	fetch_errs = 0;
 	loading = 1;
-	rows = array[0] of ref CityRow;
-	sel_name = "";
 	scroll_y = 0;
 	update_date_label();
-	status_msg = sys->sprint("Fetching today's forecast (0/%d cities)...", len nz_cities);
-	spawn dispatch_workers(seq);
+	status_msg = "Fetching today's Open-Meteo forecast for 17 NZ cities...";
+	spawn fetch_all_worker(seq);
 }
 
-dispatch_workers(seq: int)
+build_batch_url(): string
 {
-	jobc := chan of int;
-	nworkers := 4;
-	for(w := 0; w < nworkers; w++)
-		spawn fetch_worker(seq, jobc);
-	for(i := 0; i < len nz_cities; i++)
-		jobc <-= i;
-	for(w = 0; w < nworkers; w++)
-		jobc <-= -1;
-}
-
-fetch_worker(seq: int, jobc: chan of int)
-{
-	for(;;){
-		idx := <-jobc;
-		if(idx < 0)
-			return;
-		c := nz_cities[idx];
-		(row, err) := fetch_city_day(c, idx);
-		resc <-= ref FetchMsg(seq, c.name, row, err);
+	lats := "";
+	lons := "";
+	for(i := 0; i < len nz_cities; i++){
+		if(i > 0){
+			lats += ",";
+			lons += ",";
+		}
+		lats += sys->sprint("%.4f", nz_cities[i].lat);
+		lons += sys->sprint("%.4f", nz_cities[i].lon);
 	}
+	return "https://api.open-meteo.com/v1/forecast?latitude=" + lats +
+		"&longitude=" + lons +
+		"&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,sunshine_duration&timezone=Pacific%2FAuckland&forecast_days=1";
 }
 
-fetch_city_day(c: City, idx: int): (ref CityRow, string)
+fetch_all_worker(seq: int)
 {
-	url := sys->sprint(
-		"https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,sunshine_duration&timezone=Pacific%%2FAuckland&forecast_days=1",
-		c.lat, c.lon);
-	path := sys->sprint("/tmp/wmpleasant_%d_%d_%d.json", sys->pctl(0, nil), fetch_seq, idx);
+	url := build_batch_url();
+	tmp_counter++;
+	path := sys->sprint("/tmp/wmpleasant_%d_%d.json", sys->pctl(0, nil), tmp_counter);
 	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return (nil, sys->sprint("cannot create temp file: %r"));
+	if(fd == nil){
+		resc <-= ref FetchMsg(seq, nil, sys->sprint("cannot create temp file: %r"));
+		return;
+	}
 
 	donec := chan of string;
 	spawn run_curl(url, fd, donec);
@@ -392,42 +383,54 @@ fetch_city_day(c: City, idx: int): (ref CityRow, string)
 	fd = nil;
 	if(err != nil){
 		sys->remove(path);
-		return (nil, err);
+		resc <-= ref FetchMsg(seq, nil, "HTTP error: " + err);
+		return;
 	}
 
 	ib := bufio->open(path, Bufio->OREAD);
 	if(ib == nil){
 		sys->remove(path);
-		return (nil, "cannot open response");
+		resc <-= ref FetchMsg(seq, nil, "cannot open response");
+		return;
 	}
 	(jv, jerr) := json->readjson(ib);
 	ib.close();
 	sys->remove(path);
-	if(jerr != nil || jv == nil)
-		return (nil, "JSON parse error");
+	if(jerr != nil || jv == nil){
+		resc <-= ref FetchMsg(seq, nil, "JSON parse error: " + jerr);
+		return;
+	}
 
-	daily := jv.get("daily");
-	if(daily == nil)
-		return (nil, "missing daily data");
-
-	(tmax, ok1) := jreal0(daily, "temperature_2m_max");
-	(tmin, ok2) := jreal0(daily, "temperature_2m_min");
-	(precip, ok3) := jreal0(daily, "precipitation_sum");
-	(wind, ok4) := jreal0(daily, "wind_speed_10m_max");
-	(sunsec, ok5) := jreal0(daily, "sunshine_duration");
-	if(!ok1 || !ok2 || !ok3 || !ok4 || !ok5)
-		return (nil, "incomplete forecast fields");
-
-	return (score_city(c.name, tmax, tmin, precip, wind, sunsec / 3600.0), nil);
+	pick arr := jv {
+	Array =>
+		n := len arr.a;
+		if(n > len nz_cities)
+			n = len nz_cities;
+		out := array[n] of ref CityRow;
+		cnt := 0;
+		for(i := 0; i < n; i++){
+			daily := arr.a[i].get("daily");
+			if(daily == nil)
+				continue;
+			(tmax, ok1) := jreal0(daily, "temperature_2m_max");
+			(tmin, ok2) := jreal0(daily, "temperature_2m_min");
+			(precip, ok3) := jreal0(daily, "precipitation_sum");
+			(wind, ok4) := jreal0(daily, "wind_speed_10m_max");
+			(sunsec, ok5) := jreal0(daily, "sunshine_duration");
+			if(!ok1 || !ok2 || !ok3 || !ok4 || !ok5)
+				continue;
+			out[cnt++] = score_city(nz_cities[i].name, tmax, tmin, precip, wind, sunsec / 3600.0);
+		}
+		resc <-= ref FetchMsg(seq, out[0:cnt], nil);
+	* =>
+		resc <-= ref FetchMsg(seq, nil, "unexpected Open-Meteo response");
+	}
 }
 
 run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
 {
-	sys->pctl(Sys->NEWFD, outfd.fd :: nil);
+	sys->pctl(Sys->FORKFD, nil);
 	sys->dup(outfd.fd, 1);
-	nullin := sys->open("/dev/null", Sys->OREAD);
-	if(nullin != nil)
-		sys->dup(nullin.fd, 0);
 	nullfd := sys->open("/dev/null", Sys->OWRITE);
 	if(nullfd != nil)
 		sys->dup(nullfd.fd, 2);
@@ -470,30 +473,17 @@ handle_fetch_msg(win: ref Window, msg: ref FetchMsg)
 {
 	if(msg.seq != fetch_seq)
 		return;
-	fetch_done++;
-	if(msg.err != nil || msg.row == nil){
-		fetch_errs++;
+	loading = 0;
+	if(msg.err != nil || msg.rows == nil){
+		status_msg = "Error: " + msg.err;
 	} else {
-		n := len rows;
-		nr := array[n + 1] of ref CityRow;
-		if(n > 0)
-			nr[0:] = rows;
-		nr[n] = msg.row;
-		rows = nr;
+		rows = msg.rows;
 		assign_ranks_and_sort();
+		if(len rows > 0 && find_selected() == nil)
+			sel_name = rows[0].name;
 		if(sel_name == "" && len rows > 0)
 			sel_name = rows[0].name;
-	}
-
-	total := len nz_cities;
-	if(fetch_done >= total){
-		loading = 0;
-		if(fetch_errs > 0)
-			status_msg = sys->sprint("Loaded %d/%d cities (%d failed) — Click a city for breakdown", len rows, total, fetch_errs);
-		else
-			status_msg = sys->sprint("Loaded %d/%d NZ cities — Click a city for breakdown, click headers to sort", len rows, total);
-	} else {
-		status_msg = sys->sprint("Fetching today's forecast (%d/%d): %s...", fetch_done, total, msg.city);
+		status_msg = sys->sprint("Loaded %d/%d NZ cities — Click a city for breakdown, click headers to sort", len rows, len nz_cities);
 	}
 	redraw(win);
 }
