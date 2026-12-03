@@ -1124,6 +1124,51 @@ mount_nwfs(fd: ref Sys->FD, mountpt: string)
 		sys->fprint(sys->fildes(2), "wm/networth: mount %s failed: %r\n", mountpt);
 }
 
+NW_ADDR_FILE: con "/tmp/networth.addr";
+listen_cfd: ref Sys->FD;
+tcp_cfds: list of ref Sys->FD;
+bound_addr := "";
+listen_donec: chan of int;
+
+listen_nwfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
+{
+	ac: Sys->Connection;
+	ok := -1;
+	addr := "";
+	for(port := 19920; port < 19930; port++){
+		addr = sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, ac) = sys->announce(addr);
+		if(ok >= 0)
+			break;
+	}
+	if(ok < 0){
+		if(listen_donec != nil) listen_donec <-= 1;
+		return;
+	}
+	bound_addr = addr;
+	listen_cfd = ac.cfd;
+	afd := sys->create(NW_ADDR_FILE, Sys->OWRITE, 8r666);
+	if(afd != nil){
+		sys->fprint(afd, "%s\n", addr);
+		afd = nil;
+	}
+	for(;;){
+		(lok, nc) := sys->listen(ac);
+		if(lok < 0 || fs_closing){
+			if(listen_donec != nil) listen_donec <-= 1;
+			return;
+		}
+		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
+		if(dfd == nil)
+			continue;
+		if(nc.cfd != nil)
+			tcp_cfds = nc.cfd :: tcp_cfds;
+		(tchan, srv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
+		dfd = nil;
+		spawn styx_loop(tchan, srv, reqc);
+	}
+}
+
 start_nwfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 {
 	styx = load Styx Styx->PATH;
@@ -1143,13 +1188,30 @@ start_nwfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsR
 	fds[0] = nil;
 	spawn styx_loop(tchan, srv, reqc);
 	spawn mount_nwfs(fds[1], mountpt);
+	listen_donec = chan of int;
+	spawn listen_nwfs(navc, reqc);
 	return (srv, navc, reqc);
 }
 
 shutdown_nwfs(mountpt: string)
 {
 	fs_closing = 1;
+	sys->remove(NW_ADDR_FILE);
+	if(bound_addr != ""){
+		sys->dial(bound_addr, nil);
+		if(listen_donec != nil)
+			<-listen_donec;
+		bound_addr = "";
+	}
+	if(listen_cfd != nil){
+		sys->fprint(listen_cfd, "hangup");
+		listen_cfd = nil;
+	}
+	for(l := tcp_cfds; l != nil; l = tl l)
+		if(hd l != nil) sys->fprint(hd l, "hangup");
+	tcp_cfds = nil;
 	sys->unmount(nil, mountpt);
+	sys->sleep(50);
 }
 
 # --- Modal Dialog (Add / Edit Snapshot) ---
