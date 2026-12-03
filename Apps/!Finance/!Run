@@ -2,6 +2,7 @@
 # Launch all Finance apps in 9P dependency order (providers first, clients second)
 /lib/wmapp /Apps/!Sheet &
 /lib/wmapp /Apps/!VT &
+/lib/wmapp /Apps/!Property &
 sleep 1
 /lib/wmapp /Apps/!NetWorth &
 /lib/wmapp /Apps/!Fire &
