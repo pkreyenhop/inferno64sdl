@@ -3242,6 +3242,9 @@ Sync9pMsg: adt {
 	ks_p: string;
 	ks_b: string;
 	nw_src: string;
+	have_prop: int;
+	home_val: string;
+	prop_src: string;
 	have_sp: int;
 	spend: string;
 };
@@ -3310,6 +3313,50 @@ parse_nw_tsv_fallback(path: string): (int, string, string, string)
 	return (0, "", "", "");
 }
 
+parse_prop_summary(txt: string): (int, string)
+{
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0 || ln[0] == '#')
+			continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2 && tolower(trim(hd flds)) == "home_realistic"){
+			v := trim(hd tl flds);
+			if(v != "" && real v > 0.0)
+				return (1, v);
+		}
+	}
+	return (0, "");
+}
+
+parse_prop_history_fallback(path: string): (int, string)
+{
+	txt := read_small_file(path);
+	if(txt == "")
+		return (0, "");
+	val := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0 || ln[0] == '#')
+			continue;
+		# date\tkey\tqv_est\thomes_est\toneroof_est\tblended_avm\trealistic_est\t...
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 7){
+			flds = tl flds; # skip date
+			key := tolower(trim(hd flds)); flds = tl flds;
+			if(key == "karori"){
+				flds = tl tl tl tl flds; # skip qv, homes, oneroof, blended
+				val = trim(hd flds);
+			}
+		}
+	}
+	if(val != "" && real val > 0.0)
+		return (1, val);
+	return (0, "");
+}
+
 sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 {
 	if(delay_ms > 0)
@@ -3330,6 +3377,21 @@ sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 		if(have_nw) nw_src = "networth.tsv";
 	}
 
+	have_prop := 0; home_val := ""; prop_src := "";
+	paddr := trim(read_small_file("/tmp/property.addr"));
+	if(paddr != ""){
+		sys->unmount(nil, "/mnt/property");
+		(okp, cp) := sys->dial(paddr, nil);
+		if(okp >= 0 && sys->mount(cp.dfd, nil, "/mnt/property", Sys->MREPL, nil) >= 0){
+			(have_prop, home_val) = parse_prop_summary(read_small_file("/mnt/property/summary"));
+			if(have_prop) prop_src = "/mnt/property";
+		}
+	}
+	if(!have_prop){
+		(have_prop, home_val) = parse_prop_history_fallback("/usr/inferno/lib/property_history.tsv");
+		if(have_prop) prop_src = "property_history.tsv";
+	}
+
 	have_sp := 0; spend := "";
 	spaddr := trim(read_small_file("/tmp/spend.addr"));
 	if(spaddr != ""){
@@ -3344,29 +3406,34 @@ sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 		}
 	}
 
-	outc <-= ref Sync9pMsg(have_nw, inv, ks_p, ks_b, nw_src, have_sp, spend);
+	outc <-= ref Sync9pMsg(have_nw, inv, ks_p, ks_b, nw_src, have_prop, home_val, prop_src, have_sp, spend);
 }
 
 apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, string)
 {
 	changed := 0;
 	parts := "";
-	if(msg.have_nw){
-		psi := -1;
-		for(i := 0; i < len b.sheets; i++){
-			if(tolower(trim(b.sheets[i].name)) == "playground"){
-				psi = i;
-				break;
-			}
+	psi := -1;
+	for(i := 0; i < len b.sheets; i++){
+		if(tolower(trim(b.sheets[i].name)) == "playground"){
+			psi = i;
+			break;
 		}
-		if(psi >= 0){
-			# E4 = Investments, F4 = Retirement 1, G4 = Retirement 2
-			commit_cell(b, psi, 3, 4, msg.inv, 0);
-			commit_cell(b, psi, 3, 5, msg.ks_p, 0);
-			commit_cell(b, psi, 3, 6, msg.ks_b, 0);
-			changed = 1;
-			parts = sys->sprint("Playground E4:G4 ($%s/$%s/$%s from %s)", msg.inv, msg.ks_p, msg.ks_b, msg.nw_src);
-		}
+	}
+	if(msg.have_nw && psi >= 0){
+		# E4 = Investments, F4 = Retirement 1, G4 = Retirement 2
+		commit_cell(b, psi, 3, 4, msg.inv, 0);
+		commit_cell(b, psi, 3, 5, msg.ks_p, 0);
+		commit_cell(b, psi, 3, 6, msg.ks_b, 0);
+		changed = 1;
+		parts = sys->sprint("E4:G4 ($%s/$%s/$%s)", msg.inv, msg.ks_p, msg.ks_b);
+	}
+	if(msg.have_prop && psi >= 0){
+		# K5 (row 4, col 10) = Home realistic valuation from /mnt/property
+		commit_cell(b, psi, 4, 10, msg.home_val, 0);
+		changed = 1;
+		if(parts != "") parts += " + ";
+		parts += "K5=$" + msg.home_val;
 	}
 	if(msg.have_sp){
 		for(l := b.names; l != nil; l = tl l){
@@ -3375,7 +3442,7 @@ apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, strin
 				commit_cell(b, nr.sheetidx, nr.row, nr.col, msg.spend, 0);
 				changed = 1;
 				if(parts != "") parts += " + ";
-				parts += "annual_spend=$" + msg.spend;
+				parts += "spend=$" + msg.spend;
 				break;
 			}
 		}
@@ -3385,7 +3452,7 @@ apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, strin
 		emit_event(srv, "recalc\n");
 		return (1, "Synced " + parts);
 	}
-	return (0, "No 9P peers ready (start Net Worth or Spending)");
+	return (0, "No 9P peers ready (start Net Worth, Property, or Spending)");
 }
 
 ensure_visible(win: ref Window, sh: ref Sheet)
