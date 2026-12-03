@@ -80,8 +80,6 @@ menu Charon			{wmapp /Apps/!Web}
 menu NetSurf			{wmrun wm/netsurf}
 menu 'Hacker News'		{wmapp /Apps/!HN}
 menu Reddit			{wmapp /Apps/!Reddit}
-menu Sheet			{wmapp /Apps/!Sheet}
-menu FIRE			{wmapp /Apps/!Fire}
 menu PDF			{wmapp /Apps/!Pdf}
 menu EPUB			{wmapp /Apps/!EPub}
 menu Manual			{wmapp /Apps/!Manual}
@@ -103,9 +101,11 @@ menu Misc			'HP-41CV'		{wmapp /Apps/!HP41CV}
 menu Misc			'HP-12C'		{wmapp /Apps/!HP12C}
 menu Misc			'Calendar'		{wmapp /Apps/!Calendar}
 menu Misc			'Weather'		{wmapp /Apps/!Pleasant}
-menu Misc			'Vanguard VT'		{wmapp /Apps/!VT}
-menu Misc			'Net Worth'		{wmapp /Apps/!NetWorth}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
+menu Finance			'Sheet'			{wmapp /Apps/!Sheet}
+menu Finance			'FIRE'			{wmapp /Apps/!Fire}
+menu Finance			'Vanguard VT'		{wmapp /Apps/!VT}
+menu Finance			'Net Worth'		{wmapp /Apps/!NetWorth}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}
 menu Games			'Wordle'		{wmapp /Apps/!Wordle}
