@@ -154,10 +154,10 @@ get_sheet_addr(): string
 connect_worker(force: int, donec: chan of (int, string))
 {
 	# In shared wm/wm namespace, /mnt/sheet is mounted directly by wm/sheet.
-	# Retry briefly on startup in case wm/sheet is restoring concurrently.
+	# Retry on startup while wm/sheet loads its .ods workbook.
 	tries := 1;
 	if(!force)
-		tries = 8;
+		tries = 25;
 	for(i := 0; i < tries; i++){
 		if(readfile(MNT + "/index") != nil){
 			donec <-= (1, nil);
@@ -169,12 +169,6 @@ connect_worker(force: int, donec: chan of (int, string))
 	donec <-= (0, "open Sheet, then click Connect");
 }
 
-timeout_worker(ms: int, toutc: chan of int)
-{
-	sys->sleep(ms);
-	toutc <-= 1;
-}
-
 start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
 {
 	if(connecting)
@@ -182,21 +176,7 @@ start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
 	connecting = 1;
 	cmd(top, ".st configure -text {Connecting to /mnt/sheet...} -fg #1e40af");
 	cmd(top, "update");
-	spawn connect_timed(force, connc);
-}
-
-connect_timed(force: int, connc: chan of (int, string))
-{
-	donec := chan of (int, string);
-	toutc := chan of int;
-	spawn connect_worker(force, donec);
-	spawn timeout_worker(3500, toutc);
-	alt{
-	res := <-donec =>
-		connc <-= res;
-	<-toutc =>
-		connc <-= (0, "timed out waiting for Sheet");
-	}
+	spawn connect_worker(force, connc);
 }
 
 cmd(top: ref Tk->Toplevel, s: string): string
