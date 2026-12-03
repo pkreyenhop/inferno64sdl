@@ -60,7 +60,7 @@ ADJ_PATH:   con "/usr/inferno/lib/property_adj.tsv";
 
 # Layout constants
 HERO_H: con 68;
-CARD_H: con 184;
+CARD_H: con 206;
 STAT_H: con 28;
 
 # Palette (Neutral Modern Light)
@@ -1485,10 +1485,27 @@ draw_prop_card(img: ref Image, r: Rect, p: ref PropState, active: int)
 	row_kv(img, r, y + 38, "Blended AVM", fmt_nzd(p.blended_avm), c_ink);
 	row_kv(img, r, y + 57, "Council CV",  fmt_nzd(p.cfg.cv) + "  " + p.cfg.cv_detail, c_muted);
 
-	adj_s := sys->sprint("%+.1f%% / %+.0f", p.adj_pct * 100.0, p.adj_fixed);
-	if(p.adj_pct == 0.0 && p.adj_fixed == 0.0)
-		adj_s = "None (click Adjust or press E)";
-	row_kv(img, r, y + 76, "Adjustment", adj_s, c_body);
+	adj_s := format_adj(p.adj_pct, p.adj_fixed);
+	row_kv(img, r, y + 78, "Adjustment", adj_s, c_body);
+}
+
+format_adj(apct, afix: real): string
+{
+	has_p := (fabs(apct) >= 0.0001);
+	has_f := (fabs(afix) >= 0.5);
+	if(!has_p && !has_f)
+		return "None (E to adjust)";
+	out := "";
+	if(has_p){
+		if(apct > 0.0) out += "+";
+		out += sys->sprint("%.1f%%", apct * 100.0);
+	}
+	if(has_f){
+		if(out != "") out += "  ";
+		if(afix > 0.0) out += "+";
+		out += fmt_nzd(afix);
+	}
+	return out;
 }
 
 row_kv(img: ref Image, r: Rect, y: int, k, v: string, vcol: ref Image)
