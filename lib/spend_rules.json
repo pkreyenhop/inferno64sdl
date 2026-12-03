@@ -17,6 +17,7 @@
       "category": "Internal Transfer / Savings",
       "type": "transfer",
       "match_any": ["0584-0175890", "1394-0514809", "WESTPAC BONUS SAVER"],
+      "exclude_any": ["FRM 1394-0514809"],
       "notes": "Internal transfers between own bank accounts"
     },
     {
@@ -41,7 +42,8 @@
       "amount_sign": "positive",
       "match_any": [
         "SALARY", "MOD SALARIES", "TRANSFERWISE", "PETER KREYENHOP",
-        "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT"
+        "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT",
+        "FRM 1394-0514809"
       ],
       "notes": "Salaries and external credits (positive amounts only)"
     },
