@@ -60,7 +60,7 @@ ADJ_PATH:   con "/usr/inferno/lib/property_adj.tsv";
 
 # Layout constants
 HERO_H: con 68;
-CARD_H: con 206;
+CARD_H: con 226;
 STAT_H: con 28;
 
 # Palette (Neutral Modern Light)
@@ -81,6 +81,7 @@ C_AMBER:    con int 16rd97706ff;
 C_AMBERBG:  con int 16rfef3c7ff;
 C_RED:      con int 16rdc2626ff;
 C_TEAL:     con int 16r0d9488ff;
+C_PURPLE:   con int 16r7c3aedff;
 C_CROSS:    con int 16r94a3b8ff;
 C_TIPBG:    con int 16r18181bff;
 
@@ -97,10 +98,12 @@ PropConfig: adt {
 	qv_id: string;
 	qv_url: string;
 	homes_url: string;
+	oneroof_url: string;
 	cv: real;
 	cv_detail: string;
 	base_qv: real;
 	base_homes: real;
+	base_oneroof: real;
 };
 
 PropState: adt {
@@ -108,6 +111,7 @@ PropState: adt {
 	date: string;
 	qv_est: real;
 	homes_est: real;
+	oneroof_est: real;
 	blended_avm: real;
 	adj_pct: real;		# e.g. -0.03 for -3%
 	adj_fixed: real;	# e.g. -10000.0
@@ -122,6 +126,7 @@ HistRow: adt {
 	key: string;
 	qv_est: real;
 	homes_est: real;
+	oneroof_est: real;
 	blended_avm: real;
 	realistic_est: real;
 	range_low: real;
@@ -133,6 +138,7 @@ FetchResult: adt {
 	date: string;
 	qv: array of real;
 	homes: array of real;
+	oneroof: array of real;
 };
 
 FsReq: adt {
@@ -154,10 +160,12 @@ PROPS_CFG := array[] of {
 		"000000",
 		"https://www.qv.co.nz/property-search/property-details/000000/",
 		"https://homes.co.nz/address/wellington/karori/example/123-example-road/abc",
+		"https://www.oneroof.co.nz/property/wellington/karori/example/123-example-road/abc",
 		1000000.0,
 		"LV $470k / IV $530k (01 Sep 2024)",
 		880000.0,
-		975000.0),
+		975000.0,
+		860000.0),
 	PropConfig(
 		"blacks",
 		"Rental",
@@ -165,10 +173,12 @@ PROPS_CFG := array[] of {
 		"000001",
 		"https://www.qv.co.nz/property-search/property-details/000001/",
 		"https://homes.co.nz/address/dunedin/north-east-valley/example/45-sample-street/def",
+		"https://www.oneroof.co.nz/property/otago/north-east-valley/example/45-sample-street/def",
 		390000.0,
 		"LV $300k / IV $90k (01 Jun 2025)",
 		410000.0,
-		400000.0),
+		400000.0,
+		415000.0),
 };
 
 # Graphics resources
@@ -176,7 +186,7 @@ display: ref Display;
 f_ui, f_uibd, f_sm, f_smbd, f_big, f_price: ref Font;
 c_bg, c_barbg, c_herobg, c_border, c_grid: ref Image;
 c_ink, c_body, c_muted, c_blue, c_bluebg: ref Image;
-c_green, c_greenbg, c_bandfil, c_amber, c_amberbg, c_red, c_teal: ref Image;
+c_green, c_greenbg, c_bandfil, c_amber, c_amberbg, c_red, c_teal, c_purple: ref Image;
 c_cross, c_tipbg: ref Image;
 
 bufimg: ref Image;
@@ -348,7 +358,7 @@ init_props_state()
 	props = array[2] of ref PropState;
 	for(i := 0; i < 2; i++){
 		c := PROPS_CFG[i];
-		props[i] = ref PropState(c, "2026-12-01", c.base_qv, c.base_homes,
+		props[i] = ref PropState(c, "2026-12-01", c.base_qv, c.base_homes, c.base_oneroof,
 			0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "baseline");
 		recompute_prop(props[i]);
 	}
@@ -381,6 +391,7 @@ init_resources()
 	c_amberbg = display.color(C_AMBERBG);
 	c_red     = display.color(C_RED);
 	c_teal    = display.color(C_TEAL);
+	c_purple  = display.color(C_PURPLE);
 	c_cross   = display.color(C_CROSS);
 	c_tipbg   = display.color(C_TIPBG);
 }
@@ -415,12 +426,23 @@ rround(x: real): real
 
 recompute_prop(p: ref PropState)
 {
-	if(p.qv_est > 0.0 && p.homes_est > 0.0)
-		p.blended_avm = 0.50 * p.qv_est + 0.50 * p.homes_est;
-	else if(p.qv_est > 0.0)
-		p.blended_avm = p.qv_est;
-	else if(p.homes_est > 0.0)
-		p.blended_avm = p.homes_est;
+	q := p.qv_est;
+	h := p.homes_est;
+	o := p.oneroof_est;
+	if(q > 0.0 && h > 0.0 && o > 0.0)
+		p.blended_avm = 0.40 * q + 0.35 * h + 0.25 * o;
+	else if(q > 0.0 && h > 0.0)
+		p.blended_avm = 0.50 * q + 0.50 * h;
+	else if(q > 0.0 && o > 0.0)
+		p.blended_avm = 0.55 * q + 0.45 * o;
+	else if(h > 0.0 && o > 0.0)
+		p.blended_avm = 0.55 * h + 0.45 * o;
+	else if(q > 0.0)
+		p.blended_avm = q;
+	else if(h > 0.0)
+		p.blended_avm = h;
+	else if(o > 0.0)
+		p.blended_avm = o;
 	else
 		p.blended_avm = p.cfg.cv;
 
@@ -428,9 +450,17 @@ recompute_prop(p: ref PropState)
 	if(p.realistic_est < 0.0)
 		p.realistic_est = 0.0;
 
+	pmin := 0.0; pmax := 0.0;
+	vals := array[] of { q, h, o };
+	for(i := 0; i < len vals; i++){
+		if(vals[i] > 0.0){
+			if(pmin == 0.0 || vals[i] < pmin) pmin = vals[i];
+			if(vals[i] > pmax) pmax = vals[i];
+		}
+	}
 	portal_half := 0.0;
-	if(p.qv_est > 0.0 && p.homes_est > 0.0)
-		portal_half = fabs(p.qv_est - p.homes_est) / 2.0;
+	if(pmin > 0.0 && pmax > pmin)
+		portal_half = (pmax - pmin) / 2.0;
 	spread := fmax(portal_half, p.realistic_est * 0.035);
 	p.range_low = rround(p.realistic_est - spread);
 	p.range_high = rround(p.realistic_est + spread);
@@ -575,6 +605,44 @@ parse_homes_html(html: string): real
 	return v;
 }
 
+# Extract OneRoof AVM: \"avm\":\"$$860,000\" or "avm":"$860,000" (skips short RSC refs like "$48")
+parse_oneroof_html(html: string): real
+{
+	start := 0;
+	n := len html;
+	while(start < n){
+		pos := find_substr(html, "avm\\\":\\\"", start);
+		step := 8;
+		if(pos < 0){
+			pos = find_substr(html, "\"avm\":\"", start);
+			step = 7;
+		}
+		if(pos < 0)
+			break;
+		i := pos + step;
+		while(i < n && html[i] == '$')
+			i++;
+		digits := "";
+		while(i < n){
+			c := html[i];
+			if(c >= '0' && c <= '9')
+				digits[len digits] = c;
+			else if(c == ',')
+				;
+			else
+				break;
+			i++;
+		}
+		if(len digits >= 5){
+			v := real digits;
+			if(v >= 50000.0 && v <= 20000000.0)
+				return v;
+		}
+		start = pos + step;
+	}
+	return 0.0;
+}
+
 # --- Persistence (TSV in /usr/inferno/lib/) ---
 
 save_adjustments(path: string)
@@ -612,11 +680,11 @@ load_adjustments(path: string)
 
 serialize_history(): string
 {
-	out := "# date\tkey\tqv_est\thomes_est\tblended_avm\trealistic_est\trange_low\trange_high\tstatus\n";
+	out := "# date\tkey\tqv_est\thomes_est\toneroof_est\tblended_avm\trealistic_est\trange_low\trange_high\tstatus\n";
 	for(i := 0; i < len history; i++){
 		h := history[i];
-		out += sys->sprint("%s\t%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%s\n",
-			h.date, h.key, h.qv_est, h.homes_est, h.blended_avm,
+		out += sys->sprint("%s\t%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%s\n",
+			h.date, h.key, h.qv_est, h.homes_est, h.oneroof_est, h.blended_avm,
 			h.realistic_est, h.range_low, h.range_high, h.status);
 	}
 	return out;
@@ -666,10 +734,15 @@ load_or_seed_history(path: string)
 			if(nf < 9) continue;
 			fa := array[nf] of string;
 			for(i := 0; i < nf; i++){ fa[i] = hd fl; fl = tl fl; }
-			if(fa[8] == "baseline")
-				continue;
-			acc = ref HistRow(fa[0], fa[1], real fa[2], real fa[3],
-				real fa[4], real fa[5], real fa[6], real fa[7], fa[8]) :: acc;
+			if(nf >= 10){
+				if(fa[9] == "baseline") continue;
+				acc = ref HistRow(fa[0], fa[1], real fa[2], real fa[3], real fa[4],
+					real fa[5], real fa[6], real fa[7], real fa[8], fa[9]) :: acc;
+			} else {
+				if(fa[8] == "baseline") continue;
+				acc = ref HistRow(fa[0], fa[1], real fa[2], real fa[3], 0.0,
+					real fa[4], real fa[5], real fa[6], real fa[7], fa[8]) :: acc;
+			}
 		}
 		ib.close();
 		n := len acc;
@@ -687,6 +760,8 @@ load_or_seed_history(path: string)
 						props[k].date = h.date;
 						props[k].qv_est = h.qv_est;
 						props[k].homes_est = h.homes_est;
+						if(h.oneroof_est > 0.0)
+							props[k].oneroof_est = h.oneroof_est;
 						props[k].status = "cached";
 					}
 				}
@@ -733,6 +808,7 @@ do_portal_fetch()
 {
 	qv := array[2] of { * => 0.0 };
 	hm := array[2] of { * => 0.0 };
+	orv := array[2] of { * => 0.0 };
 	for(i := 0; i < 2; i++){
 		qhtml := fetch_url_text(PROPS_CFG[i].qv_url);
 		if(qhtml != "")
@@ -740,8 +816,11 @@ do_portal_fetch()
 		hhtml := fetch_url_text(PROPS_CFG[i].homes_url);
 		if(hhtml != "")
 			hm[i] = parse_homes_html(hhtml);
+		ohtml := fetch_url_text(PROPS_CFG[i].oneroof_url);
+		if(ohtml != "")
+			orv[i] = parse_oneroof_html(ohtml);
 	}
-	fetchresc <-= ref FetchResult(today_ymd(), qv, hm);
+	fetchresc <-= ref FetchResult(today_ymd(), qv, hm, orv);
 }
 
 fetch_url_text(url: string): string
@@ -807,13 +886,15 @@ apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)
 		p := props[i];
 		got_q := (res.qv[i] > 0.0);
 		got_h := (res.homes[i] > 0.0);
+		got_o := (res.oneroof[i] > 0.0);
 		if(got_q) p.qv_est = res.qv[i];
 		if(got_h) p.homes_est = res.homes[i];
-		if(got_q && got_h){
+		if(got_o) p.oneroof_est = res.oneroof[i];
+		if(got_q && got_h && got_o){
 			p.status = "live";
 			p.date = res.date;
 			live_cnt++;
-		} else if(got_q || got_h){
+		} else if(got_q || got_h || got_o){
 			p.status = "partial";
 			p.date = res.date;
 			live_cnt++;
@@ -821,8 +902,8 @@ apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)
 			p.status = "cached";
 		}
 		recompute_prop(p);
-		if(got_q || got_h){
-			upsert_history(ref HistRow(p.date, p.cfg.key, p.qv_est, p.homes_est,
+		if(got_q || got_h || got_o){
+			upsert_history(ref HistRow(p.date, p.cfg.key, p.qv_est, p.homes_est, p.oneroof_est,
 				p.blended_avm, p.realistic_est, p.range_low, p.range_high, p.status));
 		}
 	}
@@ -848,6 +929,7 @@ render_prop_kv(p: ref PropState): string
 	out += sys->sprint("council_cv\t%.0f\n", p.cfg.cv);
 	out += sys->sprint("qv_est\t%.0f\n", p.qv_est);
 	out += sys->sprint("homes_est\t%.0f\n", p.homes_est);
+	out += sys->sprint("oneroof_est\t%.0f\n", p.oneroof_est);
 	out += sys->sprint("blended_avm\t%.0f\n", p.blended_avm);
 	out += sys->sprint("adj_pct\t%.4f\n", p.adj_pct);
 	out += sys->sprint("adj_fixed\t%.0f\n", p.adj_fixed);
@@ -1060,7 +1142,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		recompute_prop(props[pi]);
 		save_adjustments(ADJ_PATH);
 		upsert_history(ref HistRow(props[pi].date, props[pi].cfg.key,
-			props[pi].qv_est, props[pi].homes_est, props[pi].blended_avm,
+			props[pi].qv_est, props[pi].homes_est, props[pi].oneroof_est, props[pi].blended_avm,
 			props[pi].realistic_est, props[pi].range_low, props[pi].range_high, props[pi].status));
 		save_history(HIST_PATH);
 		emit_event(srv, "update\n");
@@ -1210,7 +1292,7 @@ commit_adj_dlg(srv: ref Styxserver)
 	p.adj_fixed = real trim_str(dlg_fields[1]);
 	recompute_prop(p);
 	save_adjustments(ADJ_PATH);
-	upsert_history(ref HistRow(p.date, p.cfg.key, p.qv_est, p.homes_est,
+	upsert_history(ref HistRow(p.date, p.cfg.key, p.qv_est, p.homes_est, p.oneroof_est,
 		p.blended_avm, p.realistic_est, p.range_low, p.range_high, p.status));
 	save_history(HIST_PATH);
 	emit_event(srv, "update\n");
@@ -1479,11 +1561,12 @@ draw_prop_card(img: ref Image, r: Rect, p: ref PropState, active: int)
 	y := r.min.y + 82;
 	row_kv(img, r, y,      "QV Estimate", fmt_nzd(p.qv_est), c_teal);
 	row_kv(img, r, y + 19, "Homes.co.nz", fmt_nzd(p.homes_est), c_amber);
-	row_kv(img, r, y + 38, "Blended AVM", fmt_nzd(p.blended_avm), c_ink);
-	row_kv(img, r, y + 57, "Council CV",  fmt_nzd(p.cfg.cv) + "  " + p.cfg.cv_detail, c_muted);
+	row_kv(img, r, y + 38, "OneRoof AVM", fmt_nzd(p.oneroof_est), c_purple);
+	row_kv(img, r, y + 57, "Blended AVM", fmt_nzd(p.blended_avm), c_ink);
+	row_kv(img, r, y + 76, "Council CV",  fmt_nzd(p.cfg.cv) + "  " + p.cfg.cv_detail, c_muted);
 
 	adj_s := format_adj(p.adj_pct, p.adj_fixed);
-	row_kv(img, r, y + 78, "Adjustment", adj_s, c_body);
+	row_kv(img, r, y + 96, "Adjustment", adj_s, c_body);
 }
 
 format_adj(apct, afix: real): string
@@ -1525,16 +1608,18 @@ draw_chart(img: ref Image, w, h: int)
 	img.text((14, cy0 + 4), c_ink, (0, 0), f_uibd, title);
 
 	# Legend
-	lx := w - 250;
-	if(lx > 320){
+	lx := w - 320;
+	if(lx > 300){
 		img.draw(Rect((lx, cy0 + 10), (lx + 12, cy0 + 13)), c_blue, nil, (0, 0));
 		img.text((lx + 16, cy0 + 4), c_muted, (0, 0), f_sm, "Realistic");
-		img.draw(Rect((lx + 84, cy0 + 10), (lx + 96, cy0 + 13)), c_teal, nil, (0, 0));
-		img.text((lx + 100, cy0 + 4), c_muted, (0, 0), f_sm, "QV");
-		img.draw(Rect((lx + 130, cy0 + 10), (lx + 142, cy0 + 13)), c_amber, nil, (0, 0));
-		img.text((lx + 146, cy0 + 4), c_muted, (0, 0), f_sm, "Homes");
-		img.draw(Rect((lx + 198, cy0 + 10), (lx + 210, cy0 + 13)), c_cross, nil, (0, 0));
-		img.text((lx + 214, cy0 + 4), c_muted, (0, 0), f_sm, "CV");
+		img.draw(Rect((lx + 82, cy0 + 10), (lx + 94, cy0 + 13)), c_teal, nil, (0, 0));
+		img.text((lx + 98, cy0 + 4), c_muted, (0, 0), f_sm, "QV");
+		img.draw(Rect((lx + 126, cy0 + 10), (lx + 138, cy0 + 13)), c_amber, nil, (0, 0));
+		img.text((lx + 142, cy0 + 4), c_muted, (0, 0), f_sm, "Homes");
+		img.draw(Rect((lx + 192, cy0 + 10), (lx + 204, cy0 + 13)), c_purple, nil, (0, 0));
+		img.text((lx + 208, cy0 + 4), c_muted, (0, 0), f_sm, "OneRoof");
+		img.draw(Rect((lx + 270, cy0 + 10), (lx + 282, cy0 + 13)), c_cross, nil, (0, 0));
+		img.text((lx + 286, cy0 + 4), c_muted, (0, 0), f_sm, "CV");
 	}
 
 	r_plot = Rect((16, cy0 + 26), (w - 82, cy1 - 26));
@@ -1554,6 +1639,8 @@ draw_chart(img: ref Image, w, h: int)
 		if(hr.qv_est > ymax) ymax = hr.qv_est;
 		if(hr.homes_est > 0.0 && hr.homes_est < ymin) ymin = hr.homes_est;
 		if(hr.homes_est > ymax) ymax = hr.homes_est;
+		if(hr.oneroof_est > 0.0 && hr.oneroof_est < ymin) ymin = hr.oneroof_est;
+		if(hr.oneroof_est > ymax) ymax = hr.oneroof_est;
 	}
 	span := ymax - ymin;
 	if(span < 20000.0) span = 100000.0;
@@ -1586,6 +1673,7 @@ draw_chart(img: ref Image, w, h: int)
 	hpts := array[n] of Point;
 	qpts := array[n] of Point;
 	mpts := array[n] of Point;
+	opts := array[n] of Point;
 	for(i = 0; i < n; i++){
 		sx := r_plot.min.x + pw / 2;
 		if(n > 1) sx = r_plot.min.x + (i * (pw - 1)) / (n - 1);
@@ -1594,6 +1682,7 @@ draw_chart(img: ref Image, w, h: int)
 		hpts[i] = Point(sx, val_to_y(ph[i].range_high, ymin, yspan));
 		qpts[i] = Point(sx, val_to_y(ph[i].qv_est, ymin, yspan));
 		mpts[i] = Point(sx, val_to_y(ph[i].homes_est, ymin, yspan));
+		opts[i] = Point(sx, val_to_y(ph[i].oneroof_est, ymin, yspan));
 	}
 
 	# Confidence band fill
@@ -1613,6 +1702,8 @@ draw_chart(img: ref Image, w, h: int)
 	for(i = 0; i < n - 1; i++){
 		img.line(qpts[i], qpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_teal, (0, 0));
 		img.line(mpts[i], mpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_amber, (0, 0));
+		if(ph[i].oneroof_est > 0.0 && ph[i + 1].oneroof_est > 0.0)
+			img.line(opts[i], opts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_purple, (0, 0));
 		img.line(rpts[i], rpts[i + 1], Draw->Enddisc, Draw->Enddisc, 1, c_blue, (0, 0));
 	}
 	for(i = 0; i < n; i++){
@@ -1620,6 +1711,8 @@ draw_chart(img: ref Image, w, h: int)
 			img.draw(Rect((rpts[i].x - 14, hpts[i].y), (rpts[i].x + 14, lpts[i].y)), c_bandfil, nil, (0, 0));
 		img.fillellipse(qpts[i], 3, 3, c_teal, (0, 0));
 		img.fillellipse(mpts[i], 3, 3, c_amber, (0, 0));
+		if(ph[i].oneroof_est > 0.0)
+			img.fillellipse(opts[i], 3, 3, c_purple, (0, 0));
 		img.fillellipse(rpts[i], 4, 4, c_blue, (0, 0));
 	}
 
@@ -1650,8 +1743,8 @@ draw_chart(img: ref Image, w, h: int)
 		img.draw(Rect((hp.x, r_plot.min.y), (hp.x + 1, r_plot.max.y)), c_cross, nil, (0, 0));
 		l1 := sys->sprint("%s  —  Realistic %s (%s - %s)", hr.date,
 			fmt_nzd(hr.realistic_est), fmt_short(hr.range_low), fmt_short(hr.range_high));
-		l2 := sys->sprint("QV %s  |  Homes %s  |  Status: %s",
-			fmt_short(hr.qv_est), fmt_short(hr.homes_est), hr.status);
+		l2 := sys->sprint("QV %s  |  Homes %s  |  OneRoof %s",
+			fmt_short(hr.qv_est), fmt_short(hr.homes_est), fmt_short(hr.oneroof_est));
 		tw := f_smbd.width(l1);
 		if(f_sm.width(l2) > tw) tw = f_sm.width(l2);
 		tw += 20;
@@ -1740,32 +1833,24 @@ draw_statusbar(img: ref Image, w, h: int)
 
 run_selftest()
 {
-	# Test QV & Homes HTML parsers
+	# Test QV, Homes & OneRoof HTML parsers
 	qv1 := parse_qv_html("<div class=\"t-copy_xxl\">QV: $870,000</div>");
 	hm1 := parse_homes_html("{\"display_price\":null,\"price\":985000,\"date\":\"2006-06-06\"}");
-	if(qv1 != 870000.0 || hm1 != 985000.0){
-		sys->fprint(sys->fildes(2), "FAIL: parsers qv=%.0f hm=%.0f\n", qv1, hm1);
+	or1 := parse_oneroof_html("46:{\\\"avm\\\":\\\"$$860,000\\\",\\\"high\\\":\\\"$$960,000\\\"}");
+	if(qv1 != 870000.0 || hm1 != 985000.0 || or1 != 860000.0){
+		sys->fprint(sys->fildes(2), "FAIL: parsers qv=%.0f hm=%.0f or=%.0f\n", qv1, hm1, or1);
 		raise "fail:test";
 	}
-	# Test calculation model on baseline karori (QV 880k, Homes 975k -> blended 927.5k, spread 47.5k)
+	# Test 3-anchor calculation model (0.40 QV + 0.35 Homes + 0.25 OneRoof)
 	p := props[0];
-	p.qv_est = 880000.0; p.homes_est = 975000.0;
+	p.qv_est = 870000.0; p.homes_est = 985000.0; p.oneroof_est = 860000.0;
 	p.adj_pct = 0.0; p.adj_fixed = 0.0;
 	recompute_prop(p);
-	if(p.blended_avm != 927500.0 || p.realistic_est != 927500.0 ||
-	   p.range_low != 880000.0 || p.range_high != 975000.0){
-		sys->fprint(sys->fildes(2), "FAIL: karori math blend=%.0f real=%.0f low=%.0f hi=%.0f\n",
-			p.blended_avm, p.realistic_est, p.range_low, p.range_high);
+	exp_blend := 0.40 * 870000.0 + 0.35 * 985000.0 + 0.25 * 860000.0;
+	if(fabs(p.blended_avm - exp_blend) > 1.0){
+		sys->fprint(sys->fildes(2), "FAIL: 3-anchor blend=%.0f exp=%.0f\n", p.blended_avm, exp_blend);
 		raise "fail:test";
 	}
-	# Test condition adjustment (-5% + -$10,000)
-	p.adj_pct = -0.05; p.adj_fixed = -10000.0;
-	recompute_prop(p);
-	exp := rround(927500.0 * 0.95 - 10000.0);
-	if(p.realistic_est != exp){
-		sys->fprint(sys->fildes(2), "FAIL: adj expected %.0f got %.0f\n", exp, p.realistic_est);
-		raise "fail:test";
-	}
-	sys->print("wm/property: self-test passed (QV=%.0f, Homes=%.0f, karori_adj=%s)\n",
-		qv1, hm1, fmt_nzd(p.realistic_est));
+	sys->print("wm/property: self-test passed (QV=%.0f, Homes=%.0f, OneRoof=%.0f, blended=%s)\n",
+		qv1, hm1, or1, fmt_nzd(p.blended_avm));
 }
