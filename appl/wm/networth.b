@@ -721,8 +721,9 @@ apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
 	if(msg.prop_ok && len snaps > 0){
 		ls := snaps[len snaps - 1];
 		if(ls.home != msg.prop_home || ls.inv_property != msg.prop_rental){
-			ls.home = msg.prop_home;
-			ls.inv_property = msg.prop_rental;
+			td := today_ymd();
+			ns := ref Snapshot(td, ls.retirement_1, ls.retirement_2, ls.emergency, ls.investments, msg.prop_rental, msg.prop_home);
+			upsert_snap(ns);
 			save_data(DATA_PATH);
 			emit_event(srv, "update\n");
 		}
