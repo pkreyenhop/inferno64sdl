@@ -153,15 +153,24 @@ get_sheet_addr(): string
 
 connect_worker(force: int, donec: chan of (int, string))
 {
-	if(!force && readfile(MNT + "/index") != nil){
-		donec <-= (1, nil);
-		return;
+	# In shared wm/wm namespace, /mnt/sheet is mounted directly by wm/sheet.
+	# Retry briefly on startup in case wm/sheet is restoring concurrently.
+	tries := 1;
+	if(!force)
+		tries = 6;
+	for(i := 0; i < tries; i++){
+		if(readfile(MNT + "/index") != nil){
+			donec <-= (1, nil);
+			return;
+		}
+		if(i + 1 < tries)
+			sys->sleep(400);
 	}
-	sys->unmount(nil, MNT);
+	# Fallback: dial TCP address if wm/sheet is in another namespace
 	addr := get_sheet_addr();
 	(ok, c) := sys->dial(addr, nil);
 	if(ok < 0){
-		donec <-= (0, sys->sprint("dial %s: %r", addr));
+		donec <-= (0, sys->sprint("waiting for /mnt/sheet (%r)"));
 		return;
 	}
 	if(sys->mount(c.dfd, nil, MNT, Sys->MREPL, nil) < 0){
@@ -195,7 +204,7 @@ connect_timed(force: int, connc: chan of (int, string))
 	donec := chan of (int, string);
 	toutc := chan of int;
 	spawn connect_worker(force, donec);
-	spawn timeout_worker(1500, toutc);
+	spawn timeout_worker(3500, toutc);
 	alt{
 	res := <-donec =>
 		connc <-= res;
