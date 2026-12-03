@@ -82,7 +82,7 @@ fi
 BIN_DIR="$ROOT/MacOSX/$objtype/bin"
 export PATH="$BIN_DIR:$PATH"
 
-mkdir -p "$ROOT/mnt/sheet" "$ROOT/mnt/networth" "$ROOT/mnt/vt" "$ROOT/mnt/fire" "$ROOT/mnt/property" "$ROOT/tmp"
+mkdir -p "$ROOT/mnt/sheet" "$ROOT/mnt/networth" "$ROOT/mnt/vt" "$ROOT/mnt/fire" "$ROOT/mnt/property" "$ROOT/mnt/spend" "$ROOT/tmp"
 
 # The legacy mk process-substitution path uses a temporary shell file that
 # fails on current macOS. Materialize the generated device/module variables.

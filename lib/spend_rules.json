@@ -1,0 +1,207 @@
+{
+  "version": "1.0",
+  "evaluation": "first_match_wins",
+  "case_sensitive": false,
+  "default_category": "Other / Misc",
+  "default_type": "expense",
+  "rules": [
+    {
+      "priority": 1,
+      "category": "Excluded (DCC / ORC / MyRent)",
+      "type": "excluded",
+      "match_any": ["DUNEDIN CITY COU", "DCC", "OTAGO REGIONAL", "ORC ", "MYRENT"],
+      "notes": "Separately tracked Dunedin rental property costs"
+    },
+    {
+      "priority": 2,
+      "category": "Internal Transfer / Savings",
+      "type": "transfer",
+      "match_any": ["0584-0175890", "1394-0514809", "WESTPAC BONUS SAVER"],
+      "notes": "Internal transfers between own bank accounts"
+    },
+    {
+      "priority": 3,
+      "category": "CC Payment",
+      "type": "transfer",
+      "match_any": ["DIRECT DEBIT PAYMENT"],
+      "match_all_groups": [["WESTPAC", "CREDIT CARD"]],
+      "notes": "Credit card repayments (excluded to avoid double-counting)"
+    },
+    {
+      "priority": 4,
+      "category": "Investments",
+      "type": "investment",
+      "match_any": ["INVESTNOW"],
+      "notes": "InvestNow VT contributions and withdrawals"
+    },
+    {
+      "priority": 5,
+      "category": "Income",
+      "type": "income",
+      "amount_sign": "positive",
+      "match_any": [
+        "SALARY", "MOD SALARIES", "TRANSFERWISE", "PETER KREYENHOP",
+        "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT"
+      ],
+      "notes": "Salaries and external credits (positive amounts only)"
+    },
+    {
+      "priority": 6,
+      "category": "Major One-Off (Trade Right)",
+      "type": "one_off",
+      "match_any": ["TRADE RIGHT"],
+      "notes": "Major one-off trade/renovation payments"
+    },
+    {
+      "priority": 7,
+      "category": "Major One-Off (Vehicle)",
+      "type": "one_off",
+      "match_any": ["TRADE IN CLEARANCE"],
+      "notes": "One-off vehicle purchase"
+    },
+    {
+      "priority": 8,
+      "category": "Tax & ACC",
+      "type": "one_off",
+      "match_any": ["IR 81047251", "IRD", "ACC LEVY", "TAX CONSULTANT"],
+      "notes": "Income tax, ACC levy, and tax advisor fees"
+    },
+    {
+      "priority": 9,
+      "category": "Travel & Holidays",
+      "type": "expense",
+      "match_any": [
+        "THY000", "EXPEDIA", "AIR NEW Z", "AIRNZ", "JETSTAR", "BOOKING.COM",
+        "AIRBNB", "HOTEL", "MOTEL", "LE DOMAINE", "LVY INDONESIA", "RYANAIR",
+        "EASYJET", "LUFTHANSA", "QANTAS", "SINGAPORE AIR", "INTERISLANDER",
+        "BLUEBRIDGE", "EUROPCAR", "HERTZ", "AVIS", "BUDGET RENT", "EZI CAR",
+        "MELBOURNE AIR", "AIRPORT SHUTTLES", "DB VERTRIEB", "DEPT OF INTERNAL AFFAI",
+        " DEU ", " FRA ", " SGP ", " NLD ", " CHE ", " GBR ", " ITA ", " ESP ", " AUT ", " TUR "
+      ],
+      "notes": "Flights, accommodation, car hire, passports, and overseas trip spend"
+    },
+    {
+      "priority": 10,
+      "category": "Transport, Fuel & Vehicle",
+      "type": "expense",
+      "match_any": [
+        "POWERHAUS", "SNAPPER", "FUEL", "LIME*", "PAYMYPARK", "NZ TRANSPORT AGENCY",
+        "SERVICE CENTR", "VTNZ", "Z ENERGY", "BP ", "MOBIL", "CALTEX", "GULL",
+        "WAITOMO", "UBER", "CORPORATE CABS", "PARKING", "WILSON", "TYRE",
+        "AUTO", "MECHANIC", "AA ", "WOF"
+      ],
+      "exclude_any": ["UBER EATS"],
+      "notes": "Garage/servicing (Powerhaus, Karori Service Centre), fuel, Snapper, NZTA, VTNZ, taxis, parking"
+    },
+    {
+      "priority": 11,
+      "category": "Groceries",
+      "type": "expense",
+      "match_any": [
+        "WOOLWORTHS", "PAK N SAVE", "NEW WORLD", "YOGIJI'S FOOD", "MIDDLE EASTERN MA",
+        "GILMOURS", "MOORE WILSON", "COUNTDOWN", "FOUR SQUARE", "FRESH CHOICE",
+        "SUPERVALUE", "BUTCHER", "FARRO", "COMMONSENSE", "GRANAROLO", "POULTRY",
+        "ELECTRIC CHERRIES"
+      ],
+      "exclude_any": ["FUEL"],
+      "notes": "Supermarkets and specialty food markets (excluding fuel stations)"
+    },
+    {
+      "priority": 12,
+      "category": "Health, Pharmacy & Dental",
+      "type": "expense",
+      "match_any": [
+        "DENTA", "CHEMIST WAREHOUSE", "SOUTHERN CROSS", "UNICHEM", "PHARMACY",
+        "MEDICAL", "DOCTOR", "OPTOMETRIST", "OPSM", "CLEARLY", "PHYSIO",
+        "HEALTH", "GP ", "SPEC SAVERS", "SPECSAVERS", "BARGAIN CHEMIST"
+      ],
+      "notes": "Dental, pharmacy, optometry, Southern Cross health insurance, and medical"
+    },
+    {
+      "priority": 13,
+      "category": "Family / Pocket Money",
+      "type": "expense",
+      "match_any": ["ZOE"],
+      "notes": "Weekly pocket money APs and family transfers"
+    },
+    {
+      "priority": 14,
+      "category": "Insurance (Net)",
+      "type": "expense",
+      "match_any": ["INSURANCE", "INITIO", "AMI ", "VERO ", "COVE "],
+      "notes": "House, contents, and vehicle insurance (net of refunds)"
+    },
+    {
+      "priority": 15,
+      "category": "Housing, Rates & Utilities",
+      "type": "expense",
+      "match_any": [
+        "WGTN CITY COUNCIL", "GENESIS ENERGY", "POWERSHOP", "MERIDIAN ENERGY",
+        "2DEGREES", "PLUMBING", "ELECTRICIAN", "BUNNINGS", "MITRE 10",
+        "PLACEMAKERS", "SPARK", "ONE NZ", "VODAFONE", "CONTACT ENERGY",
+        "MERCURY", "RATES"
+      ],
+      "notes": "WCC rates, electricity, broadband/mobile, and Wellington home maintenance"
+    },
+    {
+      "priority": 16,
+      "category": "Pets",
+      "type": "expense",
+      "match_any": [
+        "KOOKY KIBBLE", "KENNEL", "THE DOG BACH", "VET CLINIC", "VET ",
+        "PETSTOCK", "ANIMATES", "PET "
+      ],
+      "notes": "Pet food, vet clinic, and boarding kennels"
+    },
+    {
+      "priority": 17,
+      "category": "Dining & Takeaway",
+      "type": "expense",
+      "match_any": [
+        "EATCLUB", "VOLCO", "PANGO PEARL", "PUKU PIES", "BAMBINA", "HUNGARIAN FRIED",
+        "OLD GEORGE CAFE", "TJ KATSU", "TGTG", "ETRUSCO", "THE SWAN", "CAFE",
+        "COFFEE", "RESTAURANT", "PIZZA", "BURGER", "SUSHI", "BAKERY", "BAR ",
+        "PUB ", "TAVERN", "BREWERY", "MCDONALDS", "KFC", "SUBWAY", "DOMINOS",
+        "UBER EATS", "DELIVEREASY", "NOODLE", "THAI", "INDIAN", "CHINESE",
+        "FISH AND CHIPS", "GELATO", "ICE CREAM", "NZ DEFENCE HEADQUARTER",
+        "ROYAL NZ AIRFORCE", "RNZAF", "DINNER", "BAGELS", "CHURROS", "CURRY"
+      ],
+      "notes": "Cafes, takeaways, work lunches, and dining out"
+    },
+    {
+      "priority": 18,
+      "category": "Subscriptions & Digital",
+      "type": "expense",
+      "match_any": [
+        "OPENAI", "GOOGLE", "APPLE.COM", "TIDAL", "NETFLIX", "SPOTIFY", "DISNEY",
+        "AMAZON PRIME", "MICROSOFT", "ADOBE", "YOUTUBE", "PATREON", "SUBSTACK",
+        "NYTIMES", "STUFF", "NZHERALD", "PLAYSTATION", "STEAM", "XBOX", "ICLOUD"
+      ],
+      "notes": "Recurring digital subscriptions, cloud storage, and media"
+    },
+    {
+      "priority": 19,
+      "category": "Cash, Revolut & Bank Fees",
+      "type": "expense",
+      "match_any": ["ATM", "REVOLUT", "INTEREST", "FEE", "CASH ADVANCE", "FOREIGN CURRENCY"],
+      "notes": "ATM withdrawals, Revolut top-ups, and bank/CC interest or fees"
+    },
+    {
+      "priority": 20,
+      "category": "Shopping & Retail",
+      "type": "expense",
+      "match_any": [
+        "HEYDUDE", "AS COLOUR", "KMART", "TRADEME", "TEMU", "CAPITAL OFFICE",
+        "PB TECH", "3 WISE MEN", "SHOE CLINIC", "THE WAREHOUSE", "BRISCOES",
+        "REBEL SPORT", "FARMERS", "KATHMANDU", "MACPAC", "NOEL LEEMING",
+        "HARVEY NORMAN", "JB HI-FI", "SEWING WORX", "QUILTER", "AMAZON",
+        "ALIEXPRESS", "COTTON ON", "HALLENSTEINS", "GLASSONS", "COUNTRY ROAD",
+        "RODD & GUNN", "PAPER PLUS", "WHITCOULLS", "MIGHTY APE", "IKEA",
+        "SPOTLIGHT", "SONICBOOM", "HOCKEY", "BROOKSRUNNING", "ARMY AND OUTDOORS",
+        "FRENCH CUT", "WAREHOUSE STATIONERY", "SUPER LIQUOR", "BIG BARREL",
+        "PANDORA", "GOLF WAREHOUSE", "DAILY KARTS", "SP LIMBER", "SCENT WELLINGTON"
+      ],
+      "notes": "Clothing, electronics, hobbies, online marketplaces, and general retail"
+    }
+  ]
+}

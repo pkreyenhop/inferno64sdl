@@ -102,12 +102,13 @@ menu Misc			'HP-12C'		{wmapp /Apps/!HP12C}
 menu Misc			'Calendar'		{wmapp /Apps/!Calendar}
 menu Misc			'Weather'		{wmapp /Apps/!Pleasant}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
-menu Finance			'Launch All'		{{wmapp /Apps/!Sheet; wmapp /Apps/!VT; wmapp /Apps/!Property; sleep 1; wmapp /Apps/!NetWorth; wmapp /Apps/!Fire} &}
+menu Finance			'Launch All'		{{wmapp /Apps/!Sheet; wmapp /Apps/!VT; wmapp /Apps/!Property; wmapp /Apps/!Spend; sleep 1; wmapp /Apps/!NetWorth; wmapp /Apps/!Fire} &}
 menu Finance			'Sheet'			{wmapp /Apps/!Sheet}
 menu Finance			'FIRE'			{wmapp /Apps/!Fire}
 menu Finance			'Vanguard VT'		{wmapp /Apps/!VT}
 menu Finance			'Net Worth'		{wmapp /Apps/!NetWorth}
 menu Finance			'Property'		{wmapp /Apps/!Property}
+menu Finance			'Spending'		{wmapp /Apps/!Spend}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}
 menu Games			'Wordle'		{wmapp /Apps/!Wordle}

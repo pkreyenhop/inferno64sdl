@@ -3,6 +3,7 @@
 /lib/wmapp /Apps/!Sheet &
 /lib/wmapp /Apps/!VT &
 /lib/wmapp /Apps/!Property &
+/lib/wmapp /Apps/!Spend &
 sleep 1
 /lib/wmapp /Apps/!NetWorth &
 /lib/wmapp /Apps/!Fire &
