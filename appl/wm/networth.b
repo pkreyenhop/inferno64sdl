@@ -207,7 +207,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
@@ -656,6 +656,16 @@ sync_fx_worker(delay_ms: int)
 {
 	if(delay_ms > 0)
 		sys->sleep(delay_ms);
+	# If /mnt/vt isn't mounted in our private namespace yet, dial /tmp/vt.addr
+	if(read_9p_line("/mnt/vt/rates") == ""){
+		addr := read_9p_line("/tmp/vt.addr");
+		if(addr != ""){
+			sys->unmount(nil, "/mnt/vt");
+			(ok, c) := sys->dial(addr, nil);
+			if(ok >= 0)
+				sys->mount(c.dfd, nil, "/mnt/vt", Sys->MREPL, nil);
+		}
+	}
 	vtp := read_9p_line("/mnt/vt/price");
 	if(vtp == "0.00")
 		vtp = "";
