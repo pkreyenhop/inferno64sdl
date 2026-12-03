@@ -75,6 +75,7 @@ TARG=\
 	sheet.dis\
 	smenu.dis\
 	snake.dis\
+	spend.dis\
 	stopwatch.dis\
 	sweeper.dis\
 	task.dis\

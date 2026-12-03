@@ -1362,7 +1362,7 @@ FileEnt: adt {
 	name: string;
 	is_dir: int;
 };
-r_open, r_save: Rect;
+r_open, r_save, r_syncspend: Rect;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list: Rect;
 dlg_mode := 0;		# 0=none, 1=open, 2=save
 dlg_buf := "";
@@ -1856,14 +1856,16 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 		img.draw(bar_r, c_hdr, nil, (0, 0));
 	img.draw(Rect((0, BAR_H - 1), (w, BAR_H)), c_grid, nil, (0, 0));
 
-	# Right-aligned Open and Save buttons
+	# Right-aligned Sync Spend, Open, and Save buttons
 	by := (BAR_H - 26) / 2;
 	sw := uifont.width("Save") + 20;
 	ow := uifont.width("Open") + 20;
+	spw := uifont.width("Sync Spend") + 20;
 	r_save = draw_bar_btn(img, w - 8 - sw, by, "Save", dlg_mode == 2);
 	r_open = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
+	r_syncspend = draw_bar_btn(img, r_open.min.x - 6 - spw, by, "Sync Spend", 0);
 
-	max_tw := r_open.min.x - 16;
+	max_tw := r_syncspend.min.x - 16;
 	if(max_tw < 40) max_tw = 40;
 
 	cell := getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
@@ -3231,6 +3233,44 @@ start_sheetfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref 
 	return (srv, navc, reqc);
 }
 
+sync_spend_from_9p(b: ref Book, srv: ref Styxserver): string
+{
+	addr := "";
+	afd := sys->open("/tmp/spend.addr", Sys->OREAD);
+	if(afd != nil){
+		ab := array[128] of byte;
+		n := sys->read(afd, ab, len ab);
+		if(n > 0) addr = trim(string ab[0:n]);
+	}
+	if(addr == "")
+		return "Spending app not running (/tmp/spend.addr not found)";
+	sys->unmount(nil, "/mnt/spend");
+	(ok, c) := sys->dial(addr, nil);
+	if(ok < 0)
+		return sys->sprint("cannot dial /mnt/spend: %r");
+	if(sys->mount(c.dfd, nil, "/mnt/spend", Sys->MREPL, nil) < 0)
+		return sys->sprint("cannot mount /mnt/spend: %r");
+	fd := sys->open("/mnt/spend/annual_spend", Sys->OREAD);
+	if(fd == nil)
+		return "cannot read /mnt/spend/annual_spend";
+	vb := array[64] of byte;
+	vn := sys->read(fd, vb, len vb);
+	if(vn <= 0)
+		return "empty /mnt/spend/annual_spend";
+	val := trim(string vb[0:vn]);
+	if(real val <= 0.0)
+		return "Load CSV in Spending app first (annual_spend = 0)";
+	for(l := b.names; l != nil; l = tl l){
+		nr := hd l;
+		if(nr.name == "annual_spend" && nr.sheetidx >= 0){
+			commit_cell(b, nr.sheetidx, nr.row, nr.col, val, 1);
+			emit_event(srv, "recalc\n");
+			return "Synced annual_spend = $" + val + " from /mnt/spend";
+		}
+	}
+	return "Named cell 'annual_spend' not found in workbook";
+}
+
 ensure_visible(win: ref Window, sh: ref Sheet)
 {
 	if(win.image == nil)
@@ -3511,8 +3551,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				}else if(!(lastb & 1)){
 					lx := mx - r.min.x;
 					ly := my - r.min.y;
-					# Check Open / Save toolbar buttons first
-					if(ly < BAR_H && lx >= r_open.min.x && lx < r_open.max.x){
+					# Check Sync Spend / Open / Save toolbar buttons first
+					if(ly < BAR_H && lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
+						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+						dlg_mode = 0;
+						bar_notice = sync_spend_from_9p(book, srv);
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(ly < BAR_H && lx >= r_open.min.x && lx < r_open.max.x){
 						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
 						if(dlg_mode == 1){
 							dlg_mode = 0;

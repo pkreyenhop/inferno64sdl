@@ -1,0 +1,1986 @@
+implement WmSpend;
+
+#
+# wm/spend — Westpac Bank & Credit Card CSV Transaction Classifier & FIRE Spending Analyzer
+#
+# Features:
+#   - Auto-detects Westpac Bank (7-col, "Date") and Credit Card (8-col, "Process Date") CSVs
+#   - Loads one or multiple CSVs together (e.g. Bank + CC) and persists loaded list
+#   - First-match-wins JSON rule engine (/usr/inferno/lib/spend_rules.json or /lib/spend_rules.json)
+#     supporting priority, amount_sign, match_any, match_all_groups, exclude_any
+#   - Computes FIRE Annual & Monthly Spending (type == "expense" only), Savings Rate,
+#     per-category Annualized & Last-Month spending, and filterable Transaction list
+#   - 9P/Styx filesystem at /mnt/spend and loopback TCP 19950..19959 (/tmp/spend.addr):
+#       /mnt/spend/annual_spend   Annualized FIRE spending (NZD)
+#       /mnt/spend/monthly_spend  Monthly FIRE spending (NZD)
+#       /mnt/spend/savings_rate   Savings rate (%)
+#       /mnt/spend/summary        Key-value summary
+#       /mnt/spend/categories     TSV per-category last-month, annual, total, pct, count
+#       /mnt/spend/transactions   TSV classified transactions
+#       /mnt/spend/ctl            Write: load <csv> | clear | reload | sync_sheet
+#       /mnt/spend/event          Blocking stream emitting "update\n"
+#
+
+include "sys.m";
+	sys: Sys;
+include "draw.m";
+	draw: Draw;
+	Display, Font, Image, Point, Rect, Pointer: import draw;
+include "bufio.m";
+	bufio: Bufio;
+	Iobuf: import bufio;
+include "json.m";
+	json: JSON;
+	JValue: import json;
+include "readdir.m";
+	readdir: Readdir;
+include "styx.m";
+	styx: Styx;
+	Tmsg, Rmsg: import styx;
+include "styxservers.m";
+	styxservers: Styxservers;
+	Styxserver, Fid, Navigator, Navop: import styxservers;
+include "tk.m";
+include "wmclient.m";
+	wmclient: Wmclient;
+	Window: import wmclient;
+include "keyboard.m";
+
+WmSpend: module
+{
+	init: fn(ctxt: ref Draw->Context, argv: list of string);
+};
+
+MOUNT_PT:       con "/mnt/spend";
+ADDR_FILE:      con "/tmp/spend.addr";
+USER_RULES:     con "/usr/inferno/lib/spend_rules.json";
+DEF_RULES:      con "/lib/spend_rules.json";
+FILES_LIST:     con "/usr/inferno/lib/spend_files.txt";
+
+# Layout
+HERO_H: con 78;
+TBAR_H: con 38;
+HDR_H:  con 30;
+ROW_H:  con 28;
+STAT_H: con 28;
+SB_W:   con 10;
+
+# Palette (Neutral Modern Light)
+C_BG:      con int 16rffffffff;
+C_BARBG:   con int 16rf4f4f5ff;
+C_HEROBG:  con int 16rf8fafcff;
+C_HDRBG:   con int 16rf1f5f9ff;
+C_ALTROW:  con int 16rfafafaff;
+C_SELBG:   con int 16rdbeafeff;
+C_BORDER:  con int 16rd4d4d8ff;
+C_GRID:    con int 16re4e4e7ff;
+C_TRACK:   con int 16re4e4e7ff;
+C_INK:     con int 16r09090bff;
+C_BODY:    con int 16r27272aff;
+C_MUTED:   con int 16r71717aff;
+C_BLUE:    con int 16r2563ebff;
+C_BLUEBG:  con int 16rdbeafeff;
+C_GREEN:   con int 16r16a34aff;
+C_GREENBG: con int 16rdcfce7ff;
+C_AMBER:   con int 16rd97706ff;
+C_AMBERBG: con int 16rfef3c7ff;
+C_RED:     con int 16rdc2626ff;
+C_REDBG:   con int 16rfee2e2ff;
+C_PURPLE:  con int 16r7c3aedff;
+
+# 9P Qid paths
+QROOT, QANNUAL, QMONTHLY, QSAVINGS, QSUMMARY, QCATEGORIES, QTXNS, QCTL, QEVENT: con iota;
+SPEND_FS_NAMES := array[] of {
+	"", "annual_spend", "monthly_spend", "savings_rate",
+	"summary", "categories", "transactions", "ctl", "event",
+};
+
+Rule: adt {
+	priority: int;
+	category: string;
+	rtype: string;		# expense, income, transfer, investment, one_off, excluded
+	amount_sign: string;	# "", "positive", "negative"
+	match_any: array of string;
+	match_groups: array of array of string;
+	exclude_any: array of string;
+};
+
+Txn: adt {
+	date: string;		# YYYY-MM-DD
+	ym: string;		# YYYY-MM
+	jdn: int;
+	source: string;		# "Bank" or "CC"
+	amount: real;		# negative=outflow, positive=inflow
+	desc: string;		# display description
+	search: string;		# combined search string
+	category: string;
+	rtype: string;
+};
+
+CatStat: adt {
+	category: string;
+	rtype: string;
+	last_month_nzd: real;
+	annual_nzd: real;
+	total_nzd: real;
+	pct: real;
+	count: int;
+};
+
+FileEnt: adt {
+	name: string;
+	is_dir: int;
+};
+
+FsReq: adt {
+	qpath: big;
+	offset: big;
+	count: int;
+	data: array of byte;
+	iswrite: int;
+	evmsg: ref Tmsg.Read;
+	rreply: chan of (array of byte, string);
+	wreply: chan of (int, string);
+};
+
+# Graphics resources
+display: ref Display;
+f_ui, f_uibd, f_sm, f_smbd, f_big, f_price: ref Font;
+c_bg, c_barbg, c_herobg, c_hdrbg, c_altrow, c_selbg: ref Image;
+c_border, c_grid, c_track, c_ink, c_body, c_muted: ref Image;
+c_blue, c_bluebg, c_green, c_greenbg, c_amber, c_amberbg: ref Image;
+c_red, c_redbg, c_purple: ref Image;
+
+bufimg: ref Image;
+bufw := 0;
+bufh := 0;
+
+# Rules & Data State
+rules: array of ref Rule;
+case_sensitive := 0;
+default_cat := "Other / Misc";
+default_type := "expense";
+
+loaded_files: array of string;
+txns: array of ref Txn;
+cat_stats: array of ref CatStat;
+
+min_date := "";
+max_date := "";
+last_month := "";
+span_days := 0;
+annual_factor := 1.0;
+
+total_expense := 0.0;
+total_income := 0.0;
+total_invest := 0.0;
+total_oneoff := 0.0;
+fire_annual_spend := 0.0;
+fire_monthly_spend := 0.0;
+income_annual := 0.0;
+savings_rate_pct := 0.0;
+
+# UI State
+active_tab := 0;	# 0=Categories, 1=Transactions
+filter_cat := "";	# ""=all transactions
+scroll_y := 0;
+status_msg := "9P: /mnt/spend  |  Click + Load CSV (or press O) to load Westpac Bank / CC exports";
+
+# Modal CSV File Picker State
+dlg_open := 0;
+dlg_dir := "/usr/inferno";
+dlg_ents: array of ref FileEnt;
+dlg_scroll := 0;
+
+# Hit Rects
+r_btn_load, r_btn_clear, r_btn_sync: Rect;
+r_tab_cat, r_tab_txn, r_clear_flt: Rect;
+r_table: Rect;
+r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_list, r_dlg_cancel: Rect;
+
+# 9P/Styx State
+spendsrv: ref Styxserver;
+evwaiters: list of ref Tmsg.Read;
+evqueue: list of string;
+fs_closing := 0;
+bound_addr := "";
+listen_donec: chan of int;
+listen_cfd: ref Sys->FD;
+tcp_cfds: list of ref Sys->FD;
+
+init(ctxt: ref Draw->Context, argv: list of string)
+{
+	sys = load Sys Sys->PATH;
+	bufio = load Bufio Bufio->PATH;
+	json = load JSON JSON->PATH;
+	readdir = load Readdir Readdir->PATH;
+	if(bufio == nil || json == nil){
+		sys->fprint(sys->fildes(2), "wm/spend: cannot load bufio/json\n");
+		raise "fail:load";
+	}
+	json->init(bufio);
+
+	loaded_files = array[0] of string;
+	txns = array[0] of ref Txn;
+	cat_stats = array[0] of ref CatStat;
+	load_rules();
+
+	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
+		run_selftest();
+		return;
+	}
+
+	# Rule 1: Isolate process group & namespace
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
+
+	draw = load Draw Draw->PATH;
+	wmclient = load Wmclient Wmclient->PATH;
+	if(draw == nil || wmclient == nil){
+		sys->fprint(sys->fildes(2), "wm/spend: cannot load draw/wmclient\n");
+		raise "fail:load";
+	}
+	wmclient->init();
+	if(ctxt == nil)
+		ctxt = wmclient->makedrawcontext();
+	if(ctxt == nil){
+		sys->fprint(sys->fildes(2), "wm/spend: no draw context\n");
+		raise "fail:nodraw";
+	}
+	display = ctxt.display;
+	init_resources();
+
+	# Load CSVs passed on command line, or restore saved file list
+	if(argv != nil && tl argv != nil){
+		for(l := tl argv; l != nil; l = tl l)
+			add_csv_file(hd l, 0);
+		save_files_list();
+	} else {
+		restore_files_list();
+	}
+	recompute_metrics();
+
+	win := wmclient->window(ctxt, "Spending & Savings Classifier — /mnt/spend", Wmclient->Appl);
+	sz := win.displayr.size();
+	ww := 960;
+	wh := 680;
+	if(ww > sz.x - 40) ww = sz.x - 40;
+	if(wh > sz.y - 60) wh = sz.y - 60;
+	if(ww < 720) ww = 720;
+	if(wh < 480) wh = 480;
+	win.reshape(((0, 0), (ww, wh)));
+	win.onscreen("place");
+	win.startinput("kbd" :: "ptr" :: nil);
+
+	redraw(win);
+
+	(srv, navc, reqc) := start_spendfs(MOUNT_PT);
+	spendsrv = srv;
+
+	prev_b := 0;
+	for(;;) alt {
+	ctl := <-win.ctl or
+	ctl = <-win.ctxt.ctl =>
+		if(ctl == "exit"){
+			shutdown_spendfs(MOUNT_PT);
+			win.wmctl(ctl);
+			exit;
+		}
+		win.wmctl(ctl);
+		redraw(win);
+
+	nav := <-navc =>
+		handle_nav(nav);
+
+	req := <-reqc =>
+		if(handle_fsreq(srv, req))
+			redraw(win);
+
+	p := <-win.ctxt.ptr =>
+		if(win.pointer(*p))
+			continue;
+		# Rule 6: Guard win.image == nil
+		if(win.image == nil)
+			continue;
+		lx := p.xy.x - win.image.r.min.x;
+		ly := p.xy.y - win.image.r.min.y;
+		b := p.buttons;
+		if(b & 8){
+			if(dlg_open){
+				dlg_scroll -= 52;
+				if(dlg_scroll < 0) dlg_scroll = 0;
+			} else {
+				scroll_y -= ROW_H * 3;
+				clamp_scroll(win);
+			}
+			redraw(win);
+		} else if(b & 16){
+			if(dlg_open){
+				dlg_scroll += 52;
+				maxd := len dlg_ents * 26 - r_dlg_list.dy();
+				if(maxd < 0) maxd = 0;
+				if(dlg_scroll > maxd) dlg_scroll = maxd;
+			} else {
+				scroll_y += ROW_H * 3;
+				clamp_scroll(win);
+			}
+			redraw(win);
+		} else if((b & 1) && !(prev_b & 1)){
+			handle_click(win, srv, lx, ly);
+		}
+		prev_b = b;
+
+	c := <-win.ctxt.kbd =>
+		handle_key(win, srv, c);
+	}
+}
+
+init_resources()
+{
+	f_ui    = load_font("/fonts/vera/vera/vera.14.font");
+	f_uibd  = load_font("/fonts/vera/verabd/verabd.14.font");
+	f_sm    = load_font("/fonts/vera/vera/vera.12.font");
+	f_smbd  = load_font("/fonts/vera/verabd/verabd.12.font");
+	f_big   = load_font("/fonts/vera/verabd/verabd.18.font");
+	f_price = load_font("/fonts/vera/verabd/verabd.24.font");
+
+	c_bg      = display.color(C_BG);
+	c_barbg   = display.color(C_BARBG);
+	c_herobg  = display.color(C_HEROBG);
+	c_hdrbg   = display.color(C_HDRBG);
+	c_altrow  = display.color(C_ALTROW);
+	c_selbg   = display.color(C_SELBG);
+	c_border  = display.color(C_BORDER);
+	c_grid    = display.color(C_GRID);
+	c_track   = display.color(C_TRACK);
+	c_ink     = display.color(C_INK);
+	c_body    = display.color(C_BODY);
+	c_muted   = display.color(C_MUTED);
+	c_blue    = display.color(C_BLUE);
+	c_bluebg  = display.color(C_BLUEBG);
+	c_green   = display.color(C_GREEN);
+	c_greenbg = display.color(C_GREENBG);
+	c_amber   = display.color(C_AMBER);
+	c_amberbg = display.color(C_AMBERBG);
+	c_red     = display.color(C_RED);
+	c_redbg   = display.color(C_REDBG);
+	c_purple  = display.color(C_PURPLE);
+}
+
+load_font(path: string): ref Font
+{
+	f := Font.open(display, path);
+	if(f != nil) return f;
+	f = Font.open(display, "/fonts/vera/vera/vera.14.font");
+	if(f != nil) return f;
+	return Font.open(display, "*default*");
+}
+
+# --- String, Date & Math Helpers ---
+
+toupper(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c >= 'a' && c <= 'z') c = c - 'a' + 'A';
+		out[len out] = c;
+	}
+	return out;
+}
+
+trim_str(s: string): string
+{
+	a := 0; b := len s;
+	while(a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) a++;
+	while(b > a && (s[b-1] == ' ' || s[b-1] == '\t' || s[b-1] == '\r' || s[b-1] == '\n')) b--;
+	return s[a:b];
+}
+
+contains_sub(hay, needle: string): int
+{
+	nh := len hay;
+	nn := len needle;
+	if(nn == 0) return 1;
+	if(nn > nh) return 0;
+	for(i := 0; i <= nh - nn; i++){
+		ok := 1;
+		for(j := 0; j < nn; j++){
+			if(hay[i + j] != needle[j]){
+				ok = 0;
+				break;
+			}
+		}
+		if(ok) return 1;
+	}
+	return 0;
+}
+
+rround(x: real): real
+{
+	return real (big x);
+}
+
+fmt_nzd(v: real): string
+{
+	neg := 0;
+	if(v < 0.0){ neg = 1; v = -v; }
+	s := sys->sprint("%bd", big v);
+	n := len s;
+	out := "";
+	for(i := 0; i < n; i++){
+		if(i > 0 && (n - i) % 3 == 0) out[len out] = ',';
+		out[len out] = s[i];
+	}
+	if(neg) return "-$" + out;
+	return "$" + out;
+}
+
+fmt_nzd2(v: real): string
+{
+	neg := 0;
+	if(v < 0.0){ neg = 1; v = -v; }
+	s := sys->sprint("%.2f", v);
+	if(neg) return "-$" + s;
+	return "$" + s;
+}
+
+clipstr(s: string, f: ref Font, maxw: int): string
+{
+	if(f.width(s) <= maxw)
+		return s;
+	n := len s;
+	while(n > 1 && f.width(s[0:n] + "..") > maxw)
+		n--;
+	return s[0:n] + "..";
+}
+
+# Gregorian calendar date to Julian Day Number
+ymd_to_jdn(y, m, d: int): int
+{
+	a := (14 - m) / 12;
+	yy := y + 4800 - a;
+	mm := m + 12 * a - 3;
+	return d + (153 * mm + 2) / 5 + 365 * yy + yy / 4 - yy / 100 + yy / 400 - 32045;
+}
+
+# Parse DD/MM/YYYY or YYYY-MM-DD -> (ymd, ym, jdn, ok)
+parse_date(raw: string): (string, string, int, int)
+{
+	s := trim_str(raw);
+	if(len s < 8) return ("", "", 0, 0);
+	y := 0; m := 0; d := 0;
+	if(len s >= 10 && s[4] == '-' && s[7] == '-'){
+		y = int s[0:4];
+		m = int s[5:7];
+		d = int s[8:10];
+	} else {
+		# DD/MM/YYYY (or D/M/YYYY)
+		(nf, fl) := sys->tokenize(s, "/");
+		if(nf < 3) return ("", "", 0, 0);
+		d = int hd fl;
+		m = int hd tl fl;
+		y = int hd tl tl fl;
+		if(y < 100) y += 2000;
+	}
+	if(y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31)
+		return ("", "", 0, 0);
+	ymd := sys->sprint("%04d-%02d-%02d", y, m, d);
+	ym := sys->sprint("%04d-%02d", y, m);
+	return (ymd, ym, ymd_to_jdn(y, m, d), 1);
+}
+
+# --- JSON Rule Engine ---
+
+jstr(obj: ref JValue, key: string): string
+{
+	if(obj == nil) return "";
+	v := obj.get(key);
+	if(v == nil) return "";
+	pick vv := v { String => return vv.s; * => return ""; }
+}
+
+jint(obj: ref JValue, key: string): int
+{
+	if(obj == nil) return 0;
+	v := obj.get(key);
+	if(v == nil) return 0;
+	pick vv := v { Int => return int vv.value; Real => return int vv.value; * => return 0; }
+}
+
+jstr_arr(obj: ref JValue, key: string, up: int): array of string
+{
+	if(obj == nil) return array[0] of string;
+	v := obj.get(key);
+	if(v == nil) return array[0] of string;
+	pick va := v {
+	Array =>
+		out := array[len va.a] of string;
+		cnt := 0;
+		for(i := 0; i < len va.a; i++){
+			pick el := va.a[i] {
+			String =>
+				if(up) out[cnt++] = toupper(el.s);
+				else out[cnt++] = el.s;
+			}
+		}
+		return out[0:cnt];
+	* =>
+		return array[0] of string;
+	}
+}
+
+jgroups_arr(obj: ref JValue, key: string, up: int): array of array of string
+{
+	if(obj == nil) return array[0] of array of string;
+	v := obj.get(key);
+	if(v == nil) return array[0] of array of string;
+	pick va := v {
+	Array =>
+		out := array[len va.a] of array of string;
+		cnt := 0;
+		for(i := 0; i < len va.a; i++){
+			pick ga := va.a[i] {
+			Array =>
+				grp := array[len ga.a] of string;
+				gc := 0;
+				for(j := 0; j < len ga.a; j++){
+					pick el := ga.a[j] {
+					String =>
+						if(up) grp[gc++] = toupper(el.s);
+						else grp[gc++] = el.s;
+					}
+				}
+				if(gc > 0) out[cnt++] = grp[0:gc];
+			}
+		}
+		return out[0:cnt];
+	* =>
+		return array[0] of array of string;
+	}
+}
+
+load_rules()
+{
+	path := USER_RULES;
+	ib := bufio->open(path, Bufio->OREAD);
+	if(ib == nil){
+		path = DEF_RULES;
+		ib = bufio->open(path, Bufio->OREAD);
+	}
+	if(ib == nil){
+		rules = array[0] of ref Rule;
+		return;
+	}
+	(jv, err) := json->readjson(ib);
+	ib.close();
+	if(err != nil || jv == nil){
+		rules = array[0] of ref Rule;
+		return;
+	}
+	cs := jv.get("case_sensitive");
+	case_sensitive = (cs != nil && cs.istrue());
+	dc := jstr(jv, "default_category");
+	if(dc != "") default_cat = dc;
+	dt := jstr(jv, "default_type");
+	if(dt != "") default_type = dt;
+
+	up := !case_sensitive;
+	rv := jv.get("rules");
+	if(rv == nil){
+		rules = array[0] of ref Rule;
+		return;
+	}
+	pick ra := rv {
+	Array =>
+		out := array[len ra.a] of ref Rule;
+		cnt := 0;
+		for(i := 0; i < len ra.a; i++){
+			ro := ra.a[i];
+			pri := jint(ro, "priority");
+			cat := jstr(ro, "category");
+			rt := jstr(ro, "type");
+			sgn := jstr(ro, "amount_sign");
+			ma := jstr_arr(ro, "match_any", up);
+			mg := jgroups_arr(ro, "match_all_groups", up);
+			ex := jstr_arr(ro, "exclude_any", up);
+			if(cat != "")
+				out[cnt++] = ref Rule(pri, cat, rt, sgn, ma, mg, ex);
+		}
+		rules = out[0:cnt];
+		# Sort ascending by priority
+		for(i = 0; i < len rules; i++){
+			for(j := i + 1; j < len rules; j++){
+				if(rules[j].priority < rules[i].priority){
+					tmp := rules[i]; rules[i] = rules[j]; rules[j] = tmp;
+				}
+			}
+		}
+	* =>
+		rules = array[0] of ref Rule;
+	}
+}
+
+classify(search: string, amount: real): (string, string)
+{
+	hay := search;
+	if(!case_sensitive)
+		hay = toupper(search);
+
+	for(i := 0; i < len rules; i++){
+		r := rules[i];
+		# Amount sign filter
+		if(r.amount_sign == "positive" && amount <= 0.0)
+			continue;
+		if(r.amount_sign == "negative" && amount >= 0.0)
+			continue;
+
+		# Check match_any or match_all_groups
+		matched := 0;
+		for(k := 0; k < len r.match_any; k++){
+			if(contains_sub(hay, r.match_any[k])){
+				matched = 1;
+				break;
+			}
+		}
+		if(!matched && len r.match_groups > 0){
+			for(g := 0; g < len r.match_groups; g++){
+				grp := r.match_groups[g];
+				all_ok := 1;
+				for(k = 0; k < len grp; k++){
+					if(!contains_sub(hay, grp[k])){
+						all_ok = 0;
+						break;
+					}
+				}
+				if(all_ok){
+					matched = 1;
+					break;
+				}
+			}
+		}
+		if(!matched)
+			continue;
+
+		# Check exclude_any
+		excluded := 0;
+		for(k = 0; k < len r.exclude_any; k++){
+			if(contains_sub(hay, r.exclude_any[k])){
+				excluded = 1;
+				break;
+			}
+		}
+		if(excluded)
+			continue;
+
+		return (r.category, r.rtype);
+	}
+	return (default_cat, default_type);
+}
+
+# --- RFC-4180 CSV Parser & Westpac Auto-Detection ---
+
+parse_csv_line(line: string): array of string
+{
+	# Strip trailing CR/LF
+	n := len line;
+	while(n > 0 && (line[n-1] == '\n' || line[n-1] == '\r'))
+		n--;
+	line = line[0:n];
+
+	acc: list of string;
+	i := 0;
+	for(;;){
+		field := "";
+		if(i < n && line[i] == '"'){
+			i++;
+			while(i < n){
+				if(line[i] == '"'){
+					if(i + 1 < n && line[i + 1] == '"'){
+						field[len field] = '"';
+						i += 2;
+					} else {
+						i++;
+						break;
+					}
+				} else {
+					field[len field] = line[i];
+					i++;
+				}
+			}
+			while(i < n && line[i] != ',')
+				i++;
+		} else {
+			while(i < n && line[i] != ','){
+				field[len field] = line[i];
+				i++;
+			}
+		}
+		acc = field :: acc;
+		if(i < n && line[i] == ',')
+			i++;
+		else
+			break;
+	}
+	cnt := len acc;
+	out := array[cnt] of string;
+	for(k := cnt - 1; k >= 0; k--){
+		out[k] = hd acc;
+		acc = tl acc;
+	}
+	return out;
+}
+
+strip_bom(s: string): string
+{
+	if(len s > 0 && s[0] == 16rfeff)
+		return s[1:];
+	return s;
+}
+
+col_get(cols: array of string, idx: int): string
+{
+	if(idx < 0 || idx >= len cols)
+		return "";
+	return cols[idx];
+}
+
+load_csv_txns(path: string): (array of ref Txn, string, string)
+{
+	ib := bufio->open(path, Bufio->OREAD);
+	if(ib == nil)
+		return (nil, "", sys->sprint("cannot open %s: %r", path));
+
+	hdr_line := ib.gets('\n');
+	if(hdr_line == nil){
+		ib.close();
+		return (nil, "", "empty CSV file");
+	}
+	hdr := parse_csv_line(strip_bom(hdr_line));
+	if(len hdr < 4){
+		ib.close();
+		return (nil, "", "unrecognized CSV header");
+	}
+	h0 := toupper(trim_str(hdr[0]));
+	is_cc := 0;
+	src_lbl := "Bank";
+	if(h0 == "PROCESS DATE"){
+		is_cc = 1;
+		src_lbl = "CC";
+	} else if(h0 == "DATE"){
+		is_cc = 0;
+		src_lbl = "Bank";
+	} else {
+		ib.close();
+		return (nil, "", "unsupported CSV header: " + hdr[0]);
+	}
+
+	acc: list of ref Txn;
+	while((line := ib.gets('\n')) != nil){
+		if(trim_str(line) == "")
+			continue;
+		cols := parse_csv_line(line);
+		if(len cols < 4)
+			continue;
+
+		amt := real trim_str(col_get(cols, 1));
+		other := col_get(cols, 2);
+		raw_date := "";
+		search := "";
+		disp := "";
+
+		if(is_cc){
+			# Process Date(0), Amount(1), Other Party(2), Credit Plan Name(3), Transaction Date(4)
+			plan := col_get(cols, 3);
+			raw_date = trim_str(col_get(cols, 4));
+			if(raw_date == "") raw_date = trim_str(col_get(cols, 0));
+			search = other + " | " + plan + " ";
+			disp = trim_str(other);
+			if(disp == "") disp = trim_str(plan);
+		} else {
+			# Date(0), Amount(1), Other Party(2), Description(3), Reference(4), Particulars(5)
+			desc := col_get(cols, 3);
+			part := col_get(cols, 5);
+			raw_date = trim_str(col_get(cols, 0));
+			search = other + " | " + desc + " | " + part + " ";
+			disp = trim_str(other);
+			if(trim_str(desc) != ""){
+				if(disp != "") disp += " - " + trim_str(desc);
+				else disp = trim_str(desc);
+			}
+		}
+
+		(ymd, ym, jdn, ok) := parse_date(raw_date);
+		if(!ok)
+			continue;
+
+		(cat, rtype) := classify(search, amt);
+		acc = ref Txn(ymd, ym, jdn, src_lbl, amt, disp, search, cat, rtype) :: acc;
+	}
+	ib.close();
+
+	n := len acc;
+	out := array[n] of ref Txn;
+	for(i := n - 1; i >= 0; i--){
+		out[i] = hd acc;
+		acc = tl acc;
+	}
+	return (out, src_lbl, nil);
+}
+
+add_csv_file(path: string, save: int): string
+{
+	# Avoid loading the exact same file twice
+	for(i := 0; i < len loaded_files; i++)
+		if(loaded_files[i] == path)
+			return "already loaded: " + path;
+
+	(nt, src, err) := load_csv_txns(path);
+	if(err != nil)
+		return err;
+
+	# Append path
+	nf := len loaded_files;
+	nlf := array[nf + 1] of string;
+	if(nf > 0) nlf[0:] = loaded_files;
+	nlf[nf] = path;
+	loaded_files = nlf;
+
+	# Append txns
+	ot := len txns;
+	comb := array[ot + len nt] of ref Txn;
+	if(ot > 0) comb[0:] = txns;
+	if(len nt > 0) comb[ot:] = nt;
+	txns = comb;
+
+	if(save)
+		save_files_list();
+	status_msg = sys->sprint("Loaded %d %s txns from %s", len nt, src, base_of_path(path));
+	return nil;
+}
+
+save_files_list()
+{
+	fd := sys->create(FILES_LIST, Sys->OWRITE, 8r664);
+	if(fd == nil) return;
+	out := "";
+	for(i := 0; i < len loaded_files; i++)
+		out += loaded_files[i] + "\n";
+	b := array of byte out;
+	sys->write(fd, b, len b);
+}
+
+restore_files_list()
+{
+	ib := bufio->open(FILES_LIST, Bufio->OREAD);
+	if(ib == nil) return;
+	while((line := ib.gets('\n')) != nil){
+		p := trim_str(line);
+		if(p != "")
+			add_csv_file(p, 0);
+	}
+	ib.close();
+}
+
+clear_all_data()
+{
+	loaded_files = array[0] of string;
+	txns = array[0] of ref Txn;
+	cat_stats = array[0] of ref CatStat;
+	filter_cat = "";
+	scroll_y = 0;
+	save_files_list();
+	recompute_metrics();
+	status_msg = "Cleared — click + Load CSV (or press O) to load Westpac CSVs";
+}
+
+# --- Metrics & Category Aggregation ---
+
+recompute_metrics()
+{
+	n := len txns;
+	min_date = ""; max_date = ""; last_month = "";
+	span_days = 0; annual_factor = 1.0;
+	total_expense = 0.0; total_income = 0.0; total_invest = 0.0; total_oneoff = 0.0;
+	fire_annual_spend = 0.0; fire_monthly_spend = 0.0;
+	income_annual = 0.0; savings_rate_pct = 0.0;
+
+	if(n == 0){
+		cat_stats = array[0] of ref CatStat;
+		return;
+	}
+
+	# Sort transactions newest-first for display
+	for(i := 0; i < n; i++){
+		for(j := i + 1; j < n; j++){
+			if(txns[j].date > txns[i].date){
+				tmp := txns[i]; txns[i] = txns[j]; txns[j] = tmp;
+			}
+		}
+	}
+
+	min_j := txns[0].jdn;
+	max_j := txns[0].jdn;
+	min_date = txns[0].date;
+	max_date = txns[0].date;
+	last_month = txns[0].ym;
+
+	for(i = 0; i < n; i++){
+		t := txns[i];
+		if(t.jdn < min_j){ min_j = t.jdn; min_date = t.date; }
+		if(t.jdn > max_j){ max_j = t.jdn; max_date = t.date; }
+		if(t.ym > last_month) last_month = t.ym;
+	}
+	span_days = max_j - min_j + 1;
+	if(span_days < 1) span_days = 1;
+	annual_factor = 365.25 / real span_days;
+
+	# Aggregate per category
+	acc := array[32] of ref CatStat;
+	nc := 0;
+
+	for(i = 0; i < n; i++){
+		t := txns[i];
+		# Sign convention for category magnitude:
+		# expenses / investments / one_off / excluded / transfer -> net outflow (-amount)
+		# income -> net inflow (+amount)
+		val := -t.amount;
+		if(t.rtype == "income")
+			val = t.amount;
+
+		case t.rtype {
+		"expense"    => total_expense += (-t.amount);
+		"income"     => total_income += t.amount;
+		"investment" => total_invest += (-t.amount);
+		"one_off"    => total_oneoff += (-t.amount);
+		}
+
+		idx := -1;
+		for(k := 0; k < nc; k++){
+			if(acc[k].category == t.category){
+				idx = k;
+				break;
+			}
+		}
+		if(idx < 0){
+			if(nc >= len acc){
+				na := array[len acc * 2] of ref CatStat;
+				na[0:] = acc;
+				acc = na;
+			}
+			idx = nc++;
+			acc[idx] = ref CatStat(t.category, t.rtype, 0.0, 0.0, 0.0, 0.0, 0);
+		}
+		cs := acc[idx];
+		cs.total_nzd += val;
+		if(t.ym == last_month)
+			cs.last_month_nzd += val;
+		cs.count++;
+	}
+
+	fire_annual_spend = rround(total_expense * annual_factor);
+	fire_monthly_spend = rround(fire_annual_spend / 12.0);
+	income_annual = rround(total_income * annual_factor);
+	if(total_income > 0.0)
+		savings_rate_pct = ((total_income - total_expense) / total_income) * 100.0;
+
+	for(i = 0; i < nc; i++){
+		cs := acc[i];
+		cs.annual_nzd = rround(cs.total_nzd * annual_factor);
+		if(cs.rtype == "expense" && total_expense > 0.0)
+			cs.pct = (cs.total_nzd / total_expense) * 100.0;
+	}
+
+	# Sort: expenses first (descending by annual_nzd), then income/investment/one_off/transfer/excluded
+	for(i = 0; i < nc; i++){
+		for(j := i + 1; j < nc; j++){
+			if(cat_comes_before(acc[j], acc[i])){
+				tmp := acc[i]; acc[i] = acc[j]; acc[j] = tmp;
+			}
+		}
+	}
+	cat_stats = acc[0:nc];
+}
+
+type_order(rt: string): int
+{
+	case rt {
+	"expense"    => return 0;
+	"income"     => return 1;
+	"investment" => return 2;
+	"one_off"    => return 3;
+	"transfer"   => return 4;
+	*            => return 5;
+	}
+}
+
+cat_comes_before(a, b: ref CatStat): int
+{
+	oa := type_order(a.rtype);
+	ob := type_order(b.rtype);
+	if(oa != ob) return oa < ob;
+	return a.annual_nzd > b.annual_nzd;
+}
+
+# --- Sync to wm/sheet over 9P/Styx ---
+
+sync_to_sheet(): string
+{
+	if(fire_annual_spend <= 0.0)
+		return "Load CSV data before syncing to Sheet";
+	addr := "";
+	fd := sys->open("/tmp/sheet.addr", Sys->OREAD);
+	if(fd != nil){
+		buf := array[128] of byte;
+		n := sys->read(fd, buf, len buf);
+		if(n > 0) addr = trim_str(string buf[0:n]);
+	}
+	if(addr == "")
+		return "Sheet not running (/tmp/sheet.addr not found)";
+	sys->unmount(nil, "/mnt/sheet");
+	(ok, c) := sys->dial(addr, nil);
+	if(ok < 0)
+		return sys->sprint("cannot dial Sheet: %r");
+	if(sys->mount(c.dfd, nil, "/mnt/sheet", Sys->MREPL, nil) < 0)
+		return sys->sprint("cannot mount /mnt/sheet: %r");
+	wfd := sys->open("/mnt/sheet/names/annual_spend", Sys->OWRITE);
+	if(wfd == nil)
+		return "cannot open /mnt/sheet/names/annual_spend";
+	val := sys->sprint("%.0f\n", fire_annual_spend);
+	b := array of byte val;
+	if(sys->write(wfd, b, len b) != len b)
+		return "write to Sheet failed";
+	return sys->sprint("Synced annual_spend = %s to Sheet (/mnt/sheet)", fmt_nzd(fire_annual_spend));
+}
+
+# --- 9P / Styx Filesystem (/mnt/spend + TCP 19950..19959) ---
+
+render_file(q: int): string
+{
+	case q {
+	QANNUAL =>
+		return sys->sprint("%.0f\n", fire_annual_spend);
+	QMONTHLY =>
+		return sys->sprint("%.0f\n", fire_monthly_spend);
+	QSAVINGS =>
+		return sys->sprint("%.1f\n", savings_rate_pct);
+	QSUMMARY =>
+		out := sys->sprint("files\t%d\n", len loaded_files);
+		out += sys->sprint("txns\t%d\n", len txns);
+		out += sys->sprint("min_date\t%s\n", min_date);
+		out += sys->sprint("max_date\t%s\n", max_date);
+		out += sys->sprint("last_month\t%s\n", last_month);
+		out += sys->sprint("span_days\t%d\n", span_days);
+		out += sys->sprint("income_annual\t%.0f\n", income_annual);
+		out += sys->sprint("fire_annual_spend\t%.0f\n", fire_annual_spend);
+		out += sys->sprint("fire_monthly_spend\t%.0f\n", fire_monthly_spend);
+		out += sys->sprint("savings_rate_pct\t%.1f\n", savings_rate_pct);
+		out += sys->sprint("investments_total\t%.0f\n", total_invest);
+		out += sys->sprint("one_off_total\t%.0f\n", total_oneoff);
+		return out;
+	QCATEGORIES =>
+		out := "# category\ttype\tlast_month_nzd\tannual_nzd\ttotal_nzd\tpct\tcount\n";
+		for(i := 0; i < len cat_stats; i++){
+			cs := cat_stats[i];
+			out += sys->sprint("%s\t%s\t%.0f\t%.0f\t%.0f\t%.1f\t%d\n",
+				cs.category, cs.rtype, cs.last_month_nzd, cs.annual_nzd,
+				cs.total_nzd, cs.pct, cs.count);
+		}
+		return out;
+	QTXNS =>
+		out := "# date\tsource\tamount\tcategory\ttype\tdescription\n";
+		lim := len txns;
+		if(lim > 500) lim = 500;
+		for(i := 0; i < lim; i++){
+			t := txns[i];
+			out += sys->sprint("%s\t%s\t%.2f\t%s\t%s\t%s\n",
+				t.date, t.source, t.amount, t.category, t.rtype, t.desc);
+		}
+		return out;
+	* =>
+		return "";
+	}
+}
+
+mk_dir(q: int): ref Sys->Dir
+{
+	d := ref sys->zerodir;
+	if(q == QROOT){
+		d.name = ".";
+		d.qid = Sys->Qid(big QROOT, 0, Sys->QTDIR);
+		d.mode = Sys->DMDIR | 8r555;
+		d.uid = "inferno";
+		d.gid = "inferno";
+		return d;
+	}
+	d.name = SPEND_FS_NAMES[q];
+	d.qid = Sys->Qid(big q, 0, Sys->QTFILE);
+	d.uid = "inferno";
+	d.gid = "inferno";
+	if(q == QCTL) d.mode = 8r666;
+	else d.mode = 8r444;
+	if(q != QCTL && q != QEVENT)
+		d.length = big len array of byte render_file(q);
+	return d;
+}
+
+handle_nav(nav: ref Navop)
+{
+	pick m := nav {
+	Stat =>
+		q := int m.path;
+		if(q >= QROOT && q <= QEVENT)
+			m.reply <-= (mk_dir(q), nil);
+		else
+			m.reply <-= (nil, Styxservers->Enotfound);
+	Walk =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		if(m.name == ".."){
+			m.reply <-= (mk_dir(QROOT), nil);
+			return;
+		}
+		for(q := QANNUAL; q <= QEVENT; q++){
+			if(SPEND_FS_NAMES[q] == m.name){
+				m.reply <-= (mk_dir(q), nil);
+				return;
+			}
+		}
+		m.reply <-= (nil, Styxservers->Enotfound);
+	Readdir =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		for(i := 0; i < m.count; i++){
+			q := QANNUAL + m.offset + i;
+			if(q > QEVENT) break;
+			m.reply <-= (mk_dir(q), nil);
+		}
+		m.reply <-= (nil, nil);
+	}
+}
+
+styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
+{
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror =>
+			return;
+		Read =>
+			(c, err) := srv.canread(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			if(c.qtype & Sys->QTDIR){
+				srv.read(m);
+				continue;
+			}
+			if(int c.path == QEVENT){
+				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, m, nil, nil);
+				continue;
+			}
+			rc := chan of (array of byte, string);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, nil, rc, nil);
+			(data, rerr) := <-rc;
+			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
+			else srv.reply(styxservers->readbytes(m, data));
+		Write =>
+			(c, err) := srv.canwrite(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			wc := chan of (int, string);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, nil, wc);
+			(nw, werr) := <-wc;
+			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
+			else srv.reply(ref Rmsg.Write(m.tag, nw));
+		* =>
+			srv.default(gm);
+		}
+	}
+}
+
+emit_event(srv: ref Styxserver, line: string)
+{
+	if(srv == nil) return;
+	if(evwaiters != nil){
+		data := array of byte line;
+		for(l := evwaiters; l != nil; l = tl l){
+			m := hd l;
+			d := data;
+			if(len d > m.count) d = d[0:m.count];
+			srv.reply(ref Rmsg.Read(m.tag, d));
+		}
+		evwaiters = nil;
+		return;
+	}
+	if(len evqueue < 32)
+		evqueue = line :: evqueue;
+}
+
+handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
+{
+	q := int req.qpath;
+	if(!req.iswrite){
+		if(q == QEVENT && req.evmsg != nil){
+			if(evqueue != nil){
+				ev := hd evqueue; evqueue = tl evqueue;
+				d := array of byte ev;
+				if(len d > req.evmsg.count) d = d[0:req.evmsg.count];
+				srv.reply(ref Rmsg.Read(req.evmsg.tag, d));
+			} else {
+				evwaiters = req.evmsg :: evwaiters;
+			}
+			return 0;
+		}
+		if(q >= QANNUAL && q <= QTXNS){
+			req.rreply <-= (array of byte render_file(q), nil);
+			return 0;
+		}
+		req.rreply <-= (nil, Styxservers->Eperm);
+		return 0;
+	}
+	if(q != QCTL){
+		req.wreply <-= (0, Styxservers->Eperm);
+		return 0;
+	}
+	(nf, fl) := sys->tokenize(string req.data, " \t\r\n");
+	if(nf == 0){
+		req.wreply <-= (len req.data, nil);
+		return 0;
+	}
+	op := hd fl;
+	fl = tl fl;
+	changed := 0;
+	case op {
+	"load" =>
+		if(fl == nil){
+			req.wreply <-= (0, "usage: load <csv_path>");
+			return 0;
+		}
+		err := add_csv_file(hd fl, 1);
+		if(err != nil){
+			req.wreply <-= (0, err);
+			return 0;
+		}
+		recompute_metrics();
+		emit_event(srv, "update\n");
+		changed = 1;
+	"clear" =>
+		clear_all_data();
+		emit_event(srv, "update\n");
+		changed = 1;
+	"reload" =>
+		load_rules();
+		# Re-classify existing txns with updated rules
+		for(i := 0; i < len txns; i++)
+			(txns[i].category, txns[i].rtype) = classify(txns[i].search, txns[i].amount);
+		recompute_metrics();
+		emit_event(srv, "update\n");
+		changed = 1;
+	"sync_sheet" =>
+		status_msg = sync_to_sheet();
+		changed = 1;
+	* =>
+		req.wreply <-= (0, "unknown ctl command: " + op);
+		return 0;
+	}
+	req.wreply <-= (len req.data, nil);
+	return changed;
+}
+
+mount_spendfs(fd: ref Sys->FD, mountpt: string)
+{
+	if(sys->mount(fd, nil, mountpt, Sys->MREPL, nil) < 0)
+		sys->fprint(sys->fildes(2), "wm/spend: mount %s failed: %r\n", mountpt);
+}
+
+listen_spendfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
+{
+	ok := -1;
+	c: Sys->Connection;
+	addr := "";
+	for(port := 19950; port < 19960; port++){
+		a := sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, c) = sys->announce(a);
+		if(ok >= 0){
+			addr = a;
+			break;
+		}
+	}
+	if(ok < 0){
+		if(listen_donec != nil) listen_donec <-= 1;
+		return;
+	}
+	bound_addr = addr;
+	afd := sys->create(ADDR_FILE, Sys->OWRITE, 8r664);
+	if(afd != nil)
+		sys->fprint(afd, "%s\n", addr);
+	listen_cfd = c.cfd;
+	for(;;){
+		(lok, nc) := sys->listen(c);
+		if(lok < 0 || fs_closing){
+			if(listen_donec != nil) listen_donec <-= 1;
+			return;
+		}
+		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
+		if(dfd == nil)
+			continue;
+		if(fs_closing){
+			if(nc.cfd != nil) sys->fprint(nc.cfd, "hangup");
+			dfd = nil;
+			if(listen_donec != nil) listen_donec <-= 1;
+			return;
+		}
+		if(nc.cfd != nil)
+			tcp_cfds = nc.cfd :: tcp_cfds;
+		(tchan, srv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
+		dfd = nil;
+		spawn styx_loop(tchan, srv, reqc);
+	}
+}
+
+start_spendfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
+{
+	styx = load Styx Styx->PATH;
+	styxservers = load Styxservers Styxservers->PATH;
+	if(styx == nil || styxservers == nil)
+		return (nil, nil, nil);
+	styx->init();
+	styxservers->init(styx);
+	fds := array[2] of ref Sys->FD;
+	if(sys->pipe(fds) < 0)
+		return (nil, nil, nil);
+	navc := chan of ref Navop;
+	reqc := chan of ref FsReq;
+	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QROOT);
+	fds[0] = nil;
+	spawn styx_loop(tchan, srv, reqc);
+	spawn mount_spendfs(fds[1], mountpt);
+	listen_donec = chan of int;
+	spawn listen_spendfs(navc, reqc);
+	return (srv, navc, reqc);
+}
+
+# Rule 3: Clean self-dial shutdown
+shutdown_spendfs(mountpt: string)
+{
+	fs_closing = 1;
+	sys->remove(ADDR_FILE);
+	if(bound_addr != ""){
+		sys->dial(bound_addr, nil);
+		if(listen_donec != nil)
+			<-listen_donec;
+		bound_addr = "";
+	}
+	if(listen_cfd != nil){
+		sys->fprint(listen_cfd, "hangup");
+		listen_cfd = nil;
+	}
+	for(l := tcp_cfds; l != nil; l = tl l)
+		if(hd l != nil) sys->fprint(hd l, "hangup");
+	tcp_cfds = nil;
+	sys->unmount(nil, mountpt);
+	sys->sleep(50);
+}
+
+# --- Modal CSV File Picker ---
+
+base_of_path(p: string): string
+{
+	for(i := len p - 1; i >= 0; i--)
+		if(p[i] == '/') return p[i+1:];
+	return p;
+}
+
+dir_of_path(p: string): string
+{
+	for(i := len p - 1; i > 0; i--)
+		if(p[i] == '/') return p[0:i];
+	return "/";
+}
+
+is_csv_name(name: string): int
+{
+	n := len name;
+	if(n >= 4){
+		ext := toupper(name[n-4:]);
+		if(ext == ".CSV") return 1;
+	}
+	return 0;
+}
+
+load_dlg_dir(dir: string)
+{
+	if(readdir == nil) return;
+	(ds, n) := readdir->init(dir, Readdir->NAME);
+	if(n < 0) return;
+	dlg_dir = dir;
+	dlg_scroll = 0;
+	acc: list of ref FileEnt;
+	if(dir != "/")
+		acc = ref FileEnt("..", 1) :: acc;
+	for(i := 0; i < n; i++){
+		d := ds[i];
+		isdir := (d.mode & Sys->DMDIR) != 0;
+		if(isdir)
+			acc = ref FileEnt(d.name, 1) :: acc;
+		else if(is_csv_name(d.name))
+			acc = ref FileEnt(d.name, 0) :: acc;
+	}
+	cnt := len acc;
+	dlg_ents = array[cnt] of ref FileEnt;
+	for(i = cnt - 1; i >= 0; i--){
+		dlg_ents[i] = hd acc;
+		acc = tl acc;
+	}
+}
+
+# --- Input Handling ---
+
+in_rect(x, y: int, r: Rect): int
+{
+	return x >= r.min.x && x < r.max.x && y >= r.min.y && y < r.max.y;
+}
+
+filtered_txns(): array of ref Txn
+{
+	if(filter_cat == "")
+		return txns;
+	cnt := 0;
+	for(i := 0; i < len txns; i++)
+		if(txns[i].category == filter_cat) cnt++;
+	out := array[cnt] of ref Txn;
+	k := 0;
+	for(i = 0; i < len txns; i++)
+		if(txns[i].category == filter_cat) out[k++] = txns[i];
+	return out;
+}
+
+clamp_scroll(win: ref Window)
+{
+	if(win.image == nil) return;
+	vh := win.image.r.dy() - (HERO_H + TBAR_H + HDR_H + STAT_H);
+	if(vh < ROW_H) vh = ROW_H;
+	nrows := len cat_stats;
+	if(active_tab == 1) nrows = len filtered_txns();
+	maxs := nrows * ROW_H - vh;
+	if(maxs < 0) maxs = 0;
+	if(scroll_y < 0) scroll_y = 0;
+	if(scroll_y > maxs) scroll_y = maxs;
+}
+
+handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
+{
+	if(dlg_open){
+		if(in_rect(lx, ly, r_dlg_cancel) || !in_rect(lx, ly, r_dlg_box)){
+			dlg_open = 0;
+			redraw(win);
+			return;
+		}
+		if(in_rect(lx, ly, r_dlg_home)){ load_dlg_dir("/usr/inferno"); redraw(win); return; }
+		if(in_rect(lx, ly, r_dlg_tmp)){  load_dlg_dir("/tmp"); redraw(win); return; }
+		if(in_rect(lx, ly, r_dlg_root)){ load_dlg_dir("/"); redraw(win); return; }
+		if(in_rect(lx, ly, r_dlg_list) && dlg_ents != nil){
+			idx := (ly - r_dlg_list.min.y + dlg_scroll) / 26;
+			if(idx >= 0 && idx < len dlg_ents){
+				fe := dlg_ents[idx];
+				if(fe.name == ".."){
+					load_dlg_dir(dir_of_path(dlg_dir));
+				} else {
+					np := dlg_dir + "/" + fe.name;
+					if(dlg_dir == "/") np = "/" + fe.name;
+					if(fe.is_dir){
+						load_dlg_dir(np);
+					} else {
+						err := add_csv_file(np, 1);
+						if(err != nil)
+							status_msg = "CSV error: " + err;
+						else {
+							recompute_metrics();
+							emit_event(srv, "update\n");
+						}
+						dlg_open = 0;
+					}
+				}
+				redraw(win);
+			}
+		}
+		return;
+	}
+
+	if(in_rect(lx, ly, r_btn_load)){
+		dlg_open = 1;
+		load_dlg_dir(dlg_dir);
+		redraw(win);
+		return;
+	}
+	if(in_rect(lx, ly, r_btn_clear)){
+		clear_all_data();
+		emit_event(srv, "update\n");
+		redraw(win);
+		return;
+	}
+	if(in_rect(lx, ly, r_btn_sync)){
+		status_msg = sync_to_sheet();
+		redraw(win);
+		return;
+	}
+	if(in_rect(lx, ly, r_tab_cat)){
+		active_tab = 0; scroll_y = 0; redraw(win); return;
+	}
+	if(in_rect(lx, ly, r_tab_txn)){
+		active_tab = 1; scroll_y = 0; redraw(win); return;
+	}
+	if(filter_cat != "" && in_rect(lx, ly, r_clear_flt)){
+		filter_cat = ""; scroll_y = 0; redraw(win); return;
+	}
+	# Click a category row -> jump to Transactions filtered by that category
+	if(active_tab == 0 && in_rect(lx, ly, r_table)){
+		idx := (ly - r_table.min.y + scroll_y) / ROW_H;
+		if(idx >= 0 && idx < len cat_stats){
+			filter_cat = cat_stats[idx].category;
+			active_tab = 1;
+			scroll_y = 0;
+			redraw(win);
+		}
+	}
+}
+
+handle_key(win: ref Window, srv: ref Styxserver, c: int)
+{
+	if(dlg_open){
+		if(c == Keyboard->Esc){
+			dlg_open = 0;
+			redraw(win);
+		}
+		return;
+	}
+	case c {
+	'q' or 'Q' =>
+		shutdown_spendfs(MOUNT_PT);
+		win.wmctl("exit");
+		exit;
+	'o' or 'O' =>
+		dlg_open = 1;
+		load_dlg_dir(dlg_dir);
+		redraw(win);
+	'c' or 'C' =>
+		clear_all_data();
+		emit_event(srv, "update\n");
+		redraw(win);
+	's' or 'S' =>
+		status_msg = sync_to_sheet();
+		redraw(win);
+	'\t' =>
+		active_tab = 1 - active_tab;
+		scroll_y = 0;
+		redraw(win);
+	Keyboard->Up or 'k' =>
+		scroll_y -= ROW_H; clamp_scroll(win); redraw(win);
+	Keyboard->Down or 'j' =>
+		scroll_y += ROW_H; clamp_scroll(win); redraw(win);
+	Keyboard->Pgup =>
+		scroll_y -= ROW_H * 10; clamp_scroll(win); redraw(win);
+	Keyboard->Pgdown =>
+		scroll_y += ROW_H * 10; clamp_scroll(win); redraw(win);
+	}
+}
+
+# --- Drawing ---
+
+redraw(win: ref Window)
+{
+	if(win.image == nil) return;
+	w := win.image.r.dx();
+	h := win.image.r.dy();
+	if(w < 200 || h < 200) return;
+
+	if(bufimg == nil || bufw != w || bufh != h){
+		bufimg = display.newimage(Rect((0, 0), (w, h)), win.image.chans, 0, Draw->White);
+		bufw = w; bufh = h;
+	}
+	img := bufimg;
+	img.draw(Rect((0, 0), (w, h)), c_bg, nil, (0, 0));
+
+	draw_hero(img, w);
+	draw_tabbar(img, w);
+	if(active_tab == 0)
+		draw_categories(img, w, h);
+	else
+		draw_transactions(img, w, h);
+	draw_statusbar(img, w, h);
+	if(dlg_open)
+		draw_file_picker(img, w, h);
+
+	win.image.draw(win.image.r, img, nil, (0, 0));
+	display.image.flush(Draw->Flushnow);
+}
+
+draw_btn(img: ref Image, x, y: int, lbl: string, primary: int): Rect
+{
+	bw := f_uibd.width(lbl) + 20;
+	bh := 28;
+	r := Rect((x, y), (x + bw, y + bh));
+	bg := c_bg; bdr := c_border; fg := c_ink;
+	if(primary){ bg = c_bluebg; bdr = c_blue; fg = c_blue; }
+	img.draw(r, bg, nil, (0, 0));
+	img.border(r, 1, bdr, (0, 0));
+	img.text((x + 10, y + (bh - f_uibd.height) / 2), fg, (0, 0), f_uibd, lbl);
+	return r;
+}
+
+draw_hero(img: ref Image, w: int)
+{
+	img.draw(Rect((0, 0), (w, HERO_H)), c_herobg, nil, (0, 0));
+	img.draw(Rect((0, HERO_H - 1), (w, HERO_H)), c_border, nil, (0, 0));
+
+	# Action buttons on right
+	sw := f_uibd.width("Sync Sheet") + 20;
+	cw := f_uibd.width("Clear") + 20;
+	lw := f_uibd.width("+ Load CSV") + 20;
+	r_btn_sync  = draw_btn(img, w - 12 - sw, 10, "Sync Sheet", 0);
+	r_btn_clear = draw_btn(img, r_btn_sync.min.x - 8 - cw, 10, "Clear", 0);
+	r_btn_load  = draw_btn(img, r_btn_clear.min.x - 8 - lw, 10, "+ Load CSV", 1);
+
+	if(len txns == 0){
+		img.text((14, 14), c_ink, (0, 0), f_big, "FIRE Spending & Savings Classifier");
+		img.text((14, 44), c_muted, (0, 0), f_ui, "Click + Load CSV (or press O) to load Westpac Bank & Credit Card CSV exports");
+		return;
+	}
+
+	# Main FIRE Annual Spend
+	astr := fmt_nzd(fire_annual_spend) + "/yr";
+	img.text((14, 8), c_ink, (0, 0), f_price, astr);
+
+	# Monthly + Savings Rate badge
+	mx := 14 + f_price.width(astr) + 14;
+	mstr := fmt_nzd(fire_monthly_spend) + "/mo";
+	img.text((mx, 16), c_blue, (0, 0), f_big, mstr);
+
+	sx := mx + f_big.width(mstr) + 14;
+	sfg := c_green; sbg := c_greenbg;
+	if(savings_rate_pct < 15.0){ sfg = c_red; sbg = c_redbg; }
+	else if(savings_rate_pct < 30.0){ sfg = c_amber; sbg = c_amberbg; }
+	sstr := sys->sprint("Savings Rate: %.1f%%", savings_rate_pct);
+	sbw := f_uibd.width(sstr) + 16;
+	if(sx + sbw < r_btn_load.min.x - 8){
+		sr := Rect((sx, 12), (sx + sbw, 36));
+		img.draw(sr, sbg, nil, (0, 0));
+		img.border(sr, 1, sfg, (0, 0));
+		img.text((sr.min.x + 8, sr.min.y + (24 - f_uibd.height) / 2), sfg, (0, 0), f_uibd, sstr);
+	}
+
+	# Second line: Income, Period, Last Month, Files
+	sub := sys->sprint("Income: %s/yr   |   Period: %s to %s (%d days)   |   Last Month: %s   |   %d txns (%d files)",
+		fmt_nzd(income_annual), min_date, max_date, span_days, last_month, len txns, len loaded_files);
+	img.text((14, 48), c_muted, (0, 0), f_sm, clipstr(sub, f_sm, w - 28));
+}
+
+draw_tabbar(img: ref Image, w: int)
+{
+	y0 := HERO_H;
+	y1 := y0 + TBAR_H;
+	img.draw(Rect((0, y0), (w, y1)), c_barbg, nil, (0, 0));
+	img.draw(Rect((0, y1 - 1), (w, y1)), c_border, nil, (0, 0));
+
+	r_tab_cat = draw_btn(img, 12, y0 + 5, "Categories", active_tab == 0);
+	r_tab_txn = draw_btn(img, r_tab_cat.max.x + 8, y0 + 5, "Transactions", active_tab == 1);
+
+	if(filter_cat != ""){
+		flbl := "Filter: " + filter_cat + "  [x]";
+		r_clear_flt = draw_btn(img, r_tab_txn.max.x + 12, y0 + 5, flbl, 1);
+	} else {
+		r_clear_flt = Rect((0, 0), (0, 0));
+	}
+
+	hint := "Click any category to inspect its transactions";
+	if(active_tab == 1) hint = "Showing classified transactions (newest first)";
+	hw := f_sm.width(hint);
+	if(w - 14 - hw > r_tab_txn.max.x + 20 && filter_cat == "")
+		img.text((w - 14 - hw, y0 + (TBAR_H - f_sm.height) / 2), c_muted, (0, 0), f_sm, hint);
+}
+
+type_color(rt: string): ref Image
+{
+	case rt {
+	"expense"    => return c_ink;
+	"income"     => return c_green;
+	"investment" => return c_blue;
+	"one_off"    => return c_amber;
+	"transfer"   => return c_purple;
+	*            => return c_muted;
+	}
+}
+
+draw_categories(img: ref Image, w, h: int)
+{
+	hy0 := HERO_H + TBAR_H;
+	hy1 := hy0 + HDR_H;
+	ty1 := h - STAT_H;
+	tw := w - SB_W;
+	r_table = Rect((0, hy1), (tw, ty1));
+
+	# Column X positions
+	x_cat  := 14;
+	x_type := tw * 34 / 100;
+	x_lm   := tw * 46 / 100;
+	x_ann  := tw * 60 / 100;
+	x_pct  := tw * 74 / 100;
+	x_cnt  := tw * 82 / 100;
+	x_bar  := tw * 88 / 100;
+
+	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
+	ht := hy0 + (HDR_H - f_smbd.height) / 2;
+	lm_hdr := "Last Month";
+	if(last_month != "") lm_hdr = last_month;
+	img.text((x_cat,  ht), c_body, (0, 0), f_smbd, "Category");
+	img.text((x_type, ht), c_body, (0, 0), f_smbd, "Type");
+	img.text((x_lm,   ht), c_body, (0, 0), f_smbd, lm_hdr);
+	img.text((x_ann,  ht), c_body, (0, 0), f_smbd, "Per Year");
+	img.text((x_pct,  ht), c_body, (0, 0), f_smbd, "% Exp");
+	img.text((x_cnt,  ht), c_body, (0, 0), f_smbd, "Txns");
+
+	oldclip := img.clipr;
+	img.clipr = Rect((0, hy1), (w, ty1));
+
+	n := len cat_stats;
+	for(i := 0; i < n; i++){
+		ry0 := hy1 + i * ROW_H - scroll_y;
+		ry1 := ry0 + ROW_H;
+		if(ry1 <= hy1 || ry0 >= ty1) continue;
+
+		cs := cat_stats[i];
+		rbg := c_bg;
+		if(i % 2 == 1) rbg = c_altrow;
+		img.draw(Rect((0, ry0), (tw, ry1)), rbg, nil, (0, 0));
+		img.draw(Rect((0, ry1 - 1), (tw, ry1)), c_grid, nil, (0, 0));
+
+		ty := ry0 + (ROW_H - f_sm.height) / 2;
+		tc := type_color(cs.rtype);
+		img.text((x_cat,  ty), tc, (0, 0), f_smbd, clipstr(cs.category, f_smbd, x_type - x_cat - 8));
+		img.text((x_type, ty), c_muted, (0, 0), f_sm, cs.rtype);
+		img.text((x_lm,   ty), c_body, (0, 0), f_sm, fmt_nzd(cs.last_month_nzd));
+		img.text((x_ann,  ty), tc, (0, 0), f_smbd, fmt_nzd(cs.annual_nzd));
+		if(cs.rtype == "expense"){
+			img.text((x_pct, ty), c_muted, (0, 0), f_sm, sys->sprint("%.1f%%", cs.pct));
+			bw := tw - x_bar - 10;
+			if(bw >= 24){
+				by := ry0 + (ROW_H - 8) / 2;
+				img.draw(Rect((x_bar, by), (x_bar + bw, by + 8)), c_track, nil, (0, 0));
+				fw := int (real bw * (cs.pct / 100.0) * 2.5);
+				if(fw > bw) fw = bw;
+				if(fw > 0) img.draw(Rect((x_bar, by), (x_bar + fw, by + 8)), c_blue, nil, (0, 0));
+			}
+		} else {
+			img.text((x_pct, ty), c_muted, (0, 0), f_sm, "-");
+		}
+		img.text((x_cnt, ty), c_muted, (0, 0), f_sm, string cs.count);
+	}
+
+	draw_scrollbar(img, tw, w, hy1, ty1, n * ROW_H);
+	img.clipr = oldclip;
+}
+
+draw_transactions(img: ref Image, w, h: int)
+{
+	hy0 := HERO_H + TBAR_H;
+	hy1 := hy0 + HDR_H;
+	ty1 := h - STAT_H;
+	tw := w - SB_W;
+	r_table = Rect((0, hy1), (tw, ty1));
+
+	x_dt  := 12;
+	x_src := 102;
+	x_dsc := 152;
+	x_cat := tw * 58 / 100;
+	x_amt := tw * 86 / 100;
+
+	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
+	ht := hy0 + (HDR_H - f_smbd.height) / 2;
+	img.text((x_dt,  ht), c_body, (0, 0), f_smbd, "Date");
+	img.text((x_src, ht), c_body, (0, 0), f_smbd, "Src");
+	img.text((x_dsc, ht), c_body, (0, 0), f_smbd, "Merchant / Description");
+	img.text((x_cat, ht), c_body, (0, 0), f_smbd, "Category");
+	img.text((x_amt, ht), c_body, (0, 0), f_smbd, "Amount");
+
+	oldclip := img.clipr;
+	img.clipr = Rect((0, hy1), (w, ty1));
+
+	list_t := filtered_txns();
+	n := len list_t;
+	for(i := 0; i < n; i++){
+		ry0 := hy1 + i * ROW_H - scroll_y;
+		ry1 := ry0 + ROW_H;
+		if(ry1 <= hy1 || ry0 >= ty1) continue;
+
+		t := list_t[i];
+		rbg := c_bg;
+		if(i % 2 == 1) rbg = c_altrow;
+		img.draw(Rect((0, ry0), (tw, ry1)), rbg, nil, (0, 0));
+		img.draw(Rect((0, ry1 - 1), (tw, ry1)), c_grid, nil, (0, 0));
+
+		ty := ry0 + (ROW_H - f_sm.height) / 2;
+		img.text((x_dt,  ty), c_muted, (0, 0), f_sm, t.date);
+		img.text((x_src, ty), c_muted, (0, 0), f_sm, t.source);
+		img.text((x_dsc, ty), c_ink, (0, 0), f_sm, clipstr(t.desc, f_sm, x_cat - x_dsc - 8));
+		img.text((x_cat, ty), type_color(t.rtype), (0, 0), f_sm, clipstr(t.category, f_sm, x_amt - x_cat - 8));
+		ac := c_body;
+		if(t.amount > 0.0) ac = c_green;
+		img.text((x_amt, ty), ac, (0, 0), f_smbd, fmt_nzd2(t.amount));
+	}
+
+	draw_scrollbar(img, tw, w, hy1, ty1, n * ROW_H);
+	img.clipr = oldclip;
+}
+
+draw_scrollbar(img: ref Image, tw, w, y0, y1, tot_h: int)
+{
+	vh := y1 - y0;
+	if(tot_h > vh && vh > 20){
+		img.draw(Rect((tw, y0), (w, y1)), c_barbg, nil, (0, 0));
+		th := vh * vh / tot_h;
+		if(th < 24) th = 24;
+		ty := y0 + scroll_y * (vh - th) / (tot_h - vh);
+		img.draw(Rect((tw + 2, ty), (w - 2, ty + th)), c_border, nil, (0, 0));
+	}
+}
+
+draw_file_picker(img: ref Image, w, h: int)
+{
+	pw := 520; ph := 380;
+	if(pw > w - 32) pw = w - 32;
+	if(ph > h - 32) ph = h - 32;
+	px := (w - pw) / 2;
+	py := (h - ph) / 2;
+	r_dlg_box = Rect((px, py), (px + pw, py + ph));
+
+	img.draw(Rect((px + 4, py + 4), (px + pw + 4, py + ph + 4)), c_border, nil, (0, 0));
+	img.draw(r_dlg_box, c_bg, nil, (0, 0));
+	img.border(r_dlg_box, 2, c_blue, (0, 0));
+
+	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_blue, nil, (0, 0));
+	img.text((px + 12, py + 9), c_bg, (0, 0), f_uibd, "Load Westpac Bank or Credit Card CSV");
+
+	fy := py + 34;
+	img.draw(Rect((px + 2, fy), (px + pw - 2, fy + 36)), c_hdrbg, nil, (0, 0));
+	r_dlg_home = draw_btn(img, px + 8, fy + 4, "Home", dlg_dir == "/usr/inferno");
+	r_dlg_tmp  = draw_btn(img, r_dlg_home.max.x + 6, fy + 4, "/tmp", dlg_dir == "/tmp");
+	r_dlg_root = draw_btn(img, r_dlg_tmp.max.x + 6, fy + 4, "/", dlg_dir == "/");
+	dx := r_dlg_root.max.x + 10;
+	if(px + pw - dx > 60)
+		img.text((dx, fy + 11), c_muted, (0, 0), f_sm, clipstr(dlg_dir, f_sm, px + pw - dx - 10));
+
+	ly0 := fy + 38;
+	ly1 := py + ph - 46;
+	r_dlg_list = Rect((px + 2, ly0), (px + pw - 2, ly1));
+	img.draw(r_dlg_list, c_bg, nil, (0, 0));
+
+	oldclip := img.clipr;
+	img.clipr = r_dlg_list;
+	ly := ly0 - dlg_scroll;
+	if(dlg_ents != nil){
+		for(i := 0; i < len dlg_ents; i++){
+			fe := dlg_ents[i];
+			if(ly + 26 >= ly0 && ly <= ly1){
+				img.draw(Rect((px + 8, ly + 25), (px + pw - 8, ly + 26)), c_grid, nil, (0, 0));
+				lbl := fe.name; col := c_ink;
+				if(fe.is_dir){ lbl += "/"; col = c_blue; }
+				img.text((px + 14, ly + 5), col, (0, 0), f_ui, clipstr(lbl, f_ui, pw - 28));
+			}
+			ly += 26;
+		}
+	}
+	img.clipr = oldclip;
+
+	img.draw(Rect((px + 2, ly1), (px + pw - 2, py + ph - 2)), c_barbg, nil, (0, 0));
+	cw := f_uibd.width("Cancel") + 20;
+	r_dlg_cancel = draw_btn(img, px + pw - 12 - cw, py + ph - 37, "Cancel", 0);
+	img.text((px + 12, py + ph - 30), c_muted, (0, 0), f_sm, "Click a .csv file to load (Bank & CC can both be loaded)");
+}
+
+draw_statusbar(img: ref Image, w, h: int)
+{
+	y0 := h - STAT_H;
+	img.draw(Rect((0, y0), (w, h)), c_barbg, nil, (0, 0));
+	img.draw(Rect((0, y0), (w, y0 + 1)), c_border, nil, (0, 0));
+	ty := y0 + (STAT_H - f_sm.height) / 2;
+	img.text((12, ty), c_muted, (0, 0), f_sm, status_msg);
+	hint := "O: Load CSV   Tab: View   S: Sync Sheet   Q: Quit";
+	hw := f_sm.width(hint);
+	if(12 + f_sm.width(status_msg) + 20 + hw < w)
+		img.text((w - 12 - hw, ty), c_muted, (0, 0), f_sm, hint);
+}
+
+# --- Self-Test (-t) ---
+
+assert_cls(desc: string, amt: real, exp_cat, exp_type: string)
+{
+	(cat, rt) := classify(desc, amt);
+	if(cat != exp_cat || rt != exp_type){
+		sys->fprint(sys->fildes(2), "FAIL classify(%q, %.2f): got (%q, %q), want (%q, %q)\n",
+			desc, amt, cat, rt, exp_cat, exp_type);
+		raise "fail:test";
+	}
+}
+
+run_selftest()
+{
+	if(len rules != 20){
+		sys->fprint(sys->fildes(2), "FAIL: expected 20 rules, got %d\n", len rules);
+		raise "fail:test";
+	}
+	# Verify all critical priority & exclusion edge cases
+	assert_cls("DUNEDIN CITY COUNCIL RATES | DD | ", -450.0, "Excluded (DCC / ORC / MyRent)", "excluded");
+	assert_cls("WESTPAC CREDIT CARD | PAYMENT | ", -2500.0, "CC Payment", "transfer");
+	assert_cls("INVESTNOW | AP | ", -3000.0, "Investments", "investment");
+	assert_cls("EMPLOYER PAYROLL | DIRECT CREDIT | ", 10000.0, "Income", "income");
+	assert_cls("GERMANY | TRANSFER | ", -100.0, "Other / Misc", "expense");
+	assert_cls("REWE MARKT BERLIN DEU | VISA ", -45.0, "Travel & Holidays", "expense");
+	assert_cls("PAK N SAVE FUEL PETONE | EFTPOS | ", -95.0, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("PAK N SAVE PETONE | EFTPOS | ", -180.0, "Groceries", "expense");
+	assert_cls("UBER EATS WELLINGTON | VISA ", -38.0, "Dining & Takeaway", "expense");
+	assert_cls("UBER TRIP WELLINGTON | VISA ", -24.0, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("WGTN CITY COUNCIL | DD | ", -600.0, "Housing, Rates & Utilities", "expense");
+
+	# Verify Bank & CC CSV parsing + FIRE spend + savings rate
+	bcsv := "/tmp/spend_test_bank.csv";
+	ccsv := "/tmp/spend_test_cc.csv";
+	bfd := sys->create(bcsv, Sys->OWRITE, 8r600);
+	sys->fprint(bfd, "Date,Amount,Other Party,Description,Reference,Particulars,Analysis Code\n");
+	sys->fprint(bfd, "01/01/2026,10000.00,\"EMPLOYER PAYROLL\",\"DIRECT CREDIT\",\"\",\"\",\"\"\n");
+	sys->fprint(bfd, "15/06/2026,-2000.00,\"PAK N SAVE PETONE\",\"EFTPOS\",\"\",\"\",\"\"\n");
+	sys->fprint(bfd, "31/12/2026,-1000.00,\"DUNEDIN CITY COU\",\"RATES\",\"\",\"\",\"\"\n");
+	bfd = nil;
+	cfd := sys->create(ccsv, Sys->OWRITE, 8r600);
+	sys->fprint(cfd, "Process Date,Amount,Other Party,Credit Plan Name,Transaction Date,Foreign Details,City,Country Code\n");
+	sys->fprint(cfd, "02/12/2026,-500.00,\"UBER EATS WELLINGTON     \",\"STANDARD\",\"01/12/2026\",\"\",\"\",\"\"\n");
+	sys->fprint(cfd, "03/12/2026,-500.00,\"REWE BERLIN DEU          \",\"STANDARD\",\"02/12/2026\",\"\",\"\",\"\"\n");
+	cfd = nil;
+
+	loaded_files = array[0] of string;
+	txns = array[0] of ref Txn;
+	e1 := add_csv_file(bcsv, 0);
+	e2 := add_csv_file(ccsv, 0);
+	sys->remove(bcsv);
+	sys->remove(ccsv);
+	if(e1 != nil || e2 != nil){
+		sys->fprint(sys->fildes(2), "FAIL CSV load: %s / %s\n", e1, e2);
+		raise "fail:test";
+	}
+	recompute_metrics();
+	# Income=10000, Expense=2000+500+500=3000 (DCC excluded), Savings rate=70.0%
+	if(total_income != 10000.0 || total_expense != 3000.0 || savings_rate_pct < 69.9 || savings_rate_pct > 70.1){
+		sys->fprint(sys->fildes(2), "FAIL metrics: inc=%.0f exp=%.0f sav=%.1f%%\n",
+			total_income, total_expense, savings_rate_pct);
+		raise "fail:test";
+	}
+	sys->print("wm/spend: self-test passed (20 rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s)\n",
+		savings_rate_pct, last_month);
+}
