@@ -24,6 +24,12 @@ include "json.m";
 include "daytime.m";
 	daytime: Daytime;
 	Tm: import daytime;
+include "styx.m";
+	styx: Styx;
+	Tmsg, Rmsg: import styx;
+include "styxservers.m";
+	styxservers: Styxservers;
+	Styxserver, Fid, Navigator, Navop: import styxservers;
 include "sh.m";
 include "tk.m";
 include "wmclient.m";
@@ -40,6 +46,22 @@ WmVT: module
 HERO_H: con 96;
 TBAR_H: con 42;
 STAT_H: con 28;
+MOUNT_PT: con "/mnt/vt";
+
+# 9P Qid paths
+QROOT, QPRICE, QSUMMARY, QHISTORY, QCTL, QEVENT: con iota;
+VT_FS_NAMES := array[] of { "", "price", "summary", "history", "ctl", "event" };
+
+FsReq: adt {
+	qpath: big;
+	offset: big;
+	count: int;
+	data: array of byte;
+	iswrite: int;
+	evmsg: ref Tmsg.Read;
+	rreply: chan of (array of byte, string);
+	wreply: chan of (int, string);
+};
 
 # Palette (Neutral Modern Light)
 C_BG:       con int 16rffffffff;
@@ -131,6 +153,10 @@ fetch_seq := 0;
 tmp_counter := 0;
 status_msg := "Loading VT...";
 resc: chan of ref FetchMsg;
+fetchreqc: chan of (int, int);
+vtsrv: ref Styxserver;
+evwaiters: list of ref Tmsg.Read;
+evqueue: list of string;
 
 # Hit rects
 r_range_btns: array of Rect;
@@ -155,6 +181,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 
 	sys->pctl(Sys->NEWPGRP, nil);
+
+	# Isolated curl daemon BEFORE wm/styx FDs so curl never shares styx/wm channels
+	resc = chan of ref FetchMsg;
+	fetchreqc = chan of (int, int);
+	fready := chan of int;
+	spawn fetch_daemon(fready);
+	<-fready;
 
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
@@ -184,8 +217,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	win.onscreen("place");
 	win.startinput("kbd" :: "ptr" :: nil);
 
-	resc = chan of ref FetchMsg;
 	r_range_btns = array[len RANGES] of Rect;
+
+	(srv, navc, reqc) := start_vtfs(MOUNT_PT);
+	vtsrv = srv;
 
 	start_fetch(cur_range);
 	redraw(win);
@@ -194,10 +229,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		win.wmctl(ctl);
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			sys->unmount(nil, MOUNT_PT);
+			sys->sleep(50);
+			win.wmctl(ctl);
 			exit;
+		}
+		win.wmctl(ctl);
 		redraw(win);
+
+	nav := <-navc =>
+		handle_nav(nav);
+
+	req := <-reqc =>
+		if(handle_fsreq(srv, req))
+			redraw(win);
 
 	msg := <-resc =>
 		handle_fetch_msg(win, msg);
@@ -277,7 +323,18 @@ start_fetch(idx: int)
 	loading = 1;
 	hover_idx = -1;
 	status_msg = "Fetching VT (" + RANGES[idx].title + ")...";
-	spawn fetch_worker(seq, idx);
+	if(fetchreqc != nil)
+		fetchreqc <-= (seq, idx);
+}
+
+fetch_daemon(ready: chan of int)
+{
+	sys->pctl(Sys->FORKFD, nil);
+	ready <-= 1;
+	for(;;){
+		(seq, idx) := <-fetchreqc;
+		fetch_worker(seq, idx);
+	}
 }
 
 fetch_worker(seq, idx: int)
@@ -476,8 +533,9 @@ handle_fetch_msg(win: ref Window, msg: ref FetchMsg)
 	} else {
 		chart = msg.data;
 		hover_idx = -1;
-		status_msg = sys->sprint("Loaded %d points (%s) — Hover chart to inspect, press 1-8 to switch range",
+		status_msg = sys->sprint("9P: /mnt/vt  |  %d pts (%s) — Hover chart, keys 1-8",
 			len chart.pts, RANGES[chart.range_idx].title);
+		emit_event(vtsrv, "update\n");
 	}
 	redraw(win);
 }
@@ -536,6 +594,8 @@ handle_key(win: ref Window, c: int)
 {
 	case c {
 	'q' or 'Q' =>
+		sys->unmount(nil, MOUNT_PT);
+		sys->sleep(50);
 		win.wmctl("exit");
 		exit;
 	'r' or 'R' =>
@@ -931,6 +991,257 @@ draw_statusbar(img: ref Image, w, h: int)
 	hw := f_sm.width(hint);
 	if(12 + f_sm.width(status_msg) + 20 + hw < w)
 		img.text((w - 12 - hw, ty), c_muted, (0, 0), f_sm, hint);
+}
+
+# --- 9P / Styx Filesystem (/mnt/vt) ---
+
+render_vt_file(q: int): string
+{
+	if(chart == nil){
+		if(q == QPRICE) return "0.00\n";
+		if(q == QSUMMARY) return "symbol\tVT\nstatus\tloading\n";
+		return "";
+	}
+	base := period_baseline(chart);
+	chg := chart.price - base;
+	pct := 0.0;
+	if(base > 0.0) pct = (chg / base) * 100.0;
+	case q {
+	QPRICE =>
+		return sys->sprint("%.2f\n", chart.price);
+	QSUMMARY =>
+		out := "symbol\tVT\n";
+		out += "name\tVanguard Total World Stock ETF\n";
+		out += "currency\tUSD\n";
+		out += sys->sprint("price\t%.2f\n", chart.price);
+		out += sys->sprint("prev_close\t%.2f\n", chart.prev_close);
+		out += sys->sprint("change\t%.2f\n", chg);
+		out += sys->sprint("change_pct\t%.2f\n", pct);
+		out += sys->sprint("range\t%s\n", RANGES[chart.range_idx].label);
+		out += sys->sprint("high52\t%.2f\n", chart.high52);
+		out += sys->sprint("low52\t%.2f\n", chart.low52);
+		out += sys->sprint("volume\t%bd\n", chart.day_vol);
+		return out;
+	QHISTORY =>
+		out := "# timestamp\tclose\tvolume\n";
+		for(i := 0; i < len chart.pts; i++)
+			out += sys->sprint("%d\t%.2f\t%bd\n", chart.pts[i].ts, chart.pts[i].close, chart.pts[i].vol);
+		return out;
+	* =>
+		return "";
+	}
+}
+
+mk_vt_dir(q: int): ref Sys->Dir
+{
+	d := ref sys->zerodir;
+	if(q == QROOT){
+		d.name = ".";
+		d.qid = Sys->Qid(big QROOT, 0, Sys->QTDIR);
+		d.mode = Sys->DMDIR | 8r555;
+		d.uid = "inferno";
+		d.gid = "inferno";
+		return d;
+	}
+	d.name = VT_FS_NAMES[q];
+	d.qid = Sys->Qid(big q, 0, Sys->QTFILE);
+	d.uid = "inferno";
+	d.gid = "inferno";
+	if(q == QCTL) d.mode = 8r666;
+	else d.mode = 8r444;
+	if(q != QCTL && q != QEVENT)
+		d.length = big len array of byte render_vt_file(q);
+	return d;
+}
+
+handle_nav(nav: ref Navop)
+{
+	pick m := nav {
+	Stat =>
+		q := int m.path;
+		if(q >= QROOT && q <= QEVENT)
+			m.reply <-= (mk_vt_dir(q), nil);
+		else
+			m.reply <-= (nil, Styxservers->Enotfound);
+	Walk =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		if(m.name == ".."){
+			m.reply <-= (mk_vt_dir(QROOT), nil);
+			return;
+		}
+		for(q := QPRICE; q <= QEVENT; q++){
+			if(VT_FS_NAMES[q] == m.name){
+				m.reply <-= (mk_vt_dir(q), nil);
+				return;
+			}
+		}
+		m.reply <-= (nil, Styxservers->Enotfound);
+	Readdir =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		for(i := 0; i < m.count; i++){
+			q := QPRICE + m.offset + i;
+			if(q > QEVENT) break;
+			m.reply <-= (mk_vt_dir(q), nil);
+		}
+		m.reply <-= (nil, nil);
+	}
+}
+
+styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
+{
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror =>
+			return;
+		Read =>
+			(c, err) := srv.canread(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			if(c.qtype & Sys->QTDIR){
+				srv.read(m);
+				continue;
+			}
+			if(int c.path == QEVENT){
+				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, m, nil, nil);
+				continue;
+			}
+			rc := chan of (array of byte, string);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, nil, rc, nil);
+			(data, rerr) := <-rc;
+			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
+			else srv.reply(styxservers->readbytes(m, data));
+		Write =>
+			(c, err) := srv.canwrite(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			wc := chan of (int, string);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, nil, wc);
+			(nw, werr) := <-wc;
+			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
+			else srv.reply(ref Rmsg.Write(m.tag, nw));
+		* =>
+			srv.default(gm);
+		}
+	}
+}
+
+emit_event(srv: ref Styxserver, line: string)
+{
+	if(srv == nil) return;
+	if(evwaiters != nil){
+		data := array of byte line;
+		for(l := evwaiters; l != nil; l = tl l){
+			m := hd l;
+			d := data;
+			if(len d > m.count) d = d[0:m.count];
+			srv.reply(ref Rmsg.Read(m.tag, d));
+		}
+		evwaiters = nil;
+		return;
+	}
+	if(len evqueue < 32)
+		evqueue = line :: evqueue;
+}
+
+handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
+{
+	q := int req.qpath;
+	if(!req.iswrite){
+		if(q == QEVENT && req.evmsg != nil){
+			if(evqueue != nil){
+				ev := hd evqueue; evqueue = tl evqueue;
+				d := array of byte ev;
+				if(len d > req.evmsg.count) d = d[0:req.evmsg.count];
+				srv.reply(ref Rmsg.Read(req.evmsg.tag, d));
+			} else {
+				evwaiters = req.evmsg :: evwaiters;
+			}
+			return 0;
+		}
+		if(q >= QPRICE && q <= QHISTORY){
+			req.rreply <-= (array of byte render_vt_file(q), nil);
+			return 0;
+		}
+		req.rreply <-= (nil, Styxservers->Eperm);
+		return 0;
+	}
+	if(q != QCTL){
+		req.wreply <-= (0, Styxservers->Eperm);
+		return 0;
+	}
+	(nf, fl) := sys->tokenize(string req.data, " \t\r\n");
+	if(nf == 0){
+		req.wreply <-= (len req.data, nil);
+		return 0;
+	}
+	op := hd fl;
+	fl = tl fl;
+	changed := 0;
+	case op {
+	"refresh" =>
+		start_fetch(cur_range);
+		changed = 1;
+	"range" =>
+		if(fl == nil){
+			req.wreply <-= (0, "usage: range 1D|1M|3M|1Y|2Y|5Y|10Y|All");
+			return 0;
+		}
+		arg := hd fl;
+		found := -1;
+		for(i := 0; i < len RANGES; i++){
+			if(RANGES[i].label == arg || RANGES[i].yrange == arg){
+				found = i;
+				break;
+			}
+		}
+		if(found < 0){
+			req.wreply <-= (0, "unknown range: " + arg);
+			return 0;
+		}
+		start_fetch(found);
+		changed = 1;
+	* =>
+		req.wreply <-= (0, "unknown ctl command: " + op);
+		return 0;
+	}
+	req.wreply <-= (len req.data, nil);
+	return changed;
+}
+
+mount_vtfs(fd: ref Sys->FD, mountpt: string)
+{
+	if(sys->mount(fd, nil, mountpt, Sys->MREPL, nil) < 0)
+		sys->fprint(sys->fildes(2), "wm/vtstock: mount %s failed: %r\n", mountpt);
+}
+
+start_vtfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
+{
+	styx = load Styx Styx->PATH;
+	styxservers = load Styxservers Styxservers->PATH;
+	if(styx == nil || styxservers == nil)
+		return (nil, nil, nil);
+	styx->init();
+	styxservers->init(styx);
+	fds := array[2] of ref Sys->FD;
+	if(sys->pipe(fds) < 0)
+		return (nil, nil, nil);
+	navc := chan of ref Navop;
+	reqc := chan of ref FsReq;
+	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QROOT);
+	fds[0] = nil;
+	spawn styx_loop(tchan, srv, reqc);
+	spawn mount_vtfs(fds[1], mountpt);
+	return (srv, navc, reqc);
 }
 
 # --- Self-Test (-t) ---

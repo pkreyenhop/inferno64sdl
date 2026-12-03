@@ -10,6 +10,12 @@ include "tkclient.m";
 	tkclient: Tkclient;
 include "math.m";
 	math: Math;
+include "styx.m";
+	styx: Styx;
+	Tmsg, Rmsg: import styx;
+include "styxservers.m";
+	styxservers: Styxservers;
+	Styxserver, Fid, Navigator, Navop: import styxservers;
 
 WmFire: module
 {
@@ -17,8 +23,32 @@ WmFire: module
 };
 
 MNT: con "/mnt/sheet";
+FIRE_MNT: con "/mnt/fire";
 ADDR_FILE: con "/tmp/sheet.addr";
 DEF_ADDR: con "tcp!127.0.0.1!19900";
+
+QROOT, QSUMMARY, QINPUTS, QOUTPUTS, QCTL, QEVENT: con iota;
+FIRE_FS_NAMES := array[] of { "", "summary", "inputs", "outputs", "ctl", "event" };
+
+FsReq: adt {
+	qpath: big;
+	offset: big;
+	count: int;
+	data: array of byte;
+	iswrite: int;
+	evmsg: ref Tmsg.Read;
+	rreply: chan of (array of byte, string);
+	wreply: chan of (int, string);
+};
+
+firesrv: ref Styxserver;
+evwaiters: list of ref Tmsg.Read;
+evqueue: list of string;
+last_rg := "";
+last_p1_1 := "";
+last_p2_1 := "";
+last_p1_all := "";
+last_p2_all := "";
 
 FONT_UI:   con "/fonts/vera/vera/vera.18.font";
 FONT_BIG:  con "/fonts/vera/verabd/verabd.20.font";
@@ -221,13 +251,28 @@ refresh_outputs(top: ref Tk->Toplevel)
 		return;
 	}
 
-	cmd(top, ".st configure -text {Connected to /mnt/sheet (live 9P/Styx)} -fg #0a7a2f");
+	last_rg = rg;
+	last_p1_1 = p1_1;
+	last_p2_1 = p2_1;
+	last_p1_all = p1_all;
+	last_p2_all = p2_all;
+
+	st := "9P: /mnt/fire <-> /mnt/sheet";
+	nwt := readfile("/mnt/networth/total");
+	if(nwt != nil && len nwt > 0)
+		st += "  |  NW: NZ$" + fmt_commas(int real nwt);
+	vtp := readfile("/mnt/vt/price");
+	if(vtp != nil && len vtp > 0 && vtp != "0.00")
+		st += "  |  VT: $" + vtp;
+
+	cmd(top, ".st configure -text {" + st + "} -fg #0a7a2f");
 	cmd(top, ".out.rg.v configure -text {" + rg + "}");
 	cmd(top, ".out.b1.p1 configure -text {P1: " + p1_1 + "} -fg " + color_for_outcome(p1_1));
 	cmd(top, ".out.b1.p2 configure -text {P2: " + p2_1 + "} -fg " + color_for_outcome(p2_1));
 	cmd(top, ".out.ba.p1 configure -text {P1: " + p1_all + "} -fg " + color_for_outcome(p1_all));
 	cmd(top, ".out.ba.p2 configure -text {P2: " + p2_all + "} -fg " + color_for_outcome(p2_all));
 	cmd(top, "update");
+	emit_fire_event(firesrv, "update\n");
 }
 
 load_from_sheet(top: ref Tk->Toplevel, save_orig: int)
@@ -454,7 +499,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	tkclient = load Tkclient Tkclient->PATH;
 	math = load Math Math->PATH;
 
-	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
+	sys->pctl(Sys->NEWPGRP, nil);
 	tkclient->init();
 	if(ctxt == nil)
 		ctxt = tkclient->makedrawcontext();
@@ -473,10 +518,17 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	tkclient->onscreen(top, nil);
 	tkclient->startinput(top, "kbd" :: "ptr" :: nil);
 
+	(srv, navc, reqc) := start_firefs(FIRE_MNT);
+	firesrv = srv;
+
 	connc := chan of (int, string);
 	start_connect(top, 0, connc);
 
 	for(;;) alt{
+	nav := <-navc =>
+		handle_fire_nav(nav);
+	req := <-reqc =>
+		handle_fire_fsreq(srv, top, connc, req);
 	(ok, cerr) := <-connc =>
 		connecting = 0;
 		connected = ok;
@@ -494,8 +546,10 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	s := <-top.ctxt.ctl or
 	s = <-top.wreq or
 	s = <-titlectl =>
-		if(s == "exit")
-			sys->unmount(nil, MNT);
+		if(s == "exit"){
+			sys->unmount(nil, FIRE_MNT);
+			sys->sleep(50);
+		}
 		tkclient->wmctl(top, s);
 
 	msg := <-cmdc =>
@@ -591,4 +645,249 @@ init(ctxt: ref Draw->Context, nil: list of string)
 			run_sweep_wr(top);
 		}
 	}
+}
+
+# --- 9P / Styx Filesystem (/mnt/fire) ---
+
+render_fire_file(q: int): string
+{
+	case q {
+	QINPUTS =>
+		out := sys->sprint("stock_growth\t%s\n", fmt_pct(cur_growth));
+		out += sys->sprint("inflation\t%s\n", fmt_pct(cur_infl));
+		out += sys->sprint("withdrawal_rate\t%s\n", fmt_pct(cur_wr));
+		out += sys->sprint("annual_spend\t%d\n", cur_spend);
+		return out;
+	QOUTPUTS =>
+		out := sys->sprint("connected\t%d\n", connected);
+		out += sys->sprint("real_growth\t%s\n", last_rg);
+		out += sys->sprint("p1_first_batch\t%s\n", last_p1_1);
+		out += sys->sprint("p2_first_batch\t%s\n", last_p2_1);
+		out += sys->sprint("p1_all_investments\t%s\n", last_p1_all);
+		out += sys->sprint("p2_all_investments\t%s\n", last_p2_all);
+		return out;
+	QSUMMARY =>
+		out := render_fire_file(QINPUTS) + render_fire_file(QOUTPUTS);
+		nwt := readfile("/mnt/networth/total");
+		if(nwt != nil && len nwt > 0)
+			out += "networth_nzd\t" + nwt + "\n";
+		vtp := readfile("/mnt/vt/price");
+		if(vtp != nil && len vtp > 0 && vtp != "0.00")
+			out += "vt_price_usd\t" + vtp + "\n";
+		return out;
+	* =>
+		return "";
+	}
+}
+
+mk_fire_dir(q: int): ref Sys->Dir
+{
+	d := ref sys->zerodir;
+	if(q == QROOT){
+		d.name = ".";
+		d.qid = Sys->Qid(big QROOT, 0, Sys->QTDIR);
+		d.mode = Sys->DMDIR | 8r555;
+		d.uid = "inferno";
+		d.gid = "inferno";
+		return d;
+	}
+	d.name = FIRE_FS_NAMES[q];
+	d.qid = Sys->Qid(big q, 0, Sys->QTFILE);
+	d.uid = "inferno";
+	d.gid = "inferno";
+	if(q == QCTL) d.mode = 8r666;
+	else d.mode = 8r444;
+	if(q != QCTL && q != QEVENT)
+		d.length = big len array of byte render_fire_file(q);
+	return d;
+}
+
+handle_fire_nav(nav: ref Navop)
+{
+	pick m := nav {
+	Stat =>
+		q := int m.path;
+		if(q >= QROOT && q <= QEVENT)
+			m.reply <-= (mk_fire_dir(q), nil);
+		else
+			m.reply <-= (nil, Styxservers->Enotfound);
+	Walk =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		if(m.name == ".."){
+			m.reply <-= (mk_fire_dir(QROOT), nil);
+			return;
+		}
+		for(q := QSUMMARY; q <= QEVENT; q++){
+			if(FIRE_FS_NAMES[q] == m.name){
+				m.reply <-= (mk_fire_dir(q), nil);
+				return;
+			}
+		}
+		m.reply <-= (nil, Styxservers->Enotfound);
+	Readdir =>
+		if(int m.path != QROOT){
+			m.reply <-= (nil, Styxservers->Enotdir);
+			return;
+		}
+		for(i := 0; i < m.count; i++){
+			q := QSUMMARY + m.offset + i;
+			if(q > QEVENT) break;
+			m.reply <-= (mk_fire_dir(q), nil);
+		}
+		m.reply <-= (nil, nil);
+	}
+}
+
+styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
+{
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror =>
+			return;
+		Read =>
+			(c, err) := srv.canread(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			if(c.qtype & Sys->QTDIR){
+				srv.read(m);
+				continue;
+			}
+			if(int c.path == QEVENT){
+				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, m, nil, nil);
+				continue;
+			}
+			rc := chan of (array of byte, string);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, nil, rc, nil);
+			(data, rerr) := <-rc;
+			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
+			else srv.reply(styxservers->readbytes(m, data));
+		Write =>
+			(c, err) := srv.canwrite(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			wc := chan of (int, string);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, nil, wc);
+			(nw, werr) := <-wc;
+			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
+			else srv.reply(ref Rmsg.Write(m.tag, nw));
+		* =>
+			srv.default(gm);
+		}
+	}
+}
+
+emit_fire_event(srv: ref Styxserver, line: string)
+{
+	if(srv == nil) return;
+	if(evwaiters != nil){
+		data := array of byte line;
+		for(l := evwaiters; l != nil; l = tl l){
+			m := hd l;
+			d := data;
+			if(len d > m.count) d = d[0:m.count];
+			srv.reply(ref Rmsg.Read(m.tag, d));
+		}
+		evwaiters = nil;
+		return;
+	}
+	if(len evqueue < 32)
+		evqueue = line :: evqueue;
+}
+
+handle_fire_fsreq(srv: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (int, string), req: ref FsReq)
+{
+	q := int req.qpath;
+	if(!req.iswrite){
+		if(q == QEVENT && req.evmsg != nil){
+			if(evqueue != nil){
+				ev := hd evqueue; evqueue = tl evqueue;
+				d := array of byte ev;
+				if(len d > req.evmsg.count) d = d[0:req.evmsg.count];
+				srv.reply(ref Rmsg.Read(req.evmsg.tag, d));
+			} else {
+				evwaiters = req.evmsg :: evwaiters;
+			}
+			return;
+		}
+		if(q >= QSUMMARY && q <= QOUTPUTS){
+			req.rreply <-= (array of byte render_fire_file(q), nil);
+			return;
+		}
+		req.rreply <-= (nil, Styxservers->Eperm);
+		return;
+	}
+	if(q != QCTL){
+		req.wreply <-= (0, Styxservers->Eperm);
+		return;
+	}
+	(nf, fl) := sys->tokenize(string req.data, " \t\r\n");
+	if(nf == 0){
+		req.wreply <-= (len req.data, nil);
+		return;
+	}
+	op := hd fl;
+	fl = tl fl;
+	case op {
+	"connect" =>
+		start_connect(top, 1, connc);
+	"reset" =>
+		cur_growth = orig_growth; cur_infl = orig_infl;
+		cur_wr = orig_wr; cur_spend = orig_spend;
+		apply_all(top);
+	"spend" =>
+		if(fl != nil){ cur_spend = int real hd fl; apply_all(top); }
+	"growth" =>
+		if(fl != nil){ cur_growth = parse_pct(hd fl, cur_growth); apply_all(top); }
+	"inflation" =>
+		if(fl != nil){ cur_infl = parse_pct(hd fl, cur_infl); apply_all(top); }
+	"wr" =>
+		if(fl != nil){ cur_wr = parse_pct(hd fl, cur_wr); apply_all(top); }
+	"preset" =>
+		if(fl != nil){
+			case hd fl {
+			"base" => cur_growth = 10.0; cur_infl = 3.0; cur_wr = 4.0; cur_spend = 120000; apply_all(top);
+			"cons" => cur_growth = 7.0;  cur_infl = 3.5; cur_wr = 3.5; cur_spend = 120000; apply_all(top);
+			"infl" => cur_growth = 8.0;  cur_infl = 5.0; cur_wr = 4.0; cur_spend = 130000; apply_all(top);
+			"fat"  => cur_growth = 10.0; cur_infl = 3.0; cur_wr = 4.0; cur_spend = 160000; apply_all(top);
+			"lean" => cur_growth = 9.0;  cur_infl = 3.0; cur_wr = 3.5; cur_spend = 90000;  apply_all(top);
+			}
+		}
+	* =>
+		req.wreply <-= (0, "unknown ctl command: " + op);
+		return;
+	}
+	req.wreply <-= (len req.data, nil);
+}
+
+mount_firefs(fd: ref Sys->FD, mountpt: string)
+{
+	if(sys->mount(fd, nil, mountpt, Sys->MREPL, nil) < 0)
+		sys->fprint(sys->fildes(2), "wm/fire: mount %s failed: %r\n", mountpt);
+}
+
+start_firefs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
+{
+	styx = load Styx Styx->PATH;
+	styxservers = load Styxservers Styxservers->PATH;
+	if(styx == nil || styxservers == nil)
+		return (nil, nil, nil);
+	styx->init();
+	styxservers->init(styx);
+	fds := array[2] of ref Sys->FD;
+	if(sys->pipe(fds) < 0)
+		return (nil, nil, nil);
+	navc := chan of ref Navop;
+	reqc := chan of ref FsReq;
+	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QROOT);
+	fds[0] = nil;
+	spawn styx_fire_loop(tchan, srv, reqc);
+	spawn mount_firefs(fds[1], mountpt);
+	return (srv, navc, reqc);
 }

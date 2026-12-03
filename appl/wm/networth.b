@@ -170,6 +170,7 @@ rates: ref FxRates;
 sel_idx := -1;		# selected snapshot index (-1 = latest)
 hover_idx := -1;
 fx_loading := 0;
+vt_price_str := "";
 status_msg := "Mounted /mnt/networth";
 tmp_counter := 0;
 fxc: chan of ref FxMsg;
@@ -266,6 +267,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		status_msg = "9P FS live at /mnt/networth — fetching ECB FX rates...";
 
 	start_fx_fetch();
+	poll_peer_9p();
 	redraw(win);
 
 	prev_b := 0;
@@ -291,6 +293,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	fxm := <-fxc =>
 		fx_loading = 0;
+		poll_peer_9p();
 		if(fxm.err == nil && fxm.rates != nil){
 			rates = fxm.rates;
 			status_msg = sys->sprint("9P FS: /mnt/networth  |  FX (%s): 1 NZD = %.4f USD / %.4f EUR / %.4f GBP",
@@ -735,6 +738,27 @@ jstr(obj: ref JValue, key: string): string
 	}
 }
 
+read_9p_line(path: string): string
+{
+	fd := sys->open(path, Sys->OREAD);
+	if(fd == nil)
+		return "";
+	buf := array[256] of byte;
+	n := sys->read(fd, buf, len buf);
+	if(n <= 0)
+		return "";
+	return trim_str(string buf[0:n]);
+}
+
+poll_peer_9p()
+{
+	p := read_9p_line("/mnt/vt/price");
+	if(p != "" && p != "0.00")
+		vt_price_str = p;
+	else
+		vt_price_str = "";
+}
+
 # --- Plan 9 / 9P (Styx) Filesystem (/mnt/networth) ---
 
 latest_snap(): ref Snapshot
@@ -772,6 +796,8 @@ render_file(q: int): string
 		out += sys->sprint("property_pct\t%.1f\n", prop_pct);
 		for(i := 0; i < 6; i++)
 			out += sys->sprint("%s\t%.0f\n", COMP_KEYS[i], snap_comp(s, i));
+		if(vt_price_str != "")
+			out += "vt_price_usd\t" + vt_price_str + "\n";
 		return out;
 	QCOMPONENTS =>
 		out := "# component\tamount_nzd\tcategory\tpct\n";
@@ -1429,6 +1455,8 @@ draw_hero(img: ref Image, w: int)
 		(tot * rates.eur) / 1000.0,
 		(tot * rates.gbp) / 1000.0,
 		s.date);
+	if(vt_price_str != "")
+		eq += "   |   VT $" + vt_price_str;
 	img.text((14, 45), c_muted, (0, 0), f_ui, eq);
 }
 
