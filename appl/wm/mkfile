@@ -58,6 +58,7 @@ TARG=\
 	pleasant.dis\
 	polyhedra.dis\
 	prof.dis\
+	property.dis\
 ##	qt.dis\
 	readmail.dis\
 	redactle.dis\

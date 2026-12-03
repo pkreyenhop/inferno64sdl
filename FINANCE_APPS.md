@@ -20,7 +20,8 @@ Each Finance app is a self-contained Limbo GUI app that:
 | **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv` |
 | **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv` |
 | **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/sheet`, `/mnt/networth`, `/mnt/vt` |
-| *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19940–19949` | `/usr/inferno/lib/<app>.tsv` |
+| **Property** | `appl/wm/property.b` | `/mnt/property` | `/tmp/property.addr` | `19940–19949` | `/usr/inferno/lib/property_{history,adj}.tsv` |
+| *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19950–19959` | `/usr/inferno/lib/<app>.tsv` |
 
 > **Single source of truth for market/FX data:** `wm/vtstock` is the market-data daemon—it fetches live `VT` quotes and ECB `NZD → USD/EUR/GBP` rates, exposes `/mnt/vt/price` and `/mnt/vt/rates`, and caches FX rates to `/usr/inferno/lib/fx_rates.tsv`. Other apps (like `wm/networth`) read `/mnt/vt/rates` over 9P and fall back to `/usr/inferno/lib/fx_rates.tsv` when `wm/vtstock` is closed.
 
