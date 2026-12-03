@@ -1,6 +1,6 @@
 # Building 9P/Styx Finance Apps in `inferno64sdl`
 
-This guide documents the architecture, conventions, and hard-won concurrency rules for creating new apps in the **Finance** group (`wm/sheet`, `wm/vtstock`, `wm/networth`, `wm/fire`, and future apps) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
+This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/sheet`, `wm/vtstock`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
 
 ---
 
@@ -25,6 +25,14 @@ Each Finance app is a self-contained Limbo GUI app that:
 | *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19960–19969` | `/usr/inferno/lib/<app>.tsv` |
 
 > **Single source of truth for market/FX data:** `wm/vtstock` is the market-data daemon—it fetches live `VT` quotes and ECB `NZD → USD/EUR/GBP` rates, exposes `/mnt/vt/price` and `/mnt/vt/rates`, and caches FX rates to `/usr/inferno/lib/fx_rates.tsv`. Other apps (like `wm/networth`) read `/mnt/vt/rates` over 9P and fall back to `/usr/inferno/lib/fx_rates.tsv` when `wm/vtstock` is closed.
+
+### Cross-App 9P Data Flows
+
+- **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
+- **`wm/property` (`/mnt/property`) → `wm/networth`**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth.
+- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/sheet`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals synced into a `Spending` tab in `wm/sheet` via **Sync Sheet** (in `wm/spend`) or **Sync Spend** (in `wm/sheet`).
+- **`wm/sheet` (`/mnt/sheet`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P.
+- **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ---
 
@@ -128,7 +136,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
      #!/dis/sh.dis
      wm/<app>
      ```
-4. **Add to the Finance menu** in `lib/wmsetup`:
+4. **Add to the Finance menu** in `lib/wmsetup` and to `Apps/!Finance/!Run`:
    ```sh
    menu Finance			'<Display Name>'	{wmapp /Apps/!<App>}
    ```
