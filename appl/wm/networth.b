@@ -174,6 +174,7 @@ fx_loading := 0;
 status_msg := "Mounted /mnt/networth";
 tmp_counter := 0;
 fxc: chan of ref FxMsg;
+fxreqc: chan of int;
 
 # Modal dialog state (Add / Edit Entry)
 dlg_open := 0;		# 0=closed, 1=add, 2=edit
@@ -218,6 +219,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	sys->pctl(Sys->NEWPGRP, nil);
 
+	# Start isolated FX daemon BEFORE opening wm/styx FDs so curl never shares
+	# or closes wm connfd, styx pipe, or TCP listener FDs.
+	fxc = chan of ref FxMsg;
+	fxreqc = chan of int;
+	fxready := chan of int;
+	spawn fx_daemon(fxready);
+	<-fxready;
+
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
 	if(draw == nil || wmclient == nil){
@@ -250,7 +259,6 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	win.onscreen("place");
 	win.startinput("kbd" :: "ptr" :: nil);
 
-	fxc = chan of ref FxMsg;
 	dlg_fields = array[7] of string;
 	r_dlg_inputs = array[7] of Rect;
 
@@ -269,6 +277,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
 			shutdown_nwfs(MOUNT_PT);
+			sys->sleep(50);
 			win.wmctl(ctl);
 			exit;
 		}
@@ -611,17 +620,27 @@ load_or_seed_data()
 	save_data(DATA_PATH);
 }
 
-# --- Live FX Rate Fetcher (Frankfurter ECB API) ---
+# --- Live FX Rate Fetcher (Frankfurter ECB API, isolated FD table) ---
 
 start_fx_fetch()
 {
-	if(fx_loading)
+	if(fx_loading || fxreqc == nil)
 		return;
 	fx_loading = 1;
-	spawn fx_worker();
+	fxreqc <-= 1;
 }
 
-fx_worker()
+fx_daemon(ready: chan of int)
+{
+	sys->pctl(Sys->FORKFD, nil);
+	ready <-= 1;
+	for(;;){
+		<-fxreqc;
+		do_fx_fetch();
+	}
+}
+
+do_fx_fetch()
 {
 	url := "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP";
 	tmp_counter++;
@@ -1332,6 +1351,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 	case c {
 	'q' or 'Q' =>
 		shutdown_nwfs(MOUNT_PT);
+		sys->sleep(50);
 		win.wmctl("exit");
 		exit;
 	'n' or 'N' =>
