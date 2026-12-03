@@ -34,9 +34,6 @@ include "draw.m";
 include "bufio.m";
 	bufio: Bufio;
 	Iobuf: import bufio;
-include "json.m";
-	json: JSON;
-	JValue: import json;
 include "daytime.m";
 	daytime: Daytime;
 	Tm: import daytime;
@@ -46,7 +43,6 @@ include "styx.m";
 include "styxservers.m";
 	styxservers: Styxservers;
 	Styxserver, Fid, Navigator, Navop: import styxservers;
-include "sh.m";
 include "tk.m";
 include "wmclient.m";
 	wmclient: Wmclient;
@@ -59,6 +55,7 @@ WmNetWorth: module
 };
 
 DATA_PATH: con "/usr/inferno/lib/networth.tsv";
+FX_CACHE:  con "/usr/inferno/lib/fx_rates.tsv";
 MOUNT_PT:  con "/mnt/networth";
 
 # Layout constants
@@ -118,11 +115,6 @@ FxRates: adt {
 	live: int;
 };
 
-FxMsg: adt {
-	rates: ref FxRates;
-	err: string;
-};
-
 FsReq: adt {
 	qpath: big;
 	offset: big;
@@ -169,12 +161,9 @@ snaps: array of ref Snapshot;
 rates: ref FxRates;
 sel_idx := -1;		# selected snapshot index (-1 = latest)
 hover_idx := -1;
-fx_loading := 0;
 vt_price_str := "";
 status_msg := "Mounted /mnt/networth";
-tmp_counter := 0;
-fxc: chan of ref FxMsg;
-fxreqc: chan of int;
+nwsrv: ref Styxserver;
 
 # Modal dialog state (Add / Edit Entry)
 dlg_open := 0;		# 0=closed, 1=add, 2=edit
@@ -198,15 +187,12 @@ init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
 	bufio = load Bufio Bufio->PATH;
-	json = load JSON JSON->PATH;
 	daytime = load Daytime Daytime->PATH;
-	if(bufio == nil || json == nil || daytime == nil){
-		sys->fprint(sys->fildes(2), "wm/networth: cannot load bufio/json/daytime\n");
+	if(bufio == nil || daytime == nil){
+		sys->fprint(sys->fildes(2), "wm/networth: cannot load bufio/daytime\n");
 		raise "fail:load";
 	}
-	json->init(bufio);
 
-	# Sensible default NZD FX rates until live ECB rates load
 	rates = ref FxRates(0.58, 0.53, 0.45, "default", 0);
 	snaps = array[0] of ref Snapshot;
 
@@ -216,14 +202,6 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 
 	sys->pctl(Sys->NEWPGRP, nil);
-
-	# Start isolated FX daemon BEFORE opening wm/styx FDs so curl never shares
-	# or closes wm connfd, styx pipe, or TCP listener FDs.
-	fxc = chan of ref FxMsg;
-	fxreqc = chan of int;
-	fxready := chan of int;
-	spawn fx_daemon(fxready);
-	<-fxready;
 
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
@@ -261,13 +239,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	r_dlg_inputs = array[7] of Rect;
 
 	(srv, navc, reqc) := start_nwfs(MOUNT_PT);
-	if(srv == nil)
-		status_msg = "Warning: /mnt/networth mount unavailable";
-	else
-		status_msg = "9P FS live at /mnt/networth — fetching ECB FX rates...";
-
-	start_fx_fetch();
-	poll_peer_9p();
+	nwsrv = srv;
+	sync_fx_rates(srv);
 	redraw(win);
 
 	prev_b := 0;
@@ -290,19 +263,6 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		changed := handle_fsreq(srv, req);
 		if(changed)
 			redraw(win);
-
-	fxm := <-fxc =>
-		fx_loading = 0;
-		poll_peer_9p();
-		if(fxm.err == nil && fxm.rates != nil){
-			rates = fxm.rates;
-			status_msg = sys->sprint("9P FS: /mnt/networth  |  FX (%s): 1 NZD = %.4f USD / %.4f EUR / %.4f GBP",
-				rates.date, rates.usd, rates.eur, rates.gbp);
-			emit_event(srv, "rates\n");
-		} else {
-			status_msg = "9P FS: /mnt/networth  |  FX offline (using fallback rates)";
-		}
-		redraw(win);
 
 	p := <-win.ctxt.ptr =>
 		if(win.pointer(*p))
@@ -620,122 +580,78 @@ load_or_seed_data()
 	save_data(DATA_PATH);
 }
 
-# --- Live FX Rate Fetcher (Frankfurter ECB API, isolated FD table) ---
+# --- FX Rates via 9P (/mnt/vt/rates) with Persistent Cache Fallback ---
 
-start_fx_fetch()
+parse_rates_file(path: string, is_live: int): ref FxRates
 {
-	if(fx_loading || fxreqc == nil)
-		return;
-	fx_loading = 1;
-	fxreqc <-= 1;
-}
-
-fx_daemon(ready: chan of int)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	ready <-= 1;
-	for(;;){
-		<-fxreqc;
-		do_fx_fetch();
-	}
-}
-
-do_fx_fetch()
-{
-	url := "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP";
-	tmp_counter++;
-	path := sys->sprint("/tmp/wmnw_fx_%d_%d.json", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil){
-		fxc <-= ref FxMsg(nil, "cannot create temp file");
-		return;
-	}
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
-	if(err != nil){
-		sys->remove(path);
-		fxc <-= ref FxMsg(nil, err);
-		return;
-	}
 	ib := bufio->open(path, Bufio->OREAD);
-	if(ib == nil){
-		sys->remove(path);
-		fxc <-= ref FxMsg(nil, "cannot open response");
-		return;
+	if(ib == nil)
+		return nil;
+	usd := 0.0;
+	eur := 0.0;
+	gbp := 0.0;
+	dt := "cached";
+	while((line := ib.gets('\n')) != nil){
+		(nf, fl) := sys->tokenize(line, " \t\r\n");
+		if(nf < 2) continue;
+		k := hd fl;
+		v := hd tl fl;
+		if(k == "#"){
+			for(l := fl; l != nil; l = tl l){
+				tok := hd l;
+				if(len tok > 5 && tok[0:5] == "date=")
+					dt = tok[5:];
+			}
+			continue;
+		}
+		case k {
+		"USD" => usd = real v;
+		"EUR" => eur = real v;
+		"GBP" => gbp = real v;
+		}
 	}
-	(jv, jerr) := json->readjson(ib);
 	ib.close();
-	sys->remove(path);
-	if(jerr != nil || jv == nil){
-		fxc <-= ref FxMsg(nil, "JSON parse error");
-		return;
-	}
-	rv := jv.get("rates");
-	if(rv == nil){
-		fxc <-= ref FxMsg(nil, "missing rates");
-		return;
-	}
-	usd := jreal(rv, "USD");
-	eur := jreal(rv, "EUR");
-	gbp := jreal(rv, "GBP");
-	dt := jstr(jv, "date");
-	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0){
-		fxc <-= ref FxMsg(nil, "invalid rates");
-		return;
-	}
-	fxc <-= ref FxMsg(ref FxRates(usd, eur, gbp, dt, 1), nil);
+	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0)
+		return nil;
+	return ref FxRates(usd, eur, gbp, dt, is_live);
 }
 
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
+save_fx_cache(fx: ref FxRates)
 {
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
+	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r664);
+	if(fd == nil)
+		return;
+	out := sys->sprint("# base=NZD date=%s\n", fx.date);
+	out += "NZD\t1.00000\n";
+	out += sys->sprint("USD\t%.5f\n", fx.usd);
+	out += sys->sprint("EUR\t%.5f\n", fx.eur);
+	out += sys->sprint("GBP\t%.5f\n", fx.gbp);
+	b := array of byte out;
+	sys->write(fd, b, len b);
+}
 
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
+sync_fx_rates(srv: ref Styxserver)
+{
+	poll_peer_9p();
+	# 1. Prefer live FX rates published by Vanguard VT over 9P (/mnt/vt/rates)
+	live := parse_rates_file("/mnt/vt/rates", 1);
+	if(live != nil){
+		rates = live;
+		save_fx_cache(rates);
+		status_msg = sys->sprint("9P: /mnt/networth <- /mnt/vt/rates (%s)  1 NZD = %.4f USD / %.4f EUR / %.4f GBP",
+			rates.date, rates.usd, rates.eur, rates.gbp);
+		emit_event(srv, "rates\n");
 		return;
 	}
-	args := "os" :: "curl" :: "-sSL" :: "--retry" :: "2" :: "--retry-delay" :: "1" :: "--max-time" :: "10" :: "-A" :: "Inferno-NetWorth/1.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
+	# 2. Fallback to last stored conversion rates on disk
+	cached := parse_rates_file(FX_CACHE, 0);
+	if(cached != nil){
+		rates = cached;
+		status_msg = sys->sprint("9P: /mnt/networth  |  FX cached (%s) — open Vanguard VT to update",
+			rates.date);
+		return;
 	}
-}
-
-jreal(obj: ref JValue, key: string): real
-{
-	if(obj == nil)
-		return 0.0;
-	v := obj.get(key);
-	if(v == nil)
-		return 0.0;
-	pick vv := v {
-	Real => return vv.value;
-	Int =>  return real vv.value;
-	* =>    return 0.0;
-	}
-}
-
-jstr(obj: ref JValue, key: string): string
-{
-	if(obj == nil)
-		return "";
-	v := obj.get(key);
-	if(v == nil)
-		return "";
-	pick vv := v {
-	String => return vv.s;
-	* =>      return "";
-	}
+	status_msg = "9P: /mnt/networth  |  FX default — open Vanguard VT for live rates";
 }
 
 read_9p_line(path: string): string
@@ -1084,7 +1000,8 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		emit_event(srv, "update\n");
 		changed = 1;
 	"refresh" =>
-		start_fx_fetch();
+		sync_fx_rates(srv);
+		changed = 1;
 	"save" =>
 		save_data(DATA_PATH);
 	"reload" =>
@@ -1247,7 +1164,7 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 		return;
 	}
 	if(in_rect(lx, ly, r_btn_fx)){
-		start_fx_fetch();
+		sync_fx_rates(srv);
 		redraw(win);
 		return;
 	}
@@ -1333,7 +1250,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		open_edit_dlg(sel_idx);
 		redraw(win);
 	'r' or 'R' =>
-		start_fx_fetch();
+		sync_fx_rates(srv);
 		redraw(win);
 	Keyboard->Left =>
 		if(sel_idx > 0){
@@ -1416,13 +1333,12 @@ draw_hero(img: ref Image, w: int)
 	tot := snap_total(s);
 
 	# Action buttons on right
-	fx_lbl := "FX";
-	if(fx_loading) fx_lbl = "FX...";
+	fx_lbl := "Sync FX";
 	fw := f_uibd.width(fx_lbl) + 20;
 	ew := f_uibd.width("Edit") + 20;
 	aw := f_uibd.width("+ Entry") + 20;
 	by := 10;
-	r_btn_fx   = draw_btn(img, w - 12 - fw, by, fx_lbl, fx_loading);
+	r_btn_fx   = draw_btn(img, w - 12 - fw, by, fx_lbl, 0);
 	r_btn_edit = draw_btn(img, r_btn_fx.min.x - 8 - ew, by, "Edit", 0);
 	r_btn_add  = draw_btn(img, r_btn_edit.min.x - 8 - aw, by, "+ Entry", 1);
 

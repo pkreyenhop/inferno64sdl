@@ -47,10 +47,19 @@ HERO_H: con 96;
 TBAR_H: con 42;
 STAT_H: con 28;
 MOUNT_PT: con "/mnt/vt";
+FX_CACHE: con "/usr/inferno/lib/fx_rates.tsv";
 
 # 9P Qid paths
-QROOT, QPRICE, QSUMMARY, QHISTORY, QCTL, QEVENT: con iota;
-VT_FS_NAMES := array[] of { "", "price", "summary", "history", "ctl", "event" };
+QROOT, QPRICE, QSUMMARY, QHISTORY, QRATES, QCTL, QEVENT: con iota;
+VT_FS_NAMES := array[] of { "", "price", "summary", "history", "rates", "ctl", "event" };
+
+FxRates: adt {
+	usd: real;	# 1 NZD in USD
+	eur: real;	# 1 NZD in EUR
+	gbp: real;	# 1 NZD in GBP
+	date: string;
+	live: int;
+};
 
 FsReq: adt {
 	qpath: big;
@@ -113,6 +122,7 @@ ChartData: adt {
 FetchMsg: adt {
 	seq: int;
 	data: ref ChartData;
+	fx: ref FxRates;
 	err: string;
 };
 
@@ -147,6 +157,7 @@ bufh := 0;
 # State
 cur_range := 0;		# 0 = 1D
 chart: ref ChartData;
+fxrates: ref FxRates;
 hover_idx := -1;
 loading := 0;
 fetch_seq := 0;
@@ -174,6 +185,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		raise "fail:load";
 	}
 	json->init(bufio);
+	fxrates = load_fx_cache();
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
 		run_selftest();
@@ -344,7 +356,7 @@ fetch_worker(seq, idx: int)
 	path := sys->sprint("/tmp/wmvt_%d_%d.json", sys->pctl(0, nil), tmp_counter);
 	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil){
-		resc <-= ref FetchMsg(seq, nil, sys->sprint("cannot create temp file: %r"));
+		resc <-= ref FetchMsg(seq, nil, nil, sys->sprint("cannot create temp file: %r"));
 		return;
 	}
 
@@ -354,13 +366,109 @@ fetch_worker(seq, idx: int)
 	fd = nil;
 	if(err != nil){
 		sys->remove(path);
-		resc <-= ref FetchMsg(seq, nil, "HTTP error: " + err);
+		resc <-= ref FetchMsg(seq, nil, nil, "HTTP error: " + err);
 		return;
 	}
 
 	(cd, perr) := parse_chart_file(path, idx);
 	sys->remove(path);
-	resc <-= ref FetchMsg(seq, cd, perr);
+
+	# Also fetch live NZD -> USD, EUR, GBP rates via Frankfurter (ECB)
+	fx := fetch_fx_rates();
+	if(fx != nil)
+		save_fx_cache(fx);
+
+	resc <-= ref FetchMsg(seq, cd, fx, perr);
+}
+
+fetch_fx_rates(): ref FxRates
+{
+	url := "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP";
+	tmp_counter++;
+	path := sys->sprint("/tmp/wmvt_fx_%d_%d.json", sys->pctl(0, nil), tmp_counter);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
+	if(fd == nil)
+		return nil;
+	donec := chan of string;
+	spawn run_curl(url, fd, donec);
+	err := <-donec;
+	fd = nil;
+	if(err != nil){
+		sys->remove(path);
+		return nil;
+	}
+	ib := bufio->open(path, Bufio->OREAD);
+	if(ib == nil){
+		sys->remove(path);
+		return nil;
+	}
+	(jv, jerr) := json->readjson(ib);
+	ib.close();
+	sys->remove(path);
+	if(jerr != nil || jv == nil)
+		return nil;
+	rv := jv.get("rates");
+	if(rv == nil)
+		return nil;
+	usd := jreal(rv, "USD");
+	eur := jreal(rv, "EUR");
+	gbp := jreal(rv, "GBP");
+	dt := "";
+	dv := jv.get("date");
+	if(dv != nil){
+		pick ds := dv { String => dt = ds.s; }
+	}
+	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0)
+		return nil;
+	return ref FxRates(usd, eur, gbp, dt, 1);
+}
+
+format_rates_tsv(fx: ref FxRates): string
+{
+	out := sys->sprint("# base=NZD date=%s\n", fx.date);
+	out += "NZD\t1.00000\n";
+	out += sys->sprint("USD\t%.5f\n", fx.usd);
+	out += sys->sprint("EUR\t%.5f\n", fx.eur);
+	out += sys->sprint("GBP\t%.5f\n", fx.gbp);
+	return out;
+}
+
+save_fx_cache(fx: ref FxRates)
+{
+	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r664);
+	if(fd == nil)
+		return;
+	b := array of byte format_rates_tsv(fx);
+	sys->write(fd, b, len b);
+}
+
+load_fx_cache(): ref FxRates
+{
+	fx := ref FxRates(0.58, 0.53, 0.45, "default", 0);
+	ib := bufio->open(FX_CACHE, Bufio->OREAD);
+	if(ib == nil)
+		return fx;
+	while((line := ib.gets('\n')) != nil){
+		(nf, fl) := sys->tokenize(line, " \t\r\n");
+		if(nf < 2) continue;
+		k := hd fl;
+		v := hd tl fl;
+		if(k == "#"){
+			for(l := fl; l != nil; l = tl l){
+				tok := hd l;
+				if(len tok > 5 && tok[0:5] == "date=")
+					fx.date = tok[5:];
+			}
+			continue;
+		}
+		case k {
+		"USD" => fx.usd = real v;
+		"EUR" => fx.eur = real v;
+		"GBP" => fx.gbp = real v;
+		}
+	}
+	ib.close();
+	return fx;
 }
 
 run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
@@ -528,13 +636,16 @@ handle_fetch_msg(win: ref Window, msg: ref FetchMsg)
 	if(msg.seq != fetch_seq)
 		return;
 	loading = 0;
+	if(msg.fx != nil)
+		fxrates = msg.fx;
 	if(msg.err != nil || msg.data == nil){
 		status_msg = "Error: " + msg.err;
 	} else {
 		chart = msg.data;
 		hover_idx = -1;
-		status_msg = sys->sprint("9P: /mnt/vt  |  %d pts (%s) — Hover chart, keys 1-8",
-			len chart.pts, RANGES[chart.range_idx].title);
+		status_msg = sys->sprint("9P: /mnt/vt  |  %d pts (%s)  |  NZD: %.4f USD / %.4f EUR / %.4f GBP",
+			len chart.pts, RANGES[chart.range_idx].title,
+			fxrates.usd, fxrates.eur, fxrates.gbp);
 		emit_event(vtsrv, "update\n");
 	}
 	redraw(win);
@@ -1000,6 +1111,7 @@ render_vt_file(q: int): string
 	if(chart == nil){
 		if(q == QPRICE) return "0.00\n";
 		if(q == QSUMMARY) return "symbol\tVT\nstatus\tloading\n";
+		if(q == QRATES) return format_rates_tsv(fxrates);
 		return "";
 	}
 	base := period_baseline(chart);
@@ -1027,6 +1139,8 @@ render_vt_file(q: int): string
 		for(i := 0; i < len chart.pts; i++)
 			out += sys->sprint("%d\t%.2f\t%bd\n", chart.pts[i].ts, chart.pts[i].close, chart.pts[i].vol);
 		return out;
+	QRATES =>
+		return format_rates_tsv(fxrates);
 	* =>
 		return "";
 	}
@@ -1168,7 +1282,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 			}
 			return 0;
 		}
-		if(q >= QPRICE && q <= QHISTORY){
+		if(q >= QPRICE && q <= QRATES){
 			req.rreply <-= (array of byte render_vt_file(q), nil);
 			return 0;
 		}
