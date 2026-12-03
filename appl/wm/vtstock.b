@@ -263,6 +263,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	p := <-win.ctxt.ptr =>
 		if(win.pointer(*p))
 			continue;
+		if(win.image == nil)
+			continue;
 		lx := p.xy.x - win.image.r.min.x;
 		ly := p.xy.y - win.image.r.min.y;
 		b := p.buttons;

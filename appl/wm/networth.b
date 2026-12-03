@@ -115,6 +115,11 @@ FxRates: adt {
 	live: int;
 };
 
+FxSyncMsg: adt {
+	fx: ref FxRates;
+	vt_price: string;
+};
+
 FsReq: adt {
 	qpath: big;
 	offset: big;
@@ -164,6 +169,7 @@ hover_idx := -1;
 vt_price_str := "";
 status_msg := "Mounted /mnt/networth";
 nwsrv: ref Styxserver;
+fxsyncc: chan of ref FxSyncMsg;
 
 # Modal dialog state (Add / Edit Entry)
 dlg_open := 0;		# 0=closed, 1=add, 2=edit
@@ -237,11 +243,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	dlg_fields = array[7] of string;
 	r_dlg_inputs = array[7] of Rect;
+	fxsyncc = chan of ref FxSyncMsg;
+
+	# Load cached FX immediately (local disk, non-blocking) and draw first frame right away
+	cached := parse_rates_file(FX_CACHE, 0);
+	if(cached != nil){
+		rates = cached;
+		status_msg = sys->sprint("9P: /mnt/networth  |  FX cached (%s) — syncing /mnt/vt/rates...", rates.date);
+	} else {
+		status_msg = "9P: /mnt/networth  |  Syncing /mnt/vt/rates...";
+	}
+	redraw(win);
 
 	(srv, navc, reqc) := start_nwfs(MOUNT_PT);
 	nwsrv = srv;
-	sync_fx_rates(srv);
-	redraw(win);
+	spawn sync_fx_worker(400);
 
 	prev_b := 0;
 	for(;;) alt {
@@ -264,8 +280,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		if(changed)
 			redraw(win);
 
+	fxm := <-fxsyncc =>
+		apply_fx_sync(srv, fxm);
+		redraw(win);
+
 	p := <-win.ctxt.ptr =>
 		if(win.pointer(*p))
+			continue;
+		if(win.image == nil)
 			continue;
 		lx := p.xy.x - win.image.r.min.x;
 		ly := p.xy.y - win.image.r.min.y;
@@ -630,20 +652,29 @@ save_fx_cache(fx: ref FxRates)
 	sys->write(fd, b, len b);
 }
 
-sync_fx_rates(srv: ref Styxserver)
+sync_fx_worker(delay_ms: int)
 {
-	poll_peer_9p();
-	# 1. Prefer live FX rates published by Vanguard VT over 9P (/mnt/vt/rates)
+	if(delay_ms > 0)
+		sys->sleep(delay_ms);
+	vtp := read_9p_line("/mnt/vt/price");
+	if(vtp == "0.00")
+		vtp = "";
 	live := parse_rates_file("/mnt/vt/rates", 1);
-	if(live != nil){
-		rates = live;
+	fxsyncc <-= ref FxSyncMsg(live, vtp);
+}
+
+apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
+{
+	if(msg.vt_price != "")
+		vt_price_str = msg.vt_price;
+	if(msg.fx != nil){
+		rates = msg.fx;
 		save_fx_cache(rates);
 		status_msg = sys->sprint("9P: /mnt/networth <- /mnt/vt/rates (%s)  1 NZD = %.4f USD / %.4f EUR / %.4f GBP",
 			rates.date, rates.usd, rates.eur, rates.gbp);
 		emit_event(srv, "rates\n");
 		return;
 	}
-	# 2. Fallback to last stored conversion rates on disk
 	cached := parse_rates_file(FX_CACHE, 0);
 	if(cached != nil){
 		rates = cached;
@@ -652,6 +683,11 @@ sync_fx_rates(srv: ref Styxserver)
 		return;
 	}
 	status_msg = "9P: /mnt/networth  |  FX default — open Vanguard VT for live rates";
+}
+
+sync_fx_rates(nil: ref Styxserver)
+{
+	spawn sync_fx_worker(0);
 }
 
 read_9p_line(path: string): string
