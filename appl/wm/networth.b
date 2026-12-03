@@ -60,7 +60,6 @@ WmNetWorth: module
 
 DATA_PATH: con "/usr/inferno/lib/networth.tsv";
 MOUNT_PT:  con "/mnt/networth";
-ADDR_FILE: con "/tmp/networth.addr";
 
 # Layout constants
 HERO_H: con 72;
@@ -192,8 +191,6 @@ r_dlg_inputs: array of Rect;
 # 9P/Styx server state
 evwaiters: list of ref Tmsg.Read;
 evqueue: list of string;
-listen_cfd: ref Sys->FD;
-tcp_cfds: list of ref Sys->FD;
 fs_closing := 0;
 
 init(ctxt: ref Draw->Context, argv: list of string)
@@ -1083,45 +1080,6 @@ mount_nwfs(fd: ref Sys->FD, mountpt: string)
 		sys->fprint(sys->fildes(2), "wm/networth: mount %s failed: %r\n", mountpt);
 }
 
-listen_nwfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
-{
-	ok := -1;
-	c: Sys->Connection;
-	bound := "";
-	for(port := 19920; port < 19940; port++){
-		addr := sys->sprint("tcp!127.0.0.1!%d", port);
-		(ok, c) = sys->announce(addr);
-		if(ok >= 0){
-			bound = addr;
-			break;
-		}
-	}
-	if(ok < 0)
-		return;
-	afd := sys->create(ADDR_FILE, Sys->OWRITE, 8r664);
-	if(afd != nil)
-		sys->fprint(afd, "%s\n", bound);
-	listen_cfd = c.cfd;
-	for(;;){
-		(lok, nc) := sys->listen(c);
-		if(lok < 0 || fs_closing)
-			return;
-		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
-		if(dfd == nil)
-			continue;
-		if(fs_closing){
-			if(nc.cfd != nil) sys->fprint(nc.cfd, "hangup");
-			dfd = nil;
-			return;
-		}
-		if(nc.cfd != nil)
-			tcp_cfds = nc.cfd :: tcp_cfds;
-		(tchan, srv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
-		dfd = nil;
-		spawn styx_loop(tchan, srv, reqc);
-	}
-}
-
 start_nwfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 {
 	styx = load Styx Styx->PATH;
@@ -1141,24 +1099,12 @@ start_nwfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsR
 	fds[0] = nil;
 	spawn styx_loop(tchan, srv, reqc);
 	spawn mount_nwfs(fds[1], mountpt);
-	spawn listen_nwfs(navc, reqc);
 	return (srv, navc, reqc);
 }
 
 shutdown_nwfs(mountpt: string)
 {
 	fs_closing = 1;
-	sys->remove(ADDR_FILE);
-	if(listen_cfd != nil){
-		sys->fprint(listen_cfd, "hangup");
-		listen_cfd = nil;
-	}
-	for(l := tcp_cfds; l != nil; l = tl l){
-		cfd := hd l;
-		if(cfd != nil)
-			sys->fprint(cfd, "hangup");
-	}
-	tcp_cfds = nil;
 	sys->unmount(nil, mountpt);
 }
 
