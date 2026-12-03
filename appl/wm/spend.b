@@ -1943,7 +1943,15 @@ run_selftest()
 	assert_cls("MOD SALARIES | DIRECT CREDIT | ", 10000.0, "Income", "income");
 	assert_cls("FRM 1394-0514809-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
 	assert_cls("FRM 0584-0175890-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
+	assert_cls("From 0584-0175890-01 | DIRECT CREDIT | ", 500.0, "Income", "income");
+	assert_cls("FRM 0584-0175890-02 | DIRECT CREDIT | ", 5000.0, "Internal Transfer / Savings", "transfer");
 	assert_cls("TO 1394-0514809-01 | TRANSFER | ", -500.0, "Internal Transfer / Savings", "transfer");
+	assert_cls("37 BLACKS ROA - INITIO HAMILTON NZL | PURCHASES | ", -130.53, "Excluded (DCC / ORC / MyRent)", "excluded");
+	assert_cls("PAYMENT RECEIVED THANK YOU NZL |  | ", 95.0, "CC Payment", "transfer");
+	assert_cls("SMZ*Dunedin Dental Caa Dunedin OTA | PURCHASES | ", -350.0, "Health, Pharmacy & Dental", "expense");
+	assert_cls("AA HEAD OFFICE AUCKLAND NZL | PURCHASES | ", -59.60, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("Z Vivian St Wellington NZL | PURCHASES | ", -62.12, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("ANTHROPIC* CLAUDE SUB SAN FRANCISCO CA | PURCHASES | ", -40.0, "Subscriptions & Digital", "expense");
 	assert_cls("GERMANY | TRANSFER | ", -100.0, "Other / Misc", "expense");
 	assert_cls("REWE MARKT BERLIN DEU | VISA ", -45.0, "Travel & Holidays", "expense");
 	assert_cls("PAK N SAVE FUEL PETONE | EFTPOS | ", -95.0, "Transport, Fuel & Vehicle", "expense");
