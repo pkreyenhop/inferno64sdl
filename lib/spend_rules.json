@@ -17,6 +17,7 @@
       "category": "Internal Transfer / Savings",
       "type": "transfer",
       "match_any": ["0000-0000001", "0000-0000002", "WESTPAC BONUS SAVER"],
+      "exclude_any": ["FRM 0000-0000002"],
       "notes": "Internal transfers between own bank accounts"
     },
     {
@@ -41,7 +42,8 @@
       "amount_sign": "positive",
       "match_any": [
         "SALARY", "EMPLOYER PAYROLL", "TRANSFERWISE", "ACCOUNT HOLDER",
-        "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT"
+        "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT",
+        "FRM 0000-0000002"
       ],
       "notes": "Salaries and external credits (positive amounts only)"
     },
