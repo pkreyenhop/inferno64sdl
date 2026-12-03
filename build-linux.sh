@@ -75,7 +75,7 @@ fi
 BIN_DIR="$ROOT/Linux/$objtype/bin"
 export PATH="$BIN_DIR:$PATH"
 
-mkdir -p "$ROOT/mnt/sheet" "$ROOT/tmp"
+mkdir -p "$ROOT/mnt/sheet" "$ROOT/mnt/networth" "$ROOT/tmp"
 
 if [ "$FORCE_MK" -eq 1 ] || [ ! -x "$BIN_DIR/mk" ]; then
     echo "==> Bootstrapping mk for Linux/$objtype..."
