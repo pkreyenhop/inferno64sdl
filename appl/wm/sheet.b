@@ -3128,13 +3128,15 @@ SHEET_ADDR_FILE: con "/tmp/sheet.addr";
 listen_cfd: ref Sys->FD;
 tcp_cfds: list of ref Sys->FD;
 fs_closing := 0;
+sheet_bound_addr := "";
+listen_donec: chan of int;
 
 listen_sheetfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 {
 	ok := -1;
 	c: Sys->Connection;
 	bound_addr := "";
-	for(port := 19900; port < 19920; port++){
+	for(port := 19900; port < 19910; port++){
 		addr := sys->sprint("tcp!127.0.0.1!%d", port);
 		(ok, c) = sys->announce(addr);
 		if(ok >= 0){
@@ -3142,16 +3144,21 @@ listen_sheetfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 			break;
 		}
 	}
-	if(ok < 0)
+	if(ok < 0){
+		if(listen_donec != nil) listen_donec <-= 1;
 		return;
+	}
+	sheet_bound_addr = bound_addr;
 	afd := sys->create(SHEET_ADDR_FILE, Sys->OWRITE, 8r664);
 	if(afd != nil)
 		sys->fprint(afd, "%s\n", bound_addr);
 	listen_cfd = c.cfd;
 	for(;;){
 		(lok, nc) := sys->listen(c);
-		if(lok < 0 || fs_closing)
+		if(lok < 0 || fs_closing){
+			if(listen_donec != nil) listen_donec <-= 1;
 			return;
+		}
 		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
 		if(dfd == nil)
 			continue;
@@ -3159,6 +3166,7 @@ listen_sheetfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 			if(nc.cfd != nil)
 				sys->fprint(nc.cfd, "hangup");
 			dfd = nil;
+			if(listen_donec != nil) listen_donec <-= 1;
 			return;
 		}
 		if(nc.cfd != nil)
@@ -3173,6 +3181,12 @@ shutdown_sheetfs(mountpt: string)
 {
 	fs_closing = 1;
 	sys->remove(SHEET_ADDR_FILE);
+	if(sheet_bound_addr != ""){
+		sys->dial(sheet_bound_addr, nil);
+		if(listen_donec != nil)
+			<-listen_donec;
+		sheet_bound_addr = "";
+	}
 	if(listen_cfd != nil){
 		sys->fprint(listen_cfd, "hangup");
 		listen_cfd = nil;
@@ -3212,6 +3226,8 @@ start_sheetfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref 
 	spawn styx_loop(tchan, srv, reqc);
 	# Mount asynchronously so the main alt loop can service Tattach's Navop.Stat
 	spawn mount_sheetfs(fds[1], mountpt);
+	listen_donec = chan of int;
+	spawn listen_sheetfs(navc, reqc);
 	return (srv, navc, reqc);
 }
 
@@ -3335,7 +3351,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 
 	# Start on 'Inputs and quick look outputs' if present, else sheet 0
 	cur_sheet := findsheet(book, "Inputs and quick look outputs");

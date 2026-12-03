@@ -47,6 +47,7 @@ HERO_H: con 96;
 TBAR_H: con 42;
 STAT_H: con 28;
 MOUNT_PT: con "/mnt/vt";
+VT_ADDR_FILE: con "/tmp/vt.addr";
 FX_CACHE: con "/usr/inferno/lib/fx_rates.tsv";
 
 # 9P Qid paths
@@ -168,6 +169,11 @@ fetchreqc: chan of (int, int);
 vtsrv: ref Styxserver;
 evwaiters: list of ref Tmsg.Read;
 evqueue: list of string;
+vt_closing := 0;
+vt_bound_addr := "";
+vt_listen_donec: chan of int;
+vt_listen_cfd: ref Sys->FD;
+vt_tcp_cfds: list of ref Sys->FD;
 
 # Hit rects
 r_range_btns: array of Rect;
@@ -192,7 +198,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 
 	# Isolated curl daemon BEFORE wm/styx FDs so curl never shares styx/wm channels
 	resc = chan of ref FetchMsg;
@@ -242,7 +248,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
-			sys->unmount(nil, MOUNT_PT);
+			shutdown_vtfs(MOUNT_PT);
 			sys->sleep(50);
 			win.wmctl(ctl);
 			exit;
@@ -707,7 +713,7 @@ handle_key(win: ref Window, c: int)
 {
 	case c {
 	'q' or 'Q' =>
-		sys->unmount(nil, MOUNT_PT);
+		shutdown_vtfs(MOUNT_PT);
 		sys->sleep(50);
 		win.wmctl("exit");
 		exit;
@@ -1340,6 +1346,73 @@ mount_vtfs(fd: ref Sys->FD, mountpt: string)
 		sys->fprint(sys->fildes(2), "wm/vtstock: mount %s failed: %r\n", mountpt);
 }
 
+listen_vtfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
+{
+	ok := -1;
+	c: Sys->Connection;
+	bound := "";
+	for(port := 19910; port < 19920; port++){
+		addr := sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, c) = sys->announce(addr);
+		if(ok >= 0){
+			bound = addr;
+			break;
+		}
+	}
+	if(ok < 0){
+		if(vt_listen_donec != nil) vt_listen_donec <-= 1;
+		return;
+	}
+	vt_bound_addr = bound;
+	afd := sys->create(VT_ADDR_FILE, Sys->OWRITE, 8r664);
+	if(afd != nil)
+		sys->fprint(afd, "%s\n", bound);
+	vt_listen_cfd = c.cfd;
+	for(;;){
+		(lok, nc) := sys->listen(c);
+		if(lok < 0 || vt_closing){
+			if(vt_listen_donec != nil) vt_listen_donec <-= 1;
+			return;
+		}
+		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
+		if(dfd == nil)
+			continue;
+		if(vt_closing){
+			if(nc.cfd != nil) sys->fprint(nc.cfd, "hangup");
+			dfd = nil;
+			if(vt_listen_donec != nil) vt_listen_donec <-= 1;
+			return;
+		}
+		if(nc.cfd != nil)
+			vt_tcp_cfds = nc.cfd :: vt_tcp_cfds;
+		(tchan, srv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
+		dfd = nil;
+		spawn styx_loop(tchan, srv, reqc);
+	}
+}
+
+shutdown_vtfs(mountpt: string)
+{
+	vt_closing = 1;
+	sys->remove(VT_ADDR_FILE);
+	if(vt_bound_addr != ""){
+		sys->dial(vt_bound_addr, nil);
+		if(vt_listen_donec != nil)
+			<-vt_listen_donec;
+		vt_bound_addr = "";
+	}
+	if(vt_listen_cfd != nil){
+		sys->fprint(vt_listen_cfd, "hangup");
+		vt_listen_cfd = nil;
+	}
+	for(l := vt_tcp_cfds; l != nil; l = tl l){
+		cfd := hd l;
+		if(cfd != nil) sys->fprint(cfd, "hangup");
+	}
+	vt_tcp_cfds = nil;
+	sys->unmount(nil, mountpt);
+}
+
 start_vtfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 {
 	styx = load Styx Styx->PATH;
@@ -1357,6 +1430,8 @@ start_vtfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsR
 	fds[0] = nil;
 	spawn styx_loop(tchan, srv, reqc);
 	spawn mount_vtfs(fds[1], mountpt);
+	vt_listen_donec = chan of int;
+	spawn listen_vtfs(navc, reqc);
 	return (srv, navc, reqc);
 }
 

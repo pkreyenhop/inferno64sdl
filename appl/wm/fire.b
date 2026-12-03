@@ -153,15 +153,26 @@ get_sheet_addr(): string
 
 connect_worker(force: int, donec: chan of (int, string))
 {
-	# In shared wm/wm namespace, /mnt/sheet is mounted directly by wm/sheet.
-	# Retry on startup while wm/sheet loads its .ods workbook.
+	if(!force && readfile(MNT + "/index") != nil){
+		donec <-= (1, nil);
+		return;
+	}
 	tries := 1;
 	if(!force)
-		tries = 25;
+		tries = 15;
 	for(i := 0; i < tries; i++){
-		if(readfile(MNT + "/index") != nil){
-			donec <-= (1, nil);
-			return;
+		addr := readfile(ADDR_FILE);
+		if(len addr > 0){
+			sys->unmount(nil, MNT);
+			(ok, c) := sys->dial(addr, nil);
+			if(ok >= 0){
+				if(sys->mount(c.dfd, nil, MNT, Sys->MREPL, nil) >= 0){
+					if(readfile(MNT + "/index") != nil){
+						donec <-= (1, nil);
+						return;
+					}
+				}
+			}
 		}
 		if(i + 1 < tries)
 			sys->sleep(400);
@@ -474,7 +485,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	tkclient = load Tkclient Tkclient->PATH;
 	math = load Math Math->PATH;
 
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 	tkclient->init();
 	if(ctxt == nil)
 		ctxt = tkclient->makedrawcontext();
@@ -521,6 +532,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	s = <-top.wreq or
 	s = <-titlectl =>
 		if(s == "exit"){
+			sys->unmount(nil, MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
 		}
