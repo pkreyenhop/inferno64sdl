@@ -778,14 +778,13 @@ render_file(q: int): string
 		out += sys->sprint("property\t%.0f\t%.1f\n", prop, prop_pct);
 		return out;
 	QMILESTONES =>
-		out := "# milestone\ttarget_nzd\tcurrent_nzd\tpct\tstatus\n";
+		out := "# milestone\ttarget_nzd\tcurrent_nzd\tgap_nzd\tstatus\n";
 		for(i := 0; i < 4; i++){
 			(mname, mtgt) := milestone_nzd(i);
-			pct := 0.0;
-			if(mtgt > 0.0) pct = (tot / mtgt) * 100.0;
+			gap := mtgt - tot;
 			st := "in_progress";
 			if(tot >= mtgt) st = "achieved";
-			out += sys->sprint("%s\t%.0f\t%.0f\t%.1f\t%s\n", mname, mtgt, tot, pct, st);
+			out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%s\n", mname, mtgt, tot, gap, st);
 		}
 		return out;
 	QRATES =>
@@ -1517,19 +1516,18 @@ draw_milestones_card(img: ref Image, r: Rect)
 
 	for(i := 0; i < 4; i++){
 		(mname, mtgt) := milestone_nzd(i);
-		pct := 0.0;
-		if(mtgt > 0.0) pct = (tot / mtgt) * 100.0;
+		gap := mtgt - tot;
 		done := (tot >= mtgt);
 
 		# Left label: milestone + target in NZD
 		mlbl := sys->sprint("%s (%s)", mname, fmt_short_nzd(mtgt));
 		img.text((bx, y), c_ink, (0, 0), f_smbd, mlbl);
 
-		# Right label: percentage or DONE
-		rlbl := sys->sprint("%.1f%%", pct);
+		# Right label: NZD gap to goal (or surplus if achieved)
+		rlbl := fmt_nzd(gap) + " to go";
 		rcol := c_blue;
 		if(done){
-			rlbl = sys->sprint("ACHIEVED (%.0f%%)", pct);
+			rlbl = "ACHIEVED (+" + fmt_nzd(tot - mtgt) + ")";
 			rcol = c_green;
 		}
 		rw := f_smbd.width(rlbl);
