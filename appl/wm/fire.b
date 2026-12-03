@@ -261,6 +261,26 @@ refresh_outputs(top: ref Tk->Toplevel)
 	emit_fire_event(firesrv, "update\n");
 }
 
+watch_sheet_events(evc: chan of string)
+{
+	fd := sys->open(MNT + "/event", Sys->OREAD);
+	if(fd == nil){
+		evc <-= "eof";
+		return;
+	}
+	buf := array[256] of byte;
+	for(;;){
+		n := sys->read(fd, buf, len buf);
+		if(n <= 0){
+			evc <-= "eof";
+			return;
+		}
+		s := string buf[0:n];
+		if(len s >= 6 && (s[0:6] == "recalc" || s[0:4] == "load" || s[0:4] == "set "))
+			evc <-= s;
+	}
+}
+
 load_from_sheet(top: ref Tk->Toplevel, save_orig: int)
 {
 	if(!connected)
@@ -508,6 +528,8 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	firesrv = srv;
 
 	connc := chan of (int, string);
+	sheet_evc := chan of string;
+	ev_watching := 0;
 	start_connect(top, 0, connc);
 
 	for(;;) alt{
@@ -521,8 +543,25 @@ init(ctxt: ref Draw->Context, nil: list of string)
 		last_err = cerr;
 		if(connected){
 			load_from_sheet(top, 1);
+			if(!ev_watching){
+				ev_watching = 1;
+				spawn watch_sheet_events(sheet_evc);
+			}
 		}else{
 			refresh_outputs(top);
+		}
+	ev := <-sheet_evc =>
+		if(ev == "eof"){
+			ev_watching = 0;
+		}else if(connected){
+		DrainEv:
+			for(;;) alt{
+			e2 := <-sheet_evc =>
+				if(e2 == "eof"){ ev_watching = 0; break DrainEv; }
+			* =>
+				break DrainEv;
+			}
+			load_from_sheet(top, 0);
 		}
 	s := <-top.ctxt.kbd =>
 		tk->keyboard(top, s);

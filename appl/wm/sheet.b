@@ -1856,14 +1856,14 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 		img.draw(bar_r, c_hdr, nil, (0, 0));
 	img.draw(Rect((0, BAR_H - 1), (w, BAR_H)), c_grid, nil, (0, 0));
 
-	# Right-aligned Sync Spend, Open, and Save buttons
+	# Right-aligned Sync 9P, Open, and Save buttons
 	by := (BAR_H - 26) / 2;
 	sw := uifont.width("Save") + 20;
 	ow := uifont.width("Open") + 20;
-	spw := uifont.width("Sync Spend") + 20;
+	spw := uifont.width("Sync 9P") + 20;
 	r_save = draw_bar_btn(img, w - 8 - sw, by, "Save", dlg_mode == 2);
 	r_open = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
-	r_syncspend = draw_bar_btn(img, r_open.min.x - 6 - spw, by, "Sync Spend", 0);
+	r_syncspend = draw_bar_btn(img, r_open.min.x - 6 - spw, by, "Sync 9P", 0);
 
 	max_tw := r_syncspend.min.x - 16;
 	if(max_tw < 40) max_tw = 40;
@@ -3068,6 +3068,9 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 					cur_sheet = 0;
 				emit_event(srv, "load\n");
 				dirty = 1;
+			"sync" =>
+				if(syncc != nil)
+					spawn sync_9p_worker(0, syncc);
 			* =>
 				req.wreply <-= (0, "unknown ctl command");
 				return (b, cur_sheet, 0);
@@ -3233,42 +3236,156 @@ start_sheetfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref 
 	return (srv, navc, reqc);
 }
 
-sync_spend_from_9p(b: ref Book, srv: ref Styxserver): string
+Sync9pMsg: adt {
+	have_nw: int;
+	inv: string;
+	ks_p: string;
+	ks_b: string;
+	nw_src: string;
+	have_sp: int;
+	spend: string;
+};
+
+syncc: chan of ref Sync9pMsg;
+
+read_small_file(path: string): string
 {
-	addr := "";
-	afd := sys->open("/tmp/spend.addr", Sys->OREAD);
-	if(afd != nil){
-		ab := array[128] of byte;
-		n := sys->read(afd, ab, len ab);
-		if(n > 0) addr = trim(string ab[0:n]);
-	}
-	if(addr == "")
-		return "Spending app not running (/tmp/spend.addr not found)";
-	sys->unmount(nil, "/mnt/spend");
-	(ok, c) := sys->dial(addr, nil);
-	if(ok < 0)
-		return sys->sprint("cannot dial /mnt/spend: %r");
-	if(sys->mount(c.dfd, nil, "/mnt/spend", Sys->MREPL, nil) < 0)
-		return sys->sprint("cannot mount /mnt/spend: %r");
-	fd := sys->open("/mnt/spend/annual_spend", Sys->OREAD);
+	fd := sys->open(path, Sys->OREAD);
 	if(fd == nil)
-		return "cannot read /mnt/spend/annual_spend";
-	vb := array[64] of byte;
-	vn := sys->read(fd, vb, len vb);
-	if(vn <= 0)
-		return "empty /mnt/spend/annual_spend";
-	val := trim(string vb[0:vn]);
-	if(real val <= 0.0)
-		return "Load CSV in Spending app first (annual_spend = 0)";
-	for(l := b.names; l != nil; l = tl l){
-		nr := hd l;
-		if(nr.name == "annual_spend" && nr.sheetidx >= 0){
-			commit_cell(b, nr.sheetidx, nr.row, nr.col, val, 1);
-			emit_event(srv, "recalc\n");
-			return "Synced annual_spend = $" + val + " from /mnt/spend";
+		return "";
+	buf := array[4096] of byte;
+	n := sys->read(fd, buf, len buf);
+	if(n <= 0)
+		return "";
+	return string buf[0:n];
+}
+
+parse_nw_components(txt: string): (int, string, string, string)
+{
+	inv := ""; ks_p := ""; ks_b := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0 || ln[0] == '#')
+			continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			k := tolower(trim(hd flds));
+			v := trim(hd tl flds);
+			if(k == "investments") inv = v;
+			else if(k == "kiwisaver peter") ks_p = v;
+			else if(k == "kiwisaver babette") ks_b = v;
 		}
 	}
-	return "Named cell 'annual_spend' not found in workbook";
+	if(inv != "" && ks_p != "" && ks_b != "")
+		return (1, inv, ks_p, ks_b);
+	return (0, "", "", "");
+}
+
+parse_nw_tsv_fallback(path: string): (int, string, string, string)
+{
+	txt := read_small_file(path);
+	if(txt == "")
+		return (0, "", "", "");
+	last := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln > 0 && ln[0] != '#')
+			last = ln;
+	}
+	if(last == "")
+		return (0, "", "", "");
+	# date\tks_peter\tks_babette\temergency\tinvestments\tinv_property\thome\ttotal
+	(nf, flds) := sys->tokenize(last, "\t");
+	if(nf < 5)
+		return (0, "", "", "");
+	flds = tl flds; # skip date
+	ks_p := trim(hd flds); flds = tl flds;
+	ks_b := trim(hd flds); flds = tl flds;
+	flds = tl flds; # skip emergency
+	inv := trim(hd flds);
+	if(inv != "" && ks_p != "" && ks_b != "")
+		return (1, inv, ks_p, ks_b);
+	return (0, "", "", "");
+}
+
+sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
+{
+	if(delay_ms > 0)
+		sys->sleep(delay_ms);
+
+	have_nw := 0; inv := ""; ks_p := ""; ks_b := ""; nw_src := "";
+	nwaddr := trim(read_small_file("/tmp/networth.addr"));
+	if(nwaddr != ""){
+		sys->unmount(nil, "/mnt/networth");
+		(ok, c) := sys->dial(nwaddr, nil);
+		if(ok >= 0 && sys->mount(c.dfd, nil, "/mnt/networth", Sys->MREPL, nil) >= 0){
+			(have_nw, inv, ks_p, ks_b) = parse_nw_components(read_small_file("/mnt/networth/components"));
+			if(have_nw) nw_src = "/mnt/networth";
+		}
+	}
+	if(!have_nw){
+		(have_nw, inv, ks_p, ks_b) = parse_nw_tsv_fallback("/usr/inferno/lib/networth.tsv");
+		if(have_nw) nw_src = "networth.tsv";
+	}
+
+	have_sp := 0; spend := "";
+	spaddr := trim(read_small_file("/tmp/spend.addr"));
+	if(spaddr != ""){
+		sys->unmount(nil, "/mnt/spend");
+		(ok2, c2) := sys->dial(spaddr, nil);
+		if(ok2 >= 0 && sys->mount(c2.dfd, nil, "/mnt/spend", Sys->MREPL, nil) >= 0){
+			val := trim(read_small_file("/mnt/spend/annual_spend"));
+			if(val != "" && real val > 0.0){
+				have_sp = 1;
+				spend = val;
+			}
+		}
+	}
+
+	outc <-= ref Sync9pMsg(have_nw, inv, ks_p, ks_b, nw_src, have_sp, spend);
+}
+
+apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, string)
+{
+	changed := 0;
+	parts := "";
+	if(msg.have_nw){
+		psi := -1;
+		for(i := 0; i < len b.sheets; i++){
+			if(tolower(trim(b.sheets[i].name)) == "playground"){
+				psi = i;
+				break;
+			}
+		}
+		if(psi >= 0){
+			# E4 = Investments, F4 = Kiwisaver Peter, G4 = Kiwisaver Babette
+			commit_cell(b, psi, 3, 4, msg.inv, 0);
+			commit_cell(b, psi, 3, 5, msg.ks_p, 0);
+			commit_cell(b, psi, 3, 6, msg.ks_b, 0);
+			changed = 1;
+			parts = sys->sprint("Playground E4:G4 ($%s/$%s/$%s from %s)", msg.inv, msg.ks_p, msg.ks_b, msg.nw_src);
+		}
+	}
+	if(msg.have_sp){
+		for(l := b.names; l != nil; l = tl l){
+			nr := hd l;
+			if(nr.name == "annual_spend" && nr.sheetidx >= 0){
+				commit_cell(b, nr.sheetidx, nr.row, nr.col, msg.spend, 0);
+				changed = 1;
+				if(parts != "") parts += " + ";
+				parts += "annual_spend=$" + msg.spend;
+				break;
+			}
+		}
+	}
+	if(changed){
+		recalc(b);
+		emit_event(srv, "recalc\n");
+		return (1, "Synced " + parts);
+	}
+	return (0, "No 9P peers ready (start Net Worth or Spending)");
 }
 
 ensure_visible(win: ref Window, sh: ref Sheet)
@@ -3438,7 +3555,17 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	redraw(win, book, cur_sheet, editing, editbuf, 1);
 
+	syncc = chan of ref Sync9pMsg;
+	spawn sync_9p_worker(1500, syncc);
+
 	for(;;) alt{
+	sm := <-syncc =>
+		(ch, notice) := apply_9p_sync(book, srv, sm);
+		if(ch){
+			bar_notice = notice;
+			redraw(win, book, cur_sheet, editing, editbuf, 1);
+		}
+
 	op := <-navc =>
 		handle_navop(book, op);
 
@@ -3551,12 +3678,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				}else if(!(lastb & 1)){
 					lx := mx - r.min.x;
 					ly := my - r.min.y;
-					# Check Sync Spend / Open / Save toolbar buttons first
+					# Check Sync 9P / Open / Save toolbar buttons first
 					if(ly < BAR_H && lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
 						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
 						dlg_mode = 0;
-						bar_notice = sync_spend_from_9p(book, srv);
+						bar_notice = "Syncing from /mnt/networth & /mnt/spend...";
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
+						spawn sync_9p_worker(0, syncc);
 					}else if(ly < BAR_H && lx >= r_open.min.x && lx < r_open.max.x){
 						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
 						if(dlg_mode == 1){

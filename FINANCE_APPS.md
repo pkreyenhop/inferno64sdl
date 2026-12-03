@@ -29,9 +29,10 @@ Each Finance app is a self-contained Limbo GUI app that:
 ### Cross-App 9P Data Flows
 
 - **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
-- **`wm/property` (`/mnt/property`) → `wm/networth`**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth.
-- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/sheet`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals synced into a `Spending` tab in `wm/sheet` via **Sync Sheet** (in `wm/spend`) or **Sync Spend** (in `wm/sheet`).
-- **`wm/sheet` (`/mnt/sheet`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P.
+- **`wm/property` (`/mnt/property`) → `wm/networth`**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth (preserving prior dated snapshots).
+- **`wm/networth` (`/mnt/networth`) → `wm/sheet` (`Playground!E4:G4`)**: Syncs `Investments` (`E4`), `Kiwisaver Peter` (`F4`), and `Kiwisaver Babette` (`G4`) automatically on `wm/sheet` startup (with `/usr/inferno/lib/networth.tsv` cache fallback), via the **Sync 9P** toolbar button, or via `echo sync > /mnt/sheet/ctl`, recalculating `Playground!L4` (`Total stocks`) and the full 60-year projection.
+- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/sheet`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/sheet` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Sheet**).
+- **`wm/sheet` (`/mnt/sheet`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P; `wm/fire` watches `/mnt/sheet/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/sheet` syncs or recalculates.
 - **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ---
