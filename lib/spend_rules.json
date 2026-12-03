@@ -9,7 +9,7 @@
       "priority": 1,
       "category": "Excluded (DCC / ORC / MyRent)",
       "type": "excluded",
-      "match_any": ["DUNEDIN CITY COU", "DCC", "OTAGO REGIONAL", "ORC ", "MYRENT"],
+      "match_any": ["DUNEDIN CITY COU", "DCC", "OTAGO REGIONAL", "ORC ", "MYRENT", "RENTAL PROPERTY"],
       "notes": "Separately tracked Dunedin rental property costs"
     },
     {
@@ -17,14 +17,14 @@
       "category": "Internal Transfer / Savings",
       "type": "transfer",
       "match_any": ["0000-0000001", "0000-0000002", "WESTPAC BONUS SAVER"],
-      "exclude_any": ["FRM 0000-0000002", "FRM 0000-0000001"],
+      "exclude_any": ["FRM 0000-0000002", "FROM 0000-0000002", "FRM 0000-0000001-01", "FROM 0000-0000001-01"],
       "notes": "Internal transfers between own bank accounts"
     },
     {
       "priority": 3,
       "category": "CC Payment",
       "type": "transfer",
-      "match_any": ["DIRECT DEBIT PAYMENT"],
+      "match_any": ["DIRECT DEBIT PAYMENT", "PAYMENT RECEIVED"],
       "match_all_groups": [["WESTPAC", "CREDIT CARD"]],
       "notes": "Credit card repayments (excluded to avoid double-counting)"
     },
@@ -43,7 +43,8 @@
       "match_any": [
         "SALARY", "EMPLOYER PAYROLL", "TRANSFERWISE", "ACCOUNT HOLDER",
         "GERMANY", "BMW SOLD", "MINISTRY OF DEFENCE | DIRECT CREDIT",
-        "FRM 0000-0000002", "FRM 0000-0000001"
+        "FRM 0000-0000002", "FROM 0000-0000002",
+        "FRM 0000-0000001-01", "FROM 0000-0000001-01"
       ],
       "notes": "Salaries and external credits (positive amounts only)"
     },
@@ -88,11 +89,12 @@
       "type": "expense",
       "match_any": [
         "POWERHAUS", "SNAPPER", "FUEL", "LIME*", "PAYMYPARK", "NZ TRANSPORT AGENCY",
-        "SERVICE CENTR", "VTNZ", "Z ENERGY", "BP ", "MOBIL", "CALTEX", "GULL",
+        "SERVICE CENTR", "VTNZ", "Z ENERGY", "Z VIVIAN", "Z TARANAKI", "Z SANSON",
+        "BP ", "MOBIL", "CALTEX", "GULL",
         "WAITOMO", "UBER", "CORPORATE CABS", "PARKING", "WILSON", "TYRE",
         "AUTO ", "AUTOMOTIVE", "MECHANIC", "AA ", "WOF"
       ],
-      "exclude_any": ["UBER EATS"],
+      "exclude_any": ["UBER EATS", "DENTAL"],
       "notes": "Garage/servicing (Powerhaus, Karori Service Centre), fuel, Snapper, NZTA, VTNZ, taxis, parking"
     },
     {
@@ -115,7 +117,7 @@
       "match_any": [
         "DENTA", "CHEMIST WAREHOUSE", "SOUTHERN CROSS", "UNICHEM", "PHARMACY",
         "MEDICAL", "DOCTOR", "OPTOMETRIST", "OPSM", "CLEARLY", "PHYSIO",
-        "HEALTH", "GP ", "SPEC SAVERS", "SPECSAVERS", "BARGAIN CHEMIST"
+        "HEALTH", "GP ", "SPEC SAVERS", "SPECSAVERS", "BARGAIN CHEMIST", "RADIOLOGY"
       ],
       "notes": "Dental, pharmacy, optometry, Southern Cross health insurance, and medical"
     },
@@ -138,7 +140,7 @@
       "category": "Housing, Rates & Utilities",
       "type": "expense",
       "match_any": [
-        "WGTN CITY COUNCIL", "GENESIS ENERGY", "POWERSHOP", "MERIDIAN ENERGY",
+        "WGTN CITY COUNCIL", "WELLINGTON CITY", "GENESIS ENERGY", "POWERSHOP", "MERIDIAN ENERGY",
         "2DEGREES", "PLUMBING", "ELECTRICIAN", "BUNNINGS", "MITRE 10",
         "PLACEMAKERS", "SPARK", "ONE NZ", "VODAFONE", "CONTACT ENERGY",
         "MERCURY", "RATES"
@@ -175,7 +177,7 @@
       "category": "Subscriptions & Digital",
       "type": "expense",
       "match_any": [
-        "OPENAI", "GOOGLE", "APPLE.COM", "TIDAL", "NETFLIX", "SPOTIFY", "DISNEY",
+        "OPENAI", "ANTHROPIC", "CLAUDE", "GOOGLE", "APPLE.COM", "TIDAL", "NETFLIX", "SPOTIFY", "DISNEY",
         "AMAZON PRIME", "MICROSOFT", "ADOBE", "YOUTUBE", "PATREON", "SUBSTACK",
         "NYTIMES", "STUFF", "NZHERALD", "PLAYSTATION", "STEAM", "XBOX", "ICLOUD"
       ],
