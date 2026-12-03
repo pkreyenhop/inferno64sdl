@@ -118,6 +118,9 @@ FxRates: adt {
 FxSyncMsg: adt {
 	fx: ref FxRates;
 	vt_price: string;
+	prop_home: real;
+	prop_rental: real;
+	prop_ok: int;
 };
 
 FsReq: adt {
@@ -652,11 +655,34 @@ save_fx_cache(fx: ref FxRates)
 	sys->write(fd, b, len b);
 }
 
+parse_property_summary(path: string): (real, real, int)
+{
+	ib := bufio->open(path, Bufio->OREAD);
+	if(ib == nil)
+		return (0.0, 0.0, 0);
+	hm := 0.0;
+	rn := 0.0;
+	while((line := ib.gets('\n')) != nil){
+		(nf, fl) := sys->tokenize(line, " \t\r\n");
+		if(nf < 2) continue;
+		k := hd fl;
+		v := hd tl fl;
+		case k {
+		"home_realistic"   => hm = real v;
+		"rental_realistic" => rn = real v;
+		}
+	}
+	ib.close();
+	if(hm <= 0.0 || rn <= 0.0)
+		return (0.0, 0.0, 0);
+	return (hm, rn, 1);
+}
+
 sync_fx_worker(delay_ms: int)
 {
 	if(delay_ms > 0)
 		sys->sleep(delay_ms);
-	# If /mnt/vt isn't mounted in our private namespace yet, dial /tmp/vt.addr
+	# 1. Mount /mnt/vt from /tmp/vt.addr if not mounted in our private namespace
 	if(read_9p_line("/mnt/vt/rates") == ""){
 		addr := read_9p_line("/tmp/vt.addr");
 		if(addr != ""){
@@ -670,29 +696,58 @@ sync_fx_worker(delay_ms: int)
 	if(vtp == "0.00")
 		vtp = "";
 	live := parse_rates_file("/mnt/vt/rates", 1);
-	fxsyncc <-= ref FxSyncMsg(live, vtp);
+
+	# 2. Mount /mnt/property from /tmp/property.addr if not mounted in our private namespace
+	if(read_9p_line("/mnt/property/total") == ""){
+		paddr := read_9p_line("/tmp/property.addr");
+		if(paddr != ""){
+			sys->unmount(nil, "/mnt/property");
+			(pok, pc) := sys->dial(paddr, nil);
+			if(pok >= 0)
+				sys->mount(pc.dfd, nil, "/mnt/property", Sys->MREPL, nil);
+		}
+	}
+	(phome, prent, pok2) := parse_property_summary("/mnt/property/summary");
+
+	fxsyncc <-= ref FxSyncMsg(live, vtp, phome, prent, pok2);
 }
 
 apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
 {
 	if(msg.vt_price != "")
 		vt_price_str = msg.vt_price;
+
+	prop_synced := 0;
+	if(msg.prop_ok && len snaps > 0){
+		ls := snaps[len snaps - 1];
+		if(ls.home != msg.prop_home || ls.inv_property != msg.prop_rental){
+			ls.home = msg.prop_home;
+			ls.inv_property = msg.prop_rental;
+			save_data(DATA_PATH);
+			emit_event(srv, "update\n");
+		}
+		prop_synced = 1;
+	}
+
+	psuf := "";
+	if(prop_synced)
+		psuf = sys->sprint("  |  Property synced (Home %s, Rental %s)",
+			fmt_short_nzd(msg.prop_home), fmt_short_nzd(msg.prop_rental));
+
 	if(msg.fx != nil){
 		rates = msg.fx;
 		save_fx_cache(rates);
-		status_msg = sys->sprint("9P: /mnt/networth <- /mnt/vt/rates (%s)  1 NZD = %.4f USD / %.4f EUR / %.4f GBP",
-			rates.date, rates.usd, rates.eur, rates.gbp);
+		status_msg = sys->sprint("9P: /mnt/networth <- /mnt/vt (%s)%s", rates.date, psuf);
 		emit_event(srv, "rates\n");
 		return;
 	}
 	cached := parse_rates_file(FX_CACHE, 0);
 	if(cached != nil){
 		rates = cached;
-		status_msg = sys->sprint("9P: /mnt/networth  |  FX cached (%s) — open Vanguard VT to update",
-			rates.date);
+		status_msg = sys->sprint("9P: /mnt/networth  |  FX cached (%s)%s", rates.date, psuf);
 		return;
 	}
-	status_msg = "9P: /mnt/networth  |  FX default — open Vanguard VT for live rates";
+	status_msg = "9P: /mnt/networth" + psuf;
 }
 
 sync_fx_rates(nil: ref Styxserver)
@@ -1378,7 +1433,7 @@ draw_hero(img: ref Image, w: int)
 	tot := snap_total(s);
 
 	# Action buttons on right
-	fx_lbl := "Sync FX";
+	fx_lbl := "Sync 9P";
 	fw := f_uibd.width(fx_lbl) + 20;
 	ew := f_uibd.width("Edit") + 20;
 	aw := f_uibd.width("+ Entry") + 20;
