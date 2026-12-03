@@ -1947,6 +1947,8 @@ run_selftest()
 	assert_cls("PAK N SAVE PETONE | EFTPOS | ", -180.0, "Groceries", "expense");
 	assert_cls("UBER EATS WELLINGTON | VISA ", -38.0, "Dining & Takeaway", "expense");
 	assert_cls("UBER TRIP WELLINGTON | VISA ", -24.0, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("Zoe (Family Member) | AUTOMATIC PAYMENT | ", -50.0, "Family / Pocket Money", "expense");
+	assert_cls("SUPERCHEAP AUTO | EFTPOS | ", -42.0, "Transport, Fuel & Vehicle", "expense");
 	assert_cls("WGTN CITY COUNCIL | DD | ", -600.0, "Housing, Rates & Utilities", "expense");
 
 	# Verify Bank & CC CSV parsing + FIRE spend + savings rate

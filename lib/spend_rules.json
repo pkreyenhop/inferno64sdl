@@ -88,7 +88,7 @@
         "POWERHAUS", "SNAPPER", "FUEL", "LIME*", "PAYMYPARK", "NZ TRANSPORT AGENCY",
         "SERVICE CENTR", "VTNZ", "Z ENERGY", "BP ", "MOBIL", "CALTEX", "GULL",
         "WAITOMO", "UBER", "CORPORATE CABS", "PARKING", "WILSON", "TYRE",
-        "AUTO", "MECHANIC", "AA ", "WOF"
+        "AUTO ", "AUTOMOTIVE", "MECHANIC", "AA ", "WOF"
       ],
       "exclude_any": ["UBER EATS"],
       "notes": "Garage/servicing (Powerhaus, Karori Service Centre), fuel, Snapper, NZTA, VTNZ, taxis, parking"
