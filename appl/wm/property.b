@@ -666,6 +666,8 @@ load_or_seed_history(path: string)
 			if(nf < 9) continue;
 			fa := array[nf] of string;
 			for(i := 0; i < nf; i++){ fa[i] = hd fl; fl = tl fl; }
+			if(fa[8] == "baseline")
+				continue;
 			acc = ref HistRow(fa[0], fa[1], real fa[2], real fa[3],
 				real fa[4], real fa[5], real fa[6], real fa[7], fa[8]) :: acc;
 		}
@@ -692,14 +694,9 @@ load_or_seed_history(path: string)
 			return;
 		}
 	}
-	# Seed verified Dec 2026 baseline
-	for(i := 0; i < len props; i++){
-		p := props[i];
-		recompute_prop(p);
-		upsert_history(ref HistRow(p.date, p.cfg.key, p.qv_est, p.homes_est,
-			p.blended_avm, p.realistic_est, p.range_low, p.range_high, "baseline"));
-	}
-	save_history(path);
+	# Keep in-memory fallback until the first live fetch records a real datapoint
+	for(i := 0; i < len props; i++)
+		recompute_prop(props[i]);
 }
 
 # --- Isolated Background Portal Fetcher (Rule 4) ---
