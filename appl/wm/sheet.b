@@ -3212,8 +3212,6 @@ start_sheetfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref 
 	spawn styx_loop(tchan, srv, reqc);
 	# Mount asynchronously so the main alt loop can service Tattach's Navop.Stat
 	spawn mount_sheetfs(fds[1], mountpt);
-	# Also listen on loopback TCP (19900..19919) and publish address in /tmp/sheet.addr
-	spawn listen_sheetfs(navc, reqc);
 	return (srv, navc, reqc);
 }
 

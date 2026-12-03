@@ -157,7 +157,7 @@ connect_worker(force: int, donec: chan of (int, string))
 	# Retry briefly on startup in case wm/sheet is restoring concurrently.
 	tries := 1;
 	if(!force)
-		tries = 6;
+		tries = 8;
 	for(i := 0; i < tries; i++){
 		if(readfile(MNT + "/index") != nil){
 			donec <-= (1, nil);
@@ -166,21 +166,7 @@ connect_worker(force: int, donec: chan of (int, string))
 		if(i + 1 < tries)
 			sys->sleep(400);
 	}
-	# Fallback: dial TCP address if wm/sheet is in another namespace
-	addr := get_sheet_addr();
-	(ok, c) := sys->dial(addr, nil);
-	if(ok < 0){
-		donec <-= (0, sys->sprint("waiting for /mnt/sheet (%r)"));
-		return;
-	}
-	if(sys->mount(c.dfd, nil, MNT, Sys->MREPL, nil) < 0){
-		donec <-= (0, sys->sprint("mount %s: %r", MNT));
-		return;
-	}
-	if(readfile(MNT + "/index") != nil)
-		donec <-= (1, nil);
-	else
-		donec <-= (0, "sheet index unreadable");
+	donec <-= (0, "open Sheet, then click Connect");
 }
 
 timeout_worker(ms: int, toutc: chan of int)
@@ -544,7 +530,6 @@ init(ctxt: ref Draw->Context, nil: list of string)
 		last_err = cerr;
 		if(connected){
 			load_from_sheet(top, 1);
-			run_sweep_spend(top);
 		}else{
 			refresh_outputs(top);
 		}
