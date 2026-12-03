@@ -104,6 +104,7 @@ menu Misc			'HP-12C'		{wmapp /Apps/!HP12C}
 menu Misc			'Calendar'		{wmapp /Apps/!Calendar}
 menu Misc			'Weather'		{wmapp /Apps/!Pleasant}
 menu Misc			'Vanguard VT'		{wmapp /Apps/!VT}
+menu Misc			'Net Worth'		{wmapp /Apps/!NetWorth}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}

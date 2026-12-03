@@ -49,6 +49,7 @@ TARG=\
 	mandelbrot.dis\
 	mash.dis\
 	memory.dis\
+	networth.dis\
 ##	mpeg.dis\
 	mprof.dis\
 	pdf.dis\
