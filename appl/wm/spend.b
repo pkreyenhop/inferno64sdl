@@ -1942,6 +1942,7 @@ run_selftest()
 	assert_cls("INVESTNOW | AP | ", -3000.0, "Investments", "investment");
 	assert_cls("EMPLOYER PAYROLL | DIRECT CREDIT | ", 10000.0, "Income", "income");
 	assert_cls("FRM 0000-0000002-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
+	assert_cls("FRM 0000-0000001-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
 	assert_cls("TO 0000-0000002-01 | TRANSFER | ", -500.0, "Internal Transfer / Savings", "transfer");
 	assert_cls("GERMANY | TRANSFER | ", -100.0, "Other / Misc", "expense");
 	assert_cls("REWE MARKT BERLIN DEU | VISA ", -45.0, "Travel & Holidays", "expense");
