@@ -143,7 +143,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
    ```
 5. **Create the mountpoint directory**:
    - Run `mkdir -p mnt/<app>`.
-   - Add `"$ROOT/mnt/<app>"` to the `mkdir -p` line in both `build-macos.sh` and `build-linux.sh`.
+   - Add `"$ROOT/mnt/<app>"` to the `mkdir -p` line in `build.sh`.
 6. **Compile**:
    ```sh
    MacOSX/arm64/bin/limbo -I module -g -o dis/wm/<app>.dis appl/wm/<app>.b

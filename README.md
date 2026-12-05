@@ -13,7 +13,7 @@ Inferno represents services, devices, network interfaces, and application state 
 ## What `inferno64sdl` Provides
 
 ### Native macOS Apple Silicon and Intel & SDL3 GUI
-- **Native macOS targets**: Apple Silicon builds use `MacOSX/arm64`; Intel builds use `MacOSX/amd64`. Each has architecture-specific platform headers and mkfiles, floating-point control, atomic `_tas`, and 64-bit pthreads. `build-macos.sh` detects the host architecture and builds the matching target.
+- **Native macOS targets**: Apple Silicon builds use `MacOSX/arm64`; Intel builds use `MacOSX/amd64`. Each has architecture-specific platform headers and mkfiles, floating-point control, atomic `_tas`, and 64-bit pthreads. `build.sh` detects the host OS and architecture and builds the matching target.
 - **Native SDL3 display backend** (`emu/port/win-sdl3.c`): runs natively on macOS (Metal) and Linux (Wayland/X11) without XQuartz, supporting native fullscreen, high-DPI scaling, UTF-8 text input, custom cursors, scroll wheel, coalesced mouse-motion/frame presentation for smooth dragging, host clipboard integration (`Cmd/Alt+C` copy and `Cmd/Alt+V` paste in Shell, Acme, and Sheet), Option/Cmd click emulation for 3-button mouse, and `Cmd+Q` to quit.
 - **Startup launcher (`./start-inferno.sh`)**: auto-detects OS/architecture, sets `ROOT`, `PATH`, and a 256 MB image pool (`-pimage=256m`) for high-resolution displays, supports in-place **Restart** from the Start menu, and launches `wm/wm` in native SDL3 fullscreen by default (with `--windowed` and `--shell` modes).
 
@@ -102,11 +102,11 @@ Clone and run the automated build script (`--deps` installs `sdl3 libpng jpeg-tu
 git clone https://github.com/pkreyenhop/inferno64sdl.git
 cd inferno64sdl
 
-./build-macos.sh --deps            # Install Homebrew deps + full build
+./build.sh --deps                  # Install Homebrew deps + full build
 ./start-inferno.sh                 # Native SDL3 fullscreen
 ```
 
-The build script detects Apple Silicon (`arm64`) or Intel (`amd64`) automatically and writes binaries under `MacOSX/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current Mac. After a `git pull`, rebuild with `./build-macos.sh`; use `--dis-only` for Limbo application changes or `--emu-only` for emulator changes.
+The build script detects macOS/Linux and `arm64`/`amd64` automatically and writes binaries under `<OS>/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current host. After a `git pull`, rebuild with `./build.sh`; use `--dis-only` for Limbo application changes or `--emu-only` for emulator changes.
 
 > **Note on third-party static libraries**: `libdoom.a` (from [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric)), `libnetsurf.a` (from `netsurf-all-3.11`), and `lib/doom/freedoom1.wad` (from [Freedoom](https://github.com/freedoom/freedoom/releases)) are excluded from git via `.gitignore` and should be built/placed in `MacOSX/<architecture>/lib/` (`arm64` or `amd64`) and `lib/doom/` when building from a fresh clone (or remove `doom` / `netsurf` from `emu/MacOSX/emu` and `emu/MacOSX/mkfile` for a minimal build).
 
@@ -117,12 +117,12 @@ Clone and run the automated build script (`--deps` installs `base-devel git sdl3
 git clone https://github.com/pkreyenhop/inferno64sdl.git
 cd inferno64sdl
 
-./build-linux.sh --deps            # Install dependencies + full build
+./build.sh --deps                  # Install dependencies + full build
 ./start-inferno.sh                 # Native SDL3/Wayland fullscreen
 ./start-inferno.sh -w -g1280x800   # Windowed mode
 ```
 
-After a `git pull`, rebuild quickly with `./build-linux.sh` (or `./build-linux.sh --dis-only` for Limbo-only updates).
+After a `git pull`, rebuild quickly with `./build.sh` (use `--dis-only` for Limbo-only updates or `--emu-only` for emulator updates).
 
 > **Omarchy / Hyprland notes**:
 > - SDL3 runs natively on Wayland (crisp HiDPI scaling, no XWayland needed).
@@ -132,7 +132,7 @@ After a `git pull`, rebuild quickly with `./build-linux.sh` (or `./build-linux.s
 ### Debian / Ubuntu Linux (`amd64` / `arm64`)
 
 ```sh
-./build-linux.sh --deps
+./build.sh --deps
 ./start-inferno.sh
 ```
 
@@ -143,7 +143,7 @@ After a `git pull`, rebuild quickly with `./build-linux.sh` (or `./build-linux.s
 | Path | Description |
 | :--- | :--- |
 | `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, restart loop) |
-| `build-macos.sh`, `build-linux.sh` | Automated build scripts for macOS (`arm64`/`amd64`) and Linux (`amd64`/`arm64`) |
+| `build.sh` | Unified automated build script for macOS (`arm64`/`amd64`) and Linux (`amd64`/`arm64`) |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
