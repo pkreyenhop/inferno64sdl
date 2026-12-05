@@ -53,6 +53,7 @@ mod
 	ipints
 	loader
 	sqlite
+	tls
 
 port
 	alloc
