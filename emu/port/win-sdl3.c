@@ -364,6 +364,7 @@ sdl3_mainloop(void)
 		pthread_cond_wait(&sdl_cv, &sdl_mu);
 	pthread_mutex_unlock(&sdl_mu);
 
+	SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
 	if(!SDL_Init(SDL_INIT_VIDEO)){
 		fprint(2, "emu: SDL_Init failed: %s\n", SDL_GetError());
 		pthread_mutex_lock(&sdl_mu);
@@ -374,6 +375,7 @@ sdl3_mainloop(void)
 		for(;;)
 			pause();
 	}
+	SDL_EnableScreenSaver();
 
 	sdl_ev_wakeup = SDL_RegisterEvents(1);
 
