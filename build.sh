@@ -76,7 +76,7 @@ if [ "$INSTALL_DEPS" -eq 1 ]; then
             exit 1
         fi
         echo "==> Installing dependencies via Homebrew..."
-        brew install sdl3 libpng jpeg-turbo pkg-config bison
+        brew install sdl3 pkg-config bison
     else
         if command -v pacman >/dev/null 2>&1; then
             echo "==> Installing dependencies via pacman..."

@@ -38,10 +38,9 @@ CFLAGS='-DROOT="'$ROOT'"'\
 
 KERNDATE=`{$NDATE}
 
-LDFLAGS=$LDFLAGS -L$HOMEBREW_PREFIX/lib -L$HOMEBREW_PREFIX/opt/libpng/lib -L$HOMEBREW_PREFIX/opt/jpeg-turbo/lib -Wl,-rpath,$HOMEBREW_PREFIX/lib -Wl,-rpath,$HOMEBREW_PREFIX/opt/libpng/lib -Wl,-rpath,$HOMEBREW_PREFIX/opt/jpeg-turbo/lib
+LDFLAGS=$LDFLAGS -L$HOMEBREW_PREFIX/lib -Wl,-rpath,$HOMEBREW_PREFIX/lib
 
 SYSLIBS= \
-	-lcurl -lpng -ljpeg -lexpat -liconv -lz\
 	-lm -lSDL3\
 	-lpthread\
 	-framework CoreFoundation\

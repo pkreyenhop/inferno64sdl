@@ -1,6 +1,6 @@
 # inferno64sdl
 
-**inferno64sdl** is a fork of [caerwynj/inferno64](https://github.com/caerwynj/inferno64) (the 64-bit fork of Bell Labs' [Inferno](https://www.vitanuova.com/inferno/) distributed operating system) focused on running Inferno natively on **macOS (`arm64` Apple Silicon and `amd64` Intel)** and **Omarchy / Arch Linux (`amd64` / `arm64`)** with a shared native **SDL3** GUI backend (Metal on macOS, Wayland/X11 on Linux—no XQuartz or XWayland required)—alongside a modernized desktop, native Limbo developer tools (**Bsh** GUI shell, **Led** Zed-inspired Limbo IDE, **Limbo REPL**, **Cedar/Tioga Document & PDF Viewer**), a **9P/Styx Finance Suite** (`wm/sheet`, `wm/fire`, `wm/vtstock`, `wm/networth`, `wm/property`, `wm/spend`), **NZ Weather Pleasantness** (`wm/pleasant` / `pleasant`), and embedded **NetSurf 3.11** and **DOOM** builtin modules.
+**inferno64sdl** is a fork of [caerwynj/inferno64](https://github.com/caerwynj/inferno64) (the 64-bit fork of Bell Labs' [Inferno](https://www.vitanuova.com/inferno/) distributed operating system) focused on running Inferno natively on **macOS (`arm64` Apple Silicon and `amd64` Intel)** and **Omarchy / Arch Linux (`amd64` / `arm64`)** with a shared native **SDL3** GUI backend (Metal on macOS, Wayland/X11 on Linux—no XQuartz or XWayland required)—alongside a modernized desktop, native Limbo developer tools (**Bsh** GUI shell, **Led** Zed-inspired Limbo IDE, **Limbo REPL**, **Cedar/Tioga Document & PDF Viewer**), a **9P/Styx Finance Suite** (`wm/sheet`, `wm/fire`, `wm/vtstock`, `wm/networth`, `wm/property`, `wm/spend`), and **NZ Weather Pleasantness** (`wm/pleasant` / `pleasant`).
 
 ---
 
@@ -34,16 +34,8 @@ Inferno represents services, devices, network interfaces, and application state 
   - **Filer**, **Brutus** markdown editor, **Pinboard**, and RISC OS-style `!App` bundles in `Apps/`
   - **Restart** and **Exit** options in the starter menu for in-place restarts and clean shutdown (`echo halt > /dev/sysctl`)
 
-### Builtin Modules & Included Applications
+### Included Applications
 See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps, `!App` bundles, utilities, and games.
-- **NetSurf 3.11 Web Browser (`$NetSurf` / `wm/netsurf`)**:
-  - Embedded NetSurf 3.11 framebuffer engine (`libnetsurf.a`) with HTML5, CSS, Duktape JavaScript, PNG/JPEG/GIF/BMP/SVG, and native HTTPS via `libcurl`.
-  - Accessible from the starter menu (**NetSurf**) or via `wm/netsurf [url]`.
-  - Includes `nsstress` (`appl/cmd/nsstress.b`) for automated Hacker News / DuckDuckGo Lite / Wikipedia navigation stress testing.
-- **DOOM (`$Doom` / `wm/doom`)**:
-  - Embedded `doomgeneric` engine (`libdoom.a`) playable with the free **Freedoom: Phase 1** WAD (`lib/doom/freedoom1.wad`) or any compatible IWAD.
-  - Accessible from **Games -> Doom** or via `wm/doom [wad_path]`.
-  - Controls: Arrows or `W`/`S` move/turn, `A`/`D` strafe, `F` or left-click fire, `E`/`Space`/right-click use, `1`–`7` weapons, `Esc` menu.
 - **Limbo Apps**:
   - **Bsh (`wm/bsh` / `Apps/!Bsh`)**: native GUI shell (`appl/wm/bsh.b`) with persistent `Up`/`Down` command history (`/usr/inferno/lib/bsh_history`), dedicated per-child interactive history (so `limborepl` gets its own `Up`/`Down` history inside `bsh`), `Tab` command & filename completion, full line editing (`Ctrl+A/E/U/K/W/L/C/Q`, `Cmd/Alt+C/V`), `-c <cmd>` startup support, and mouse-wheel scrollback. Accessible from the starter menu (**Bsh**) or `/Apps/!Bsh`.
   - **Led (`wm/led` / `Apps/!Led`)**: lightweight Zed-inspired Limbo IDE (`appl/wm/led.b`) with directory tree sidebar, multi-tab editing, Limbo syntax highlighting, auto-indent, host clipboard (`Cmd/Alt+C/V/X`), `Ctrl+Q` quit, and integrated `/dis/limbo.dis` compilation (`Ctrl+B`) with clickable error diagnostics. Accessible from the starter menu (**Led**) or `/Apps/!Led`.
@@ -53,8 +45,8 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
   - **Miranda (`mira` / `Apps/!Mira`)**: native lazy functional Miranda interpreter written in Limbo (`appl/cmd/mira.b`, launched via `wm/bsh -c mira` for `Up`/`Down` history) with call-by-need thunks, infinite lists (`take 10 [1..]`), currying, pattern-matching & guarded equations (`, if` / `, otherwise`), list comprehensions (`[ x*x | x <- [1..10]; x mod 2 = 0 ]`), `where` clauses, and `-e` / `/f` script loading. Accessible from the starter menu (**Miranda**) or any shell via `mira`.
   - **Document / PDF Viewer (`wm/pdf` / `Apps/!Pdf`)**: native pure-Limbo Xerox Cedar / Tioga-inspired viewer (`appl/wm/pdf.b`) for **PDF** (`FlateDecode` + 2D text/vector), **Markdown** (`.md`), **plain text** (`.txt`), **Inferno manual pages** (`/man/`), **Limbo source** (`.b`/`.m`), and **`mkfile`s** (with syntax highlighting & line numbers), featuring quick-jump `/doc`, `/man`, `/appl`, `/` sidebar pills, Tioga left scrollbar, zoom/fit-to-width, and `-t` CLI self-test. Accessible from the starter menu (**PDF**) or `/Apps/!Pdf`.
   - **EPUB Reader (`wm/epub` / `Apps/!EPub`)**: native pure-Limbo EPUB 2/3 e-book reader (`appl/wm/epub.b`) using `/dis/lib/zip.dis` with OPF/NCX/XHTML parsing, Paper/Sepia/Night reading themes, 4 font sizes (`12–18pt`), toggleable Chapters/Files/**Store** sidebar with a built-in **Standard Ebooks (`standardebooks.org`)** catalog browser, search (`/`), and one-click `.epub` downloader (`/usr/inferno/books/`). Accessible from the starter menu (**EPUB**) or `/Apps/!EPub`.
-  - **Hacker News (`wm/hn` / `Apps/!HN`)**: native Limbo Hacker News browser, reader, and search app (`appl/wm/hn.b`) with split-pane story list & discussion view, Top/New/Ask/Show feeds, live Algolia full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in NetSurf. Accessible from the starter menu (**Hacker News**) or `/Apps/!HN`.
-  - **Reddit (`wm/reddit` / `Apps/!Reddit`)**: native Limbo Reddit browser, reader, and search app (`appl/wm/reddit.b`) using Reddit's official OAuth2 API (`oauth.reddit.com` with credentials in `/usr/inferno/lib/reddit_auth`), featuring any `r/subreddit` browsing (Hot/New/Top), full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in NetSurf. Accessible from the starter menu (**Reddit**) or `/Apps/!Reddit`.
+  - **Hacker News (`wm/hn` / `Apps/!HN`)**: native Limbo Hacker News browser, reader, and search app (`appl/wm/hn.b`) with split-pane story list & discussion view, Top/New/Ask/Show feeds, live Algolia full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in Charon. Accessible from the starter menu (**Hacker News**) or `/Apps/!HN`.
+  - **Reddit (`wm/reddit` / `Apps/!Reddit`)**: native Limbo Reddit browser, reader, and search app (`appl/wm/reddit.b`) using Reddit's official OAuth2 API (`oauth.reddit.com` with credentials in `/usr/inferno/lib/reddit_auth`), featuring any `r/subreddit` browsing (Hot/New/Top), full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in Charon. Accessible from the starter menu (**Reddit**) or `/Apps/!Reddit`.
   - **Finance Suite (9P/Styx Mesh — Start → Finance → Launch All / `Apps/!Finance`, see [FINANCE_APPS.md](FINANCE_APPS.md))**:
     - **ODS Spreadsheet (`wm/sheet` / `Apps/!Sheet`)**: native Limbo OpenDocument Spreadsheet (`.ods`) and `.s9` viewer/evaluator (`appl/wm/sheet.b`, see [SHEET.md](SHEET.md)) with multi-sheet tabs, named ranges, formula evaluation (`SUM`, `MAX`, `IF`, `ISBLANK`, `TRUE`, `MATCH`, `INDEX`, `IFNA`, arithmetic/array comparisons), interactive editing, Save As with fixed `.s9` suffix, incremental scroll blitting, **Sync Spend** button (pulls `/mnt/spend/categories` into a `Spending` tab), a live **9P/Styx filesystem at `/mnt/sheet`** (`tcp!127.0.0.1!19900–19909`), headless server mode (`wm/sheet -s`), and CLI verification (`wm/sheet -t`).
     - **FIRE Scenario Explorer (`wm/fire` / `Apps/!Fire`)**: interactive Limbo/Tk GUI (`appl/wm/fire.b`) that drives `wm/sheet` live over 9P/Styx (`/mnt/sheet`) with real-time sliders (Stock Growth, Inflation, Withdrawal Rate, Annual Spending), one-click presets, live outcome readouts, and spending/growth/withdrawal sensitivity sweeps.
@@ -97,7 +89,7 @@ cd inferno64sdl
 
 ### macOS (Apple Silicon or Intel)
 
-Clone and run the automated build script (`--deps` installs `sdl3 libpng jpeg-turbo pkg-config bison` via Homebrew):
+Clone and run the automated build script (`--deps` installs `sdl3 pkg-config bison` via Homebrew):
 ```sh
 git clone https://github.com/pkreyenhop/inferno64sdl.git
 cd inferno64sdl
@@ -107,8 +99,6 @@ cd inferno64sdl
 ```
 
 The build script detects macOS/Linux and `arm64`/`amd64` automatically and writes binaries under `<OS>/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current host. After a `git pull`, rebuild with `./build.sh`; use `--dis-only` for Limbo application changes or `--emu-only` for emulator changes.
-
-> **Note on third-party static libraries**: `libdoom.a` (from [ozkl/doomgeneric](https://github.com/ozkl/doomgeneric)), `libnetsurf.a` (from `netsurf-all-3.11`), and `lib/doom/freedoom1.wad` (from [Freedoom](https://github.com/freedoom/freedoom/releases)) are excluded from git via `.gitignore` and should be built/placed in `MacOSX/<architecture>/lib/` (`arm64` or `amd64`) and `lib/doom/` when building from a fresh clone (or remove `doom` / `netsurf` from `emu/MacOSX/emu` and `emu/MacOSX/mkfile` for a minimal build).
 
 ### Omarchy Linux / Arch Linux (`amd64` / `arm64` — Native SDL3 / Wayland)
 
@@ -147,8 +137,6 @@ After a `git pull`, rebuild quickly with `./build.sh` (use `--dis-only` for Limb
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
-| `libinterp/netsurf.c`, `module/netsurf.m`, `appl/wm/netsurf.b` | `$NetSurf` builtin module and `wm/netsurf` browser |
-| `libinterp/doom.c`, `module/doom.m`, `appl/wm/doom.b` | `$Doom` builtin module and `wm/doom` frontend |
 | `appl/wm/bsh.b`, `Apps/!Bsh/` | Native GUI shell (`wm/bsh`) with `Up`/`Down` history, child REPL history, and `Tab` completion |
 | `appl/wm/led.b`, `Apps/!Led/` | Lightweight Zed-inspired Limbo IDE (`wm/led`) with syntax highlighting, file tree, and compiler |
 | `appl/cmd/limborepl.b`, `Apps/!Repl/` | Interactive compiling Limbo REPL (`limborepl`) with friendly hints, `:fix`, `:last`, and redeclaration |
@@ -165,5 +153,5 @@ After a `git pull`, rebuild quickly with `./build.sh` (use `--dis-only` for Limb
 | `Apps/!Finance/`, `FINANCE_APPS.md` | **Finance → Launch All** launcher and 9P/Styx Finance app developer guide |
 | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b`, `Apps/!Pleasant/` | NZ Weather Pleasantness GUI (`wm/pleasant`) and CLI (`pleasant`) across 17 NZ cities |
 | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot viewer |
-| `appl/cmd/fib.b`, `appl/cmd/audiotest.b`, `appl/cmd/nsstress.b` | Fibonacci CLI, hosted audio output test, and NetSurf Hacker News stress test |
+| `appl/cmd/fib.b`, `appl/cmd/audiotest.b` | Fibonacci CLI and hosted audio output test |
 | `lib/wmsetup`, `lib/wmapp` | Desktop startup, session restore (`/usr/inferno/lib/wmsession`), `!App` launcher, and Start menu |

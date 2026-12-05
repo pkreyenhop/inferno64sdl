@@ -1,6 +1,6 @@
 # Sample Applications in `inferno64sdl`
 
-`inferno64sdl` ships with both **custom applications built for this fork** (ODS spreadsheet + 9P/Styx filesystem, FIRE Scenario Explorer, embedded NetSurf 3.11, DOOM, and graphical/CLI Limbo examples) and the full suite of **Inferno desktop applications** packaged as RISC OS-style `!App` bundles in `Apps/`.
+`inferno64sdl` ships with both **custom applications built for this fork** (the 9P/Styx Finance Suite, native Limbo developer tools, document/e-book readers, games, calculators, and graphical/CLI Limbo examples) and the full suite of **Inferno desktop applications** packaged as RISC OS-style `!App` bundles in `Apps/`.
 
 ---
 
@@ -15,7 +15,6 @@
      ```
    - Or run a command directly:
      ```sh
-     wm/netsurf https://news.ycombinator.com
      wm/mandelbrot
      fib 20
      ```
@@ -42,10 +41,8 @@
 | **Net Worth Tracker (`wm/networth`)** | Start → **Finance → Net Worth**, `wmapp /Apps/!NetWorth`, or `wm/networth` | `appl/wm/networth.b` | Tracks 6 asset components in `/usr/inferno/lib/networth.tsv`, Investments vs Property split, and 1M NZD/USD/EUR/GBP milestones (showing NZD gap/surplus), syncing live FX rates from `/mnt/vt/rates` and Home/Rental valuations from `/mnt/property/summary`, and serving `/mnt/networth`. |
 | **NZ Property Tracker (`wm/property`)** | Start → **Finance → Property**, `wmapp /Apps/!Property`, or `wm/property` | `appl/wm/property.b` | Live 3-portal valuation (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) for Home (`karori`) and Rental (`blacks`) with per-property condition adjustments (`adj_pct`, `adj_fixed`), confidence bands, longitudinal history (`/usr/inferno/lib/property_history.tsv`), and `/mnt/property` 9P FS. |
 | **Spending & Savings (`wm/spend`)** | Start → **Finance → Spending**, `wmapp /Apps/!Spend`, or `wm/spend` | `appl/wm/spend.b`, `lib/spend_rules.json` | Auto-detects Westpac Bank (7-col) & Credit Card (8-col) CSVs, classifies transactions via 20-rule JSON, computes FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals, exposes `/mnt/spend` 9P FS, and syncs two-way with `wm/sheet`. |
-| **NetSurf 3.11 (`wm/netsurf`)** | Start → **NetSurf**, or `wm/netsurf [url]` | `appl/wm/netsurf.b`, `libinterp/netsurf.c` | Embedded NetSurf 3.11 web browser (`$NetSurf` builtin) supporting HTML5, CSS, Duktape JavaScript, PNG/JPEG/GIF/BMP/SVG, and native HTTPS via `libcurl`. |
-| **Hacker News (`wm/hn`)** | Start → **Hacker News**, `wmapp /Apps/!HN`, or `wm/hn` | `appl/wm/hn.b` | Native Limbo Hacker News browser, reader, and search app: browse Top/New/Ask/Show feeds, full-text Algolia search (`/`), nested comment threads with colored depth bars, built-in Article Reader mode, and one-click Open in NetSurf. |
-| **Reddit (`wm/reddit`)** | Start → **Reddit**, `wmapp /Apps/!Reddit`, or `wm/reddit` | `appl/wm/reddit.b` | Native Limbo Reddit browser, reader, and search app via Reddit's official OAuth2 API (`oauth.reddit.com`, credentials in `/usr/inferno/lib/reddit_auth`): browse any `r/subreddit` (Hot/New/Top), full-text search (`/`), nested comment threads, built-in Article Reader, and Open in NetSurf. |
-| **DOOM (`wm/doom`)** | Start → **Games → Doom**, or `wm/doom [wad_path]` | `appl/wm/doom.b`, `libinterp/doom.c` | Embedded `doomgeneric` engine (`$Doom` builtin) playable with **Freedoom: Phase 1** (`lib/doom/freedoom1.wad`) or any compatible IWAD. Controls: Arrows / `W`/`S` move, `A`/`D` strafe, `F` / left-click fire, `E` / `Space` / right-click use, `1`–`7` weapons, `Esc` menu. |
+| **Hacker News (`wm/hn`)** | Start → **Hacker News**, `wmapp /Apps/!HN`, or `wm/hn` | `appl/wm/hn.b` | Native Limbo Hacker News browser, reader, and search app: browse Top/New/Ask/Show feeds, full-text Algolia search (`/`), nested comment threads with colored depth bars, built-in Article Reader mode, and one-click Open in Charon. |
+| **Reddit (`wm/reddit`)** | Start → **Reddit**, `wmapp /Apps/!Reddit`, or `wm/reddit` | `appl/wm/reddit.b` | Native Limbo Reddit browser, reader, and search app via Reddit's official OAuth2 API (`oauth.reddit.com`, credentials in `/usr/inferno/lib/reddit_auth`): browse any `r/subreddit` (Hot/New/Top), full-text search (`/`), nested comment threads, built-in Article Reader, and Open in Charon. |
 | **Mandelbrot (`wm/mandelbrot`)** | `wm/mandelbrot` | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot fractal explorer with left-click zoom in, right-click zoom out, `+`/`-` iteration control, `r` reset, and live window resize. |
 | **Game of Life (`wm/life`)** | Start → **Games → Life**, `wmapp /Apps/!Life`, or `wm/life` | `appl/wm/life.b` | Native Limbo Conway's Game of Life (B3/S23) with click-and-drag painting, cell age color shading, Play/Pause/Step, 4 speeds, zoom, toroidal wrap toggle, and classic presets (Gosper Glider Gun, R-Pentomino, Pulsar, Acorn, Spaceships, Diehard). |
 | **Wordle (`wm/wordle`)** | Start → **Games → Wordle**, `wmapp /Apps/!Wordle`, or `wm/wordle` | `appl/wm/wordle.b` | Native Limbo Wordle with 6×5 grid, exact duplicate-letter scoring, clickable QWERTY keyboard, 8,500+ word dictionary (`/lib/wordle.words`), Daily & Random modes, optional Hard Mode, and session streak tracking. |
@@ -59,7 +56,6 @@
 | **NZ Weather Pleasantness (`wm/pleasant` / `pleasant`)** | Start → **Misc → Weather**, `wmapp /Apps/!Pleasant`, or `pleasant [day\|month\|year\|winter]` | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b` | Ranks 17 New Zealand cities by weather pleasantness using a single batch Open-Meteo API request (GUI for today's live ranking; CLI for `day`, `month`, `year`, and `winter` modes). |
 | **Fibonacci (`fib`)** | `fib <n>` | `appl/cmd/fib.b` | Minimal CLI Limbo recursive Fibonacci benchmark/example (e.g. `fib 20`). |
 | **Audio Test (`audiotest`)** | `audiotest` | `appl/cmd/audiotest.b` | Plays a two-second 400 Hz stereo PCM tone through the emulator audio device (`#A/audio`) to check hosted audio output. |
-| **NetSurf Stress (`nsstress`)** | `nsstress` | `appl/cmd/nsstress.b` | Automated headless stress test exercising `$NetSurf` against Hacker News, DuckDuckGo Lite, and Wikipedia. |
 
 ---
 
@@ -117,7 +113,6 @@
 
 | App | Bundle | Command | Description |
 | :--- | :--- | :--- | :--- |
-| **DOOM** | *(Start → Games)* | `wm/doom` | Embedded `doomgeneric` engine with Freedoom Phase 1. |
 | **Go (Weiqi/Baduk)** | `Apps/!Go` | `wm/go` | Native Limbo Go game (`appl/wm/go.b`) with 9×9, 13×13, and 19×19 boards, full rules (capture, suicide, Ko), Chinese area scoring (6.5 komi) with territory overlay, Undo, and heuristic AI / 2-Player modes. |
 | **Tetris** | `Apps/!Tetris` | `wm/tetris` | Classic falling-blocks puzzle game. |
 | **Snake** | `Apps/!Snake` | `wm/snake` | Classic arcade snake game. |

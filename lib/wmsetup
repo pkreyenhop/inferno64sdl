@@ -77,7 +77,6 @@ menu Lisp			{wmapp /Apps/!Lisp}
 menu Miranda			{wmapp /Apps/!Mira}
 menu Edit			{wmapp /Apps/!Edit}
 menu Charon			{wmapp /Apps/!Web}
-menu NetSurf			{wmrun wm/netsurf}
 menu 'Hacker News'		{wmapp /Apps/!HN}
 menu Reddit			{wmapp /Apps/!Reddit}
 menu PDF			{wmapp /Apps/!Pdf}
@@ -117,7 +116,6 @@ menu Games			'2048'			{wmapp /Apps/!2048}
 menu Games			'Mahjong'		{wmapp /Apps/!Mahjong}
 menu Games			'Infocom'		{wmapp /Apps/!ZMachine}
 menu Games			'Castlevania'		{wmapp /Apps/!Castle}
-menu Games			'Doom'			{wmrun wm/doom}
 menu Games			'Tetris'			{wmapp /Apps/!Tetris}
 menu Games			'Bounce'			{wmapp /Apps/!Bounce}
 menu Games			'Snake'			{wmapp /Apps/!Snake}

@@ -7,7 +7,7 @@ implement Reddit;
 #   - Browse any subreddit (presets: programming, linux, technology, plan9, all, or custom r/...)
 #   - Sort by Hot / New / Top, plus full-text Search ('/')
 #   - Split-pane UI: Post list on left, Comments / Article Reader on right
-#   - Nested comment tree with colored depth bars + one-click "Open in NetSurf"
+#   - Nested comment tree with colored depth bars + one-click "Open in Charon"
 #   - -t CLI self-test verifying Listing JSON, nested Comment Tree, HTML decode & URL encode
 #
 
@@ -729,7 +729,7 @@ extract_article_text(html: string): string
 		}
 	}
 	if(out == "")
-		return "(Could not extract readable text — try opening in NetSurf)";
+		return "(Could not extract readable text — try opening in Charon)";
 	return out;
 }
 
@@ -1324,7 +1324,7 @@ redraw(win: ref Window)
 		r_tab_cmt = draw_pill(bufimg, rx0 + 14, tby, sys->sprint("Comments (%d)", pt.comments), cur_tab == TAB_COMMENTS, 0);
 		r_tab_art = draw_pill(bufimg, r_tab_cmt.max.x + 8, tby, "Article Reader", cur_tab == TAB_ARTICLE, 0);
 		if(pt.url != "")
-			r_open_ns = draw_pill(bufimg, r_tab_art.max.x + 8, tby, "Open in NetSurf", 0, 1);
+			r_open_ns = draw_pill(bufimg, r_tab_art.max.x + 8, tby, "Open in Charon", 0, 1);
 
 		doc_top = top_body + HDR_H;
 	}
@@ -1373,7 +1373,7 @@ redraw(win: ref Window)
 	sy := h - STAT_H + (STAT_H - f_sm.height) / 2;
 	bufimg.text((12, sy), c_ink, (0, 0), f_sm, clip_text(f_sm, status_msg, w / 2));
 
-	hint := "/: search  |  g: r/sub  |  1-3: Hot/New/Top  |  J/K: select  |  O: NetSurf";
+	hint := "/: search  |  g: r/sub  |  1-3: Hot/New/Top  |  J/K: select  |  O: Charon";
 	hw := f_sm.width(hint);
 	if(w - hw - 12 > w / 2 + 10)
 		bufimg.text((w - hw - 12, sy), c_muted, (0, 0), f_sm, hint);
@@ -1399,18 +1399,18 @@ select_post(win: ref Window, idx: int)
 	redraw(win);
 }
 
-open_in_netsurf(url: string)
+open_in_browser(url: string)
 {
 	if(url == "")
 		return;
-	spawn launch_netsurf(url);
+	spawn launch_browser(url);
 }
 
-launch_netsurf(url: string)
+launch_browser(url: string)
 {
-	ns := load Command "/dis/wm/netsurf.dis";
-	if(ns != nil)
-		ns->init(ctxt_g, "wm/netsurf" :: url :: nil);
+	ch := load Command "/dis/charon.dis";
+	if(ch != nil)
+		ch->init(ctxt_g, "charon" :: url :: nil);
 }
 
 handle_click(win: ref Window, screen_pt: Point)
@@ -1494,8 +1494,8 @@ handle_click(win: ref Window, screen_pt: Point)
 			return;
 		}
 		if(in_rect(local, r_open_ns)){
-			status_msg = "Opening in NetSurf: " + pt.domain;
-			open_in_netsurf(pt.url);
+			status_msg = "Opening in Charon: " + pt.domain;
+			open_in_browser(pt.url);
 			redraw(win);
 			return;
 		}
@@ -1639,8 +1639,8 @@ handle_key(win: ref Window, k: int)
 		}
 	'o' or 'O' =>
 		if(sel_idx >= 0 && sel_idx < len posts && posts[sel_idx].url != ""){
-			status_msg = "Opening in NetSurf: " + posts[sel_idx].domain;
-			open_in_netsurf(posts[sel_idx].url);
+			status_msg = "Opening in Charon: " + posts[sel_idx].domain;
+			open_in_browser(posts[sel_idx].url);
 			redraw(win);
 		}
 	}

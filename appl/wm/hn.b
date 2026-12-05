@@ -6,7 +6,7 @@ implement HN;
 #   - Live full-text Search across Hacker News (click search bar or press '/')
 #   - Split-pane UI: Story list on left, Comments / Article Reader on right
 #   - Nested comment tree with colored depth bars & HTML entity decoding
-#   - Built-in Article Reader mode + one-click "Open in NetSurf"
+#   - Built-in Article Reader mode + one-click "Open in Charon"
 #   - Non-blocking background HTTPS fetches via /dis/os.dis (curl) + /dis/lib/json.dis
 #   - -t CLI self-test verifying HTML decoding, URL encoding, live feed & search parsing
 #
@@ -545,7 +545,7 @@ extract_article_text(html: string): string
 		}
 	}
 	if(out == "")
-		return "(Could not extract readable text — try opening in NetSurf)";
+		return "(Could not extract readable text — try opening in Charon)";
 	return out;
 }
 
@@ -1112,7 +1112,7 @@ redraw(win: ref Window)
 		r_tab_cmt = draw_pill(bufimg, rx0 + 14, tby, sys->sprint("Comments (%d)", st.comments), cur_tab == TAB_COMMENTS, 0);
 		r_tab_art = draw_pill(bufimg, r_tab_cmt.max.x + 8, tby, "Article Reader", cur_tab == TAB_ARTICLE, 0);
 		if(st.url != "")
-			r_open_ns = draw_pill(bufimg, r_tab_art.max.x + 8, tby, "Open in NetSurf", 0, 1);
+			r_open_ns = draw_pill(bufimg, r_tab_art.max.x + 8, tby, "Open in Charon", 0, 1);
 
 		# Rebuild wrapped lines if width changed or invalidated
 		if(doc_wrap_w != rw)
@@ -1162,7 +1162,7 @@ redraw(win: ref Window)
 	sy := h - STAT_H + (STAT_H - f_sm.height) / 2;
 	bufimg.text((12, sy), c_ink, (0, 0), f_sm, clip_text(f_sm, status_msg, w / 2));
 
-	hint := "/: search  |  1-4: feeds  |  J/K: select  |  C: comments  |  A: article  |  O: NetSurf";
+	hint := "/: search  |  1-4: feeds  |  J/K: select  |  C: comments  |  A: article  |  O: Charon";
 	hw := f_sm.width(hint);
 	if(w - hw - 12 > w / 2 + 10)
 		bufimg.text((w - hw - 12, sy), c_muted, (0, 0), f_sm, hint);
@@ -1188,18 +1188,18 @@ select_story(win: ref Window, idx: int)
 	redraw(win);
 }
 
-open_in_netsurf(url: string)
+open_in_browser(url: string)
 {
 	if(url == "")
 		return;
-	spawn launch_netsurf(url);
+	spawn launch_browser(url);
 }
 
-launch_netsurf(url: string)
+launch_browser(url: string)
 {
-	ns := load Command "/dis/wm/netsurf.dis";
-	if(ns != nil)
-		ns->init(ctxt_g, "wm/netsurf" :: url :: nil);
+	ch := load Command "/dis/charon.dis";
+	if(ch != nil)
+		ch->init(ctxt_g, "charon" :: url :: nil);
 }
 
 handle_click(win: ref Window, screen_pt: Point)
@@ -1273,8 +1273,8 @@ handle_click(win: ref Window, screen_pt: Point)
 			return;
 		}
 		if(in_rect(local, r_open_ns)){
-			status_msg = "Opening in NetSurf: " + st.domain;
-			open_in_netsurf(st.url);
+			status_msg = "Opening in Charon: " + st.domain;
+			open_in_browser(st.url);
 			redraw(win);
 			return;
 		}
@@ -1387,8 +1387,8 @@ handle_key(win: ref Window, k: int)
 		}
 	'o' or 'O' =>
 		if(sel_idx >= 0 && sel_idx < len stories && stories[sel_idx].url != ""){
-			status_msg = "Opening in NetSurf: " + stories[sel_idx].domain;
-			open_in_netsurf(stories[sel_idx].url);
+			status_msg = "Opening in Charon: " + stories[sel_idx].domain;
+			open_in_browser(stories[sel_idx].url);
 			redraw(win);
 		}
 	}
