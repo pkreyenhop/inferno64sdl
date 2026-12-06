@@ -1653,9 +1653,9 @@ UndoOp: adt {
 	sidx, r, c: int;
 	old_raw, new_raw: string;
 };
-r_new, r_open, r_save, r_csv, r_syncspend, r_addsheet: Rect;
+r_new, r_import, r_open, r_save, r_csv, r_syncspend, r_addsheet: Rect;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list: Rect;
-dlg_mode := 0;		# 0=none, 1=open, 2=save (.s9), 3=export (.csv)
+dlg_mode := 0;		# 0=none, 1=open (.s9), 2=save (.s9), 3=export (.csv), 4=import (.ods/.csv)
 dlg_buf := "";
 dlg_dir := "/usr/inferno";
 dlg_ents: array of ref FileEnt;
@@ -2135,15 +2135,40 @@ dir_of_path(p: string): string
 	return "/";
 }
 
-is_sheet_file(name: string): int
+is_s9_file(name: string): int
 {
 	ln := tolower(name);
 	n := len ln;
 	if(n >= 3 && ln[n-3:] == ".s9")
 		return 1;
-	if(n >= 4 && (ln[n-4:] == ".csv" || ln[n-4:] == ".ods"))
+	return 0;
+}
+
+is_import_file(name: string): int
+{
+	ln := tolower(name);
+	n := len ln;
+	if(n >= 4 && (ln[n-4:] == ".ods" || ln[n-4:] == ".csv"))
 		return 1;
 	return 0;
+}
+
+is_csv_file(name: string): int
+{
+	ln := tolower(name);
+	n := len ln;
+	if(n >= 4 && ln[n-4:] == ".csv")
+		return 1;
+	return 0;
+}
+
+dlg_match_file(name: string): int
+{
+	if(dlg_mode == 4)
+		return is_import_file(name);
+	if(dlg_mode == 3)
+		return is_csv_file(name);
+	return is_s9_file(name);
 }
 
 load_dlg_dir(dir: string)
@@ -2163,7 +2188,7 @@ load_dlg_dir(dir: string)
 		isdir := (d.mode & Sys->DMDIR) != 0;
 		if(isdir)
 			acc = ref FileEnt(d.name, 1) :: acc;
-		else if(is_sheet_file(d.name))
+		else if(dlg_match_file(d.name))
 			acc = ref FileEnt(d.name, 0) :: acc;
 	}
 	cnt := len acc;
@@ -2249,11 +2274,13 @@ draw_open_picker(img: ref Image, w, h: int)
 
 	# Title bar
 	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_sel, nil, (0, 0));
-	title := "Open Workbook (.s9 / .csv / .ods)";
+	title := "Open Workbook (.s9)";
 	if(dlg_mode == 2)
 		title = "Save Workbook As (.s9)";
 	else if(dlg_mode == 3)
 		title = "Export Active Sheet as CSV (.csv)";
+	else if(dlg_mode == 4)
+		title = "Import Workbook (.ods / .csv)";
 	img.text((px + 12, py + 10), c_tabact, (0, 0), uifont, title);
 
 	# Folder strip with quick-jump pills
@@ -2319,6 +2346,7 @@ draw_open_picker(img: ref Image, w, h: int)
 	ok_lbl := "Open";
 	if(dlg_mode == 2) ok_lbl = "Save";
 	else if(dlg_mode == 3) ok_lbl = "Export";
+	else if(dlg_mode == 4) ok_lbl = "Import";
 	ok_w := uifont.width(ok_lbl) + 24;
 	can_w := uifont.width("Cancel") + 20;
 	btn_y := py + ph - 38;
@@ -2341,6 +2369,7 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	by := (TBAR_H - 24) / 2;
 	sw := hdrfont.width("Save") + 18;
 	ow := hdrfont.width("Open") + 18;
+	iw := hdrfont.width("Import") + 18;
 	nw := hdrfont.width("New") + 18;
 	cw := hdrfont.width("CSV") + 18;
 	spw := hdrfont.width("Sync 9P") + 18;
@@ -2348,7 +2377,8 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	if(dlg_mode == 2) save_st = 1;
 	r_save      = draw_bar_btn(img, w - 8 - sw, by, "Save", save_st);
 	r_open      = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
-	r_new       = draw_bar_btn(img, r_open.min.x - 6 - nw, by, "New", 0);
+	r_import    = draw_bar_btn(img, r_open.min.x - 6 - iw, by, "Import", dlg_mode == 4);
+	r_new       = draw_bar_btn(img, r_import.min.x - 6 - nw, by, "New", 0);
 	r_csv       = draw_bar_btn(img, r_new.min.x - 6 - cw, by, "CSV", dlg_mode == 3);
 	r_syncspend = draw_bar_btn(img, r_csv.min.x - 6 - spw, by, "Sync 9P", 0);
 
@@ -2399,11 +2429,13 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	}else if(ren_mode){
 		bartext = "Rename tab: " + ren_buf + "|   (Enter: ok, Esc: cancel)";
 	}else if(dlg_mode == 1){
-		bartext = "Open (.s9/.csv): " + dlg_buf + "|";
+		bartext = "Open (.s9): " + dlg_buf + "|";
 	}else if(dlg_mode == 2){
 		bartext = "Save (.s9): " + dlg_buf + "|.s9";
 	}else if(dlg_mode == 3){
 		bartext = "Export (.csv): " + dlg_buf + "|.csv";
+	}else if(dlg_mode == 4){
+		bartext = "Import (.ods/.csv): " + dlg_buf + "|";
 	}else if(editing){
 		ec := edit_cur;
 		if(ec < 0) ec = 0;
@@ -4885,6 +4917,18 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						bar_notice = "New blank workbook";
 						emit_event(srv, "load\n");
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(ly < TBAR_H && lx >= r_import.min.x && lx < r_import.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+						if(dlg_mode == 4){
+							dlg_mode = 0;
+						}else{
+							dlg_mode = 4;
+							bar_notice = "";
+							dp := default_s9_path(book.filename);
+							dlg_buf = "";
+							load_dlg_dir(dir_of_path(dp));
+						}
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
 					}else if(ly < TBAR_H && lx >= r_open.min.x && lx < r_open.max.x){
 						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 						if(dlg_mode == 1){
@@ -4926,10 +4970,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								if(cerr != nil) bar_notice = "CSV error: " + cerr;
 								else bar_notice = "Exported " + p;
 							}else if(dlg_mode == 1 && len p > 0){
-								if(!is_sheet_file(p)){
-									bar_notice = "Open supports .s9, .csv, .ods";
+								if(!is_s9_file(p)){
+									bar_notice = "Open supports .s9 files (use Import for .ods/.csv)";
 								}else{
-									(nb, lerr) := load_book(p);
+									(nb, lerr) := load_s9(p);
 									if(lerr != nil) bar_notice = "Open error: " + lerr;
 									else{
 										book = nb; cur_sheet = 0;
@@ -4937,6 +4981,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 										undo_stk = nil; redo_stk = nil;
 										win.settitle("Sheet - " + p);
 										bar_notice = "Opened " + p;
+										emit_event(srv, "load\n");
+									}
+								}
+							}else if(dlg_mode == 4 && len p > 0){
+								if(!is_import_file(p)){
+									bar_notice = "Import supports .ods and .csv files";
+								}else{
+									(nb, lerr) := load_book(p);
+									if(lerr != nil) bar_notice = "Import error: " + lerr;
+									else{
+										book = nb; cur_sheet = 0;
+										sel_anc_r = 0; sel_anc_c = 0;
+										undo_stk = nil; redo_stk = nil;
+										win.settitle("Sheet - " + p);
+										bar_notice = "Imported " + p;
 										emit_event(srv, "load\n");
 									}
 								}
@@ -4964,14 +5023,16 @@ init(ctxt: ref Draw->Context, argv: list of string)
 									}else{
 										(nb, lerr) := load_book(np);
 										if(lerr != nil){
-											bar_notice = "Open error: " + lerr;
+											if(dlg_mode == 4) bar_notice = "Import error: " + lerr;
+											else bar_notice = "Open error: " + lerr;
 										}else{
 											book = nb;
 											cur_sheet = 0;
 											sel_anc_r = 0; sel_anc_c = 0;
 											undo_stk = nil; redo_stk = nil;
 											win.settitle("Sheet - " + np);
-											bar_notice = "Opened " + np;
+											if(dlg_mode == 4) bar_notice = "Imported " + np;
+											else bar_notice = "Opened " + np;
 											emit_event(srv, "load\n");
 										}
 										dlg_mode = 0;
@@ -5079,10 +5140,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					}
 				}else if(dlg_mode == 1){
 					if(len p > 0){
-						if(!is_sheet_file(p)){
-							bar_notice = "Open supports .s9, .csv, .ods";
+						if(!is_s9_file(p)){
+							bar_notice = "Open supports .s9 files (use Import for .ods/.csv)";
 						}else{
-							(nb, lerr) := load_book(p);
+							(nb, lerr) := load_s9(p);
 							if(lerr != nil)
 								bar_notice = "Open error: " + lerr;
 							else{
@@ -5092,6 +5153,25 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								undo_stk = nil; redo_stk = nil;
 								win.settitle("Sheet - " + p);
 								bar_notice = "Opened " + p;
+								emit_event(srv, "load\n");
+							}
+						}
+					}
+				}else if(dlg_mode == 4){
+					if(len p > 0){
+						if(!is_import_file(p)){
+							bar_notice = "Import supports .ods and .csv files";
+						}else{
+							(nb, lerr) := load_book(p);
+							if(lerr != nil)
+								bar_notice = "Import error: " + lerr;
+							else{
+								book = nb;
+								cur_sheet = 0;
+								sel_anc_r = 0; sel_anc_c = 0;
+								undo_stk = nil; redo_stk = nil;
+								win.settitle("Sheet - " + p);
+								bar_notice = "Imported " + p;
 								emit_event(srv, "load\n");
 							}
 						}
