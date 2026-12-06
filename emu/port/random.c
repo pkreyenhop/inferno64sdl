@@ -1,5 +1,9 @@
 #include	"dat.h"
 #include	"fns.h"
+#if defined(__APPLE__) || defined(__linux__)
+#include	<fcntl.h>
+#include	<unistd.h>
+#endif
 
 static struct
 {
@@ -107,6 +111,23 @@ randominit(void)
 ulong
 randomread(void *xp, ulong n)
 {
+#if defined(__APPLE__) || defined(__linux__)
+	static int urandfd = -1;
+	if(urandfd < 0)
+		urandfd = open("/dev/urandom", O_RDONLY);
+	if(urandfd >= 0){
+		uchar *dst = xp;
+		ulong got = 0;
+		while(got < n){
+			ssize_t r = read(urandfd, dst + got, n - got);
+			if(r <= 0)
+				break;
+			got += (ulong)r;
+		}
+		if(got == n)
+			return n;
+	}
+#endif
 	uchar *e, *p, *r;
 	ulong x;
 	int i;

@@ -300,8 +300,12 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 			req += "User-Agent: " + DEF_UA + "\r\n";
 		if(!has_header(headers, "Accept"))
 			req += "Accept: */*\r\n";
-		if(!has_header(headers, "Accept-Encoding"))
-			req += "Accept-Encoding: identity\r\n";
+		if(!has_header(headers, "Accept-Encoding")){
+			if(inflate != nil)
+				req += "Accept-Encoding: gzip\r\n";
+			else
+				req += "Accept-Encoding: identity\r\n";
+		}
 		req += "Connection: close\r\n";
 		for(l := headers; l != nil; l = tl l){
 			(k, v) := hd l;
@@ -321,74 +325,92 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 				return (nil, sys->sprint("write body to %s: %r", host));
 		}
 
-		# Read full response up to maxbytes + 32KB header allowance
-		raw := array[16384] of byte;
+		# Read response with early-stop once Content-Length or chunked EOF (0\r\n\r\n) arrives
+		raw := array[32768] of byte;
 		rn := 0;
-		tmp := array[16384] of byte;
+		tmp := array[65536] of byte;
 		lim := maxbytes + 32768;
+		hend := -1;
+		bstart := -1;
+		code := 0;
+		stline := "";
+		location := "";
+		ctype := "";
+		chunked := 0;
+		is_gzip := 0;
+		clen := -1;
+
 		while(rn < lim){
 			nr := sys->read(fd, tmp, len tmp);
 			if(nr <= 0)
 				break;
 			(raw, rn) = append_bytes(raw, rn, tmp, nr, lim);
+
+			# Parse headers as soon as \r\n\r\n (or \n\n) arrives
+			if(hend < 0){
+				for(i := 0; i + 3 < rn; i++){
+					if(raw[i] == byte '\r' && raw[i+1] == byte '\n' && raw[i+2] == byte '\r' && raw[i+3] == byte '\n'){
+						hend = i; bstart = i + 4; break;
+					}
+				}
+				if(hend < 0){
+					for(i := 0; i + 1 < rn; i++){
+						if(raw[i] == byte '\n' && raw[i+1] == byte '\n'){
+							hend = i; bstart = i + 2; break;
+						}
+					}
+				}
+				if(hend >= 0){
+					hdr_str := string raw[0:hend];
+					(nil, hlines) := sys->tokenize(hdr_str, "\r\n");
+					if(hlines != nil){
+						stline = hd hlines;
+						(nf, sflds) := sys->tokenize(stline, " \t");
+						if(nf >= 2)
+							code = int hd tl sflds;
+						for(hl := tl hlines; hl != nil; hl = tl hl){
+							ln := hd hl;
+							ci := str_index(ln, ":");
+							if(ci <= 0) continue;
+							k := tolower(trim(ln[0:ci]));
+							v := trim(ln[ci+1:]);
+							case k {
+							"location" => location = v;
+							"content-type" => ctype = v;
+							"content-length" => clen = int v;
+							"transfer-encoding" =>
+								if(str_index(tolower(v), "chunked") >= 0) chunked = 1;
+							"content-encoding" =>
+								if(str_index(tolower(v), "gzip") >= 0) is_gzip = 1;
+							}
+						}
+					}
+					# Don't wait for body on redirects
+					if((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && location != "")
+						break;
+				}
+			}
+
+			# Stop immediately once full body has been received (no waiting for TCP FIN!)
+			if(hend >= 0){
+				got := rn - bstart;
+				if(clen >= 0 && got >= clen)
+					break;
+				if(chunked && got >= 5){
+					if(raw[rn-5] == byte '0' && raw[rn-4] == byte '\r' && raw[rn-3] == byte '\n' && raw[rn-2] == byte '\r' && raw[rn-1] == byte '\n'){
+						if(got == 5 || (got >= 7 && raw[rn-7] == byte '\r' && raw[rn-6] == byte '\n'))
+							break;
+					}
+				}
+			}
 		}
 		fd = nil;
 		if(rn == 0)
 			return (nil, "empty response from " + host);
-
-		# Split headers and body (\r\n\r\n or \n\n)
-		hend := -1;
-		bstart := -1;
-		for(i := 0; i + 3 < rn; i++){
-			if(raw[i] == byte '\r' && raw[i+1] == byte '\n' && raw[i+2] == byte '\r' && raw[i+3] == byte '\n'){
-				hend = i;
-				bstart = i + 4;
-				break;
-			}
-		}
-		if(hend < 0){
-			for(i := 0; i + 1 < rn; i++){
-				if(raw[i] == byte '\n' && raw[i+1] == byte '\n'){
-					hend = i;
-					bstart = i + 2;
-					break;
-				}
-			}
-		}
 		if(hend < 0)
 			return (nil, "malformed HTTP response from " + host);
-
-		hdr_str := string raw[0:hend];
-		(nil, hlines) := sys->tokenize(hdr_str, "\r\n");
-		if(hlines == nil)
+		if(stline == "")
 			return (nil, "missing HTTP status line from " + host);
-
-		# Parse status line: HTTP/1.1 200 OK
-		stline := hd hlines;
-		code := 0;
-		(nf, sflds) := sys->tokenize(stline, " \t");
-		if(nf >= 2)
-			code = int hd tl sflds;
-
-		location := "";
-		ctype := "";
-		chunked := 0;
-		is_gzip := 0;
-		for(hl := tl hlines; hl != nil; hl = tl hl){
-			ln := hd hl;
-			ci := str_index(ln, ":");
-			if(ci <= 0) continue;
-			k := tolower(trim(ln[0:ci]));
-			v := trim(ln[ci+1:]);
-			case k {
-			"location" => location = v;
-			"content-type" => ctype = v;
-			"transfer-encoding" =>
-				if(str_index(tolower(v), "chunked") >= 0) chunked = 1;
-			"content-encoding" =>
-				if(str_index(tolower(v), "gzip") >= 0) is_gzip = 1;
-			}
-		}
 
 		# Handle redirects
 		if((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && location != ""){
@@ -404,8 +426,10 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 		}
 
 		blen := rn - bstart;
+		if(clen >= 0 && blen > clen)
+			blen = clen;
 		body := array[blen] of byte;
-		if(blen > 0) body[0:] = raw[bstart:rn];
+		if(blen > 0) body[0:] = raw[bstart:bstart+blen];
 		if(chunked)
 			body = decode_chunked(body);
 		if(is_gzip)
