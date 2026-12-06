@@ -1,0 +1,36 @@
+<../../mkconfig
+
+TARG=\
+	model.dis\
+	formula.dis\
+	io.dis\
+	styxfs.dis\
+	ui.dis\
+	main.dis\
+
+MODULES=\
+	model.m\
+	formula.m\
+	io.m\
+	styxfs.m\
+	ui.m\
+
+SYSMODULES=\
+	sys.m\
+	draw.m\
+	math.m\
+	bufio.m\
+	zip.m\
+	xml.m\
+	keyboard.m\
+	readdir.m\
+	wmclient.m\
+	styx.m\
+	styxservers.m\
+
+DISBIN=$ROOT/dis/scenariosheet
+
+<$ROOT/mkfiles/mkdis
+
+install:V:	$DISBIN/main.dis
+	cp $DISBIN/main.dis $ROOT/dis/wm/scenariosheet.dis

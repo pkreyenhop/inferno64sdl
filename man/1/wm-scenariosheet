@@ -1,0 +1,161 @@
+.TH WM-SCENARIOSHEET 1
+.SH NAME
+scenariosheet \- Lotus Improv / Quantrix-inspired multi-dimensional spreadsheet with Styx/9P
+.SH SYNOPSIS
+.B wm/scenariosheet
+[
+.B -s
+] [
+.B -t
+] [
+.B -m
+.I mountpt
+] [
+.I file.ss9
+|
+.I file.ods
+|
+.I file.csv
+]
+.SH DESCRIPTION
+.I ScenarioSheet
+is a multi-file Limbo spreadsheet modeled after Lotus Improv and Quantrix Modeler.
+It adds a first-class
+.B Scenario
+dimension on top of a single shared set of formulas, allowing you to import an
+existing OpenDocument Spreadsheet
+.RB ( .ods )
+or
+.B .csv
+workbook and branch multiple what-if scenarios (such as selling one property first,
+investing for an extra year, or stopping earned income now) without duplicating sheets
+or drifting formulas.
+.PP
+Options:
+.TP
+.B -s
+Run in headless 9P/Styx server mode without a GUI window.
+.TP
+.B -t
+Run the built-in self-test suite (formula verification against cached ODS values,
+multi-scenario overrides, shared formula propagation, flat
+.B .ss9
+round-trip, ODS round-trip, and Comparison Matrix verification).
+.TP
+.B -m \fImountpt\fP
+Mount the live 9P/Styx filesystem at
+.I mountpt
+instead of
+.BR /mnt/scenariosheet .
+.SH WORKSPACE & SCENARIOS
+.SS "Dimension Tray & Scenario Strip"
+Directly below the main toolbar sits the Improv/Quantrix
+.B SCENARIOS
+dimension tray showing every scenario as a clickable pill
+.RB ( Base ,
+followed by each user scenario and its override count).
+Click any scenario pill to switch immediately, or use
+.BR "+ New" ,
+.BR Clone ,
+.BR Manage
+.RB ( Ctrl+P ),
+and
+.BR Compare .
+Press
+.B Ctrl+]
+to cycle through scenarios from the keyboard.
+.SS "Shared Formulas vs Sparse Overlays"
+.IP \(bu 3
+.B Base (Scenario 0)
+holds all sheets, labels, and canonical formulas.
+.IP \(bu 3
+Editing a
+.B value
+while inside a non-Base scenario records a sparse override for that scenario only
+(highlighted in amber with a top-right corner marker).
+.IP \(bu 3
+Editing a
+.B formula
+.RB ( =... )
+updates the shared Base formula so all scenarios stay structurally synchronized.
+.IP \(bu 3
+Press
+.B Ctrl+R
+to revert the selected cell or range back to its Base value.
+.SS "Formula & Override Inspector"
+The split bottom inspector pane displays the active cell's shared formula (and Base value
+when overridden) on the left, and clickable chips for every active scenario override on the
+right (clicking a chip jumps straight to that sheet and cell).
+.SS "Quantrix Comparison Matrix"
+Click
+.B Compare
+to evaluate all scenarios in a single pass and view a full-pane side-by-side matrix of
+.B "INPUTS (SCENARIO OVERRIDES)"
+and
+.BR "KEY OUTPUTS & NAMED RANGES" .
+Values differing from Base are highlighted in blue; click any scenario column header to
+activate that scenario and return to the grid (or press
+.BR Esc ).
+.SH "FLAT FILE FORMAT (.ss9)"
+.I ScenarioSheet
+saves and opens native workbooks in a plain-text, tab-separated flat format
+.RB ( .ss9 ,
+compatible with
+.BR .s9 )
+storing
+.BR sheet ,
+.BR name ,
+.BR cell ,
+.BR scenario ,
+and
+.B override
+records.
+Base values are always preserved cleanly even when saving while viewing a non-Base scenario.
+.SH FILES
+.TF /mnt/scenariosheet/sheets/id/{name,tsv,raw,val/*,cell/*}
+.TP
+.B /mnt/scenariosheet/ctl
+Control file:
+.BR recalc ,
+.BR "batch on|off" ,
+.BR "sheet \fIid|name\fP" ,
+.BR "scenario \fIid|name\fP" ,
+.BR "newscenario \fIname\fP" ,
+.BR "clone \fIname\fP" ,
+.BR "save \fIpath\fP" ,
+.BR "load \fIpath\fP" .
+.TP
+.B /mnt/scenariosheet/scenarios
+Lists all scenarios (index, active
+.BR * ,
+override count, name).
+.TP
+.B /mnt/scenariosheet/event
+Blocking change-notification stream.
+.TP
+.B /mnt/scenariosheet/apply
+Batch-apply flat
+.B .ss9
+records.
+.TP
+.B /mnt/scenariosheet/names/*
+Read/write workbook named ranges (scenario-aware).
+.TP
+.B /mnt/scenariosheet/sheets/\fIid\fP/{name,tsv,raw,val/*,cell/*}
+Per-sheet data and evaluated/raw cells.
+.TP
+.B /tmp/scenariosheet.addr
+Loopback TCP 9P dial address
+.RB ( 19910\-19919 ).
+.SH SOURCE
+.B /appl/scenariosheet/
+.RB ( model.{m,b} ,
+.BR formula.{m,b} ,
+.BR io.{m,b} ,
+.BR styxfs.{m,b} ,
+.BR ui.{m,b} ,
+.BR main.b ,
+.BR mkfile )
+.SH "SEE ALSO"
+.IR wm-sheet (1),
+.IR wm-fire (1)

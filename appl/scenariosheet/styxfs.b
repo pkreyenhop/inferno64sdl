@@ -1,0 +1,728 @@
+implement StyxFS;
+
+include "sys.m";
+	sys: Sys;
+include "styx.m";
+	styx: Styx;
+	Tmsg, Rmsg: import styx;
+include "styxservers.m";
+	styxservers: Styxservers;
+	Styxserver, Navigator, Navop: import styxservers;
+include "model.m";
+	M: Model;
+	Book, Sheet, Cell, NamedRange: import M;
+include "formula.m";
+	F: Formula;
+include "io.m";
+	IO: SheetIO;
+include "styxfs.m";
+
+ADDRFILE: con "/tmp/scenariosheet.addr";
+
+QKROOT:   con 0;
+QKTOP:    con 1;
+QKNAMES:  con 2;
+QKNAME:   con 3;
+QKSHEETS: con 4;
+QKSHEET:  con 5;
+QKSSUB:   con 6;
+QKSVALD:  con 7;
+QKSCELLD: con 8;
+QKSVAL:   con 9;
+QKSCELL:  con 10;
+
+QTOP_CTL:   con 1;
+QTOP_EVENT: con 2;
+QTOP_INDEX: con 3;
+QTOP_APPLY: con 4;
+QTOP_SCEN:  con 5;
+
+QSUB_NAME:  con 1;
+QSUB_TSV:   con 2;
+QSUB_RAW:   con 3;
+
+EvMsg: adt {
+	op:   int;	# 1=read, 2=flush, 3=clunk, 4=drop, 5=emit, 6=close
+	srv:  ref Styxserver;
+	msg:  ref Tmsg.Read;
+	id:   int;
+	line: string;
+	ack:  chan of int;
+};
+
+evc: chan of ref EvMsg;
+batch_mode := 0;
+
+init(m: Model, f: Formula, io: SheetIO)
+{
+	sys = load Sys Sys->PATH;
+	styx = load Styx Styx->PATH;
+	if(styx != nil) styx->init();
+	styxservers = load Styxservers Styxservers->PATH;
+	if(styxservers != nil) styxservers->init(styx);
+	M = m;
+	F = f;
+	IO = io;
+}
+
+mkqid(kind: int, payload: big): big
+{
+	return (big kind << 56) | (payload & ((big 1 << 56) - big 1));
+}
+
+qkind(q: big): int
+{
+	return int (q >> 56);
+}
+
+qpay(q: big): big
+{
+	return q & ((big 1 << 56) - big 1);
+}
+
+mkcellq(kind, sidx, r, c: int): big
+{
+	p := (big sidx << 36) | (big (r & 16rfffff) << 16) | big (c & 16rffff);
+	return mkqid(kind, p);
+}
+
+decode_cellq(q: big): (int, int, int)
+{
+	p := qpay(q);
+	sidx := int (p >> 36);
+	r := int ((p >> 16) & big 16rfffff);
+	c := int (p & big 16rffff);
+	return (sidx, r, c);
+}
+
+mkdirent(q: big, name: string, mode: int, length: big): ref Sys->Dir
+{
+	d := ref sys->zerodir;
+	d.name = name;
+	d.uid = "inferno";
+	d.gid = "inferno";
+	d.muid = "inferno";
+	qtype := Sys->QTFILE;
+	if(mode & Sys->DMDIR)
+		qtype = Sys->QTDIR;
+	d.qid = Sys->Qid(q, 0, qtype);
+	d.mode = mode;
+	d.length = length;
+	return d;
+}
+
+get_named_by_idx(b: ref Book, idx: int): ref NamedRange
+{
+	i := 0;
+	for(nl := b.names; nl != nil; nl = tl nl){
+		if(i == idx) return hd nl;
+		i++;
+	}
+	return nil;
+}
+
+stat_q(b: ref Book, q: big): (ref Sys->Dir, string)
+{
+	k := qkind(q);
+	p := qpay(q);
+	case k {
+	QKROOT =>
+		return (mkdirent(q, "/", Sys->DMDIR | 8r555, big 0), nil);
+	QKTOP =>
+		case int p {
+		QTOP_CTL   => return (mkdirent(q, "ctl",       8r666, big 0), nil);
+		QTOP_EVENT => return (mkdirent(q, "event",     8r444, big 0), nil);
+		QTOP_INDEX => return (mkdirent(q, "index",     8r444, big 0), nil);
+		QTOP_APPLY => return (mkdirent(q, "apply",     8r222, big 0), nil);
+		QTOP_SCEN  => return (mkdirent(q, "scenarios", 8r444, big 0), nil);
+		}
+	QKNAMES =>
+		return (mkdirent(q, "names", Sys->DMDIR | 8r555, big 0), nil);
+	QKNAME =>
+		nr := get_named_by_idx(b, int p);
+		if(nr != nil) return (mkdirent(q, nr.name, 8r666, big 0), nil);
+	QKSHEETS =>
+		return (mkdirent(q, "sheets", Sys->DMDIR | 8r555, big 0), nil);
+	QKSHEET =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets)
+			return (mkdirent(q, string si, Sys->DMDIR | 8r555, big 0), nil);
+	QKSSUB =>
+		si := int (p >> 8);
+		sub := int (p & big 16rff);
+		if(si >= 0 && si < len b.sheets){
+			case sub {
+			QSUB_NAME => return (mkdirent(q, "name", 8r444, big 0), nil);
+			QSUB_TSV  => return (mkdirent(q, "tsv",  8r444, big 0), nil);
+			QSUB_RAW  => return (mkdirent(q, "raw",  8r444, big 0), nil);
+			}
+		}
+	QKSVALD =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets)
+			return (mkdirent(q, "val", Sys->DMDIR | 8r555, big 0), nil);
+	QKSCELLD =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets)
+			return (mkdirent(q, "cell", Sys->DMDIR | 8r555, big 0), nil);
+	QKSVAL =>
+		(si, r, c) := decode_cellq(q);
+		if(si >= 0 && si < len b.sheets)
+			return (mkdirent(q, M->celladdr(r, c), 8r444, big 0), nil);
+	QKSCELL =>
+		(si, r, c) := decode_cellq(q);
+		if(si >= 0 && si < len b.sheets)
+			return (mkdirent(q, M->celladdr(r, c), 8r666, big 0), nil);
+	}
+	return (nil, Styxservers->Enotfound);
+}
+
+walk_q(b: ref Book, pq: big, name: string): (ref Sys->Dir, string)
+{
+	if(name == ".."){
+		k := qkind(pq);
+		p := qpay(pq);
+		case k {
+		QKROOT => return stat_q(b, pq);
+		QKTOP or QKNAMES or QKSHEETS => return stat_q(b, mkqid(QKROOT, big 0));
+		QKNAME => return stat_q(b, mkqid(QKNAMES, big 0));
+		QKSHEET => return stat_q(b, mkqid(QKSHEETS, big 0));
+		QKSSUB => return stat_q(b, mkqid(QKSHEET, p >> 8));
+		QKSVALD or QKSCELLD => return stat_q(b, mkqid(QKSHEET, p));
+		QKSVAL =>
+			(si, nil, nil) := decode_cellq(pq);
+			return stat_q(b, mkqid(QKSVALD, big si));
+		QKSCELL =>
+			(si, nil, nil) := decode_cellq(pq);
+			return stat_q(b, mkqid(QKSCELLD, big si));
+		}
+		return stat_q(b, mkqid(QKROOT, big 0));
+	}
+
+	k := qkind(pq);
+	p := qpay(pq);
+	case k {
+	QKROOT =>
+		case name {
+		"ctl"       => return stat_q(b, mkqid(QKTOP, big QTOP_CTL));
+		"event"     => return stat_q(b, mkqid(QKTOP, big QTOP_EVENT));
+		"index"     => return stat_q(b, mkqid(QKTOP, big QTOP_INDEX));
+		"apply"     => return stat_q(b, mkqid(QKTOP, big QTOP_APPLY));
+		"scenarios" => return stat_q(b, mkqid(QKTOP, big QTOP_SCEN));
+		"names"     => return stat_q(b, mkqid(QKNAMES, big 0));
+		"sheets"    => return stat_q(b, mkqid(QKSHEETS, big 0));
+		}
+	QKNAMES =>
+		i := 0;
+		for(nl := b.names; nl != nil; nl = tl nl){
+			nr := hd nl;
+			if(nr.name == name || M->tolower(nr.name) == M->tolower(name))
+				return stat_q(b, mkqid(QKNAME, big i));
+			i++;
+		}
+	QKSHEETS =>
+		isd := len name > 0;
+		for(i := 0; i < len name; i++)
+			if(name[i] < '0' || name[i] > '9') isd = 0;
+		if(isd){
+			si := int name;
+			if(si >= 0 && si < len b.sheets)
+				return stat_q(b, mkqid(QKSHEET, big si));
+		}
+	QKSHEET =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets){
+			case name {
+			"name" => return stat_q(b, mkqid(QKSSUB, (big si << 8) | big QSUB_NAME));
+			"tsv"  => return stat_q(b, mkqid(QKSSUB, (big si << 8) | big QSUB_TSV));
+			"raw"  => return stat_q(b, mkqid(QKSSUB, (big si << 8) | big QSUB_RAW));
+			"val"  => return stat_q(b, mkqid(QKSVALD, big si));
+			"cell" => return stat_q(b, mkqid(QKSCELLD, big si));
+			}
+		}
+	QKSVALD =>
+		si := int p;
+		(r, c, ok) := M->parse_a1(name);
+		if(ok && si >= 0 && si < len b.sheets)
+			return stat_q(b, mkcellq(QKSVAL, si, r, c));
+	QKSCELLD =>
+		si := int p;
+		(r, c, ok) := M->parse_a1(name);
+		if(ok && si >= 0 && si < len b.sheets)
+			return stat_q(b, mkcellq(QKSCELL, si, r, c));
+	}
+	return (nil, Styxservers->Enotfound);
+}
+
+readdir_q(b: ref Book, q: big, offset, count: int, reply: chan of (ref Sys->Dir, string))
+{
+	k := qkind(q);
+	p := qpay(q);
+	ents: list of ref Sys->Dir;
+
+	case k {
+	QKROOT =>
+		ents = mkdirent(mkqid(QKSHEETS, big 0), "sheets", Sys->DMDIR | 8r555, big 0) ::
+		       mkdirent(mkqid(QKNAMES, big 0),  "names",  Sys->DMDIR | 8r555, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_SCEN),  "scenarios", 8r444, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_APPLY), "apply", 8r222, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_INDEX), "index", 8r444, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_EVENT), "event", 8r444, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_CTL),   "ctl",   8r666, big 0) :: nil;
+	QKNAMES =>
+		i := 0;
+		for(nl := b.names; nl != nil; nl = tl nl){
+			nr := hd nl;
+			ents = mkdirent(mkqid(QKNAME, big i), nr.name, 8r666, big 0) :: ents;
+			i++;
+		}
+	QKSHEETS =>
+		for(si := len b.sheets - 1; si >= 0; si--)
+			ents = mkdirent(mkqid(QKSHEET, big si), string si, Sys->DMDIR | 8r555, big 0) :: ents;
+	QKSHEET =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets){
+			ents = mkdirent(mkqid(QKSCELLD, big si), "cell", Sys->DMDIR | 8r555, big 0) ::
+			       mkdirent(mkqid(QKSVALD,  big si), "val",  Sys->DMDIR | 8r555, big 0) ::
+			       mkdirent(mkqid(QKSSUB, (big si << 8) | big QSUB_RAW),  "raw",  8r444, big 0) ::
+			       mkdirent(mkqid(QKSSUB, (big si << 8) | big QSUB_TSV),  "tsv",  8r444, big 0) ::
+			       mkdirent(mkqid(QKSSUB, (big si << 8) | big QSUB_NAME), "name", 8r444, big 0) :: nil;
+		}
+	QKSVALD or QKSCELLD =>
+		si := int p;
+		if(si >= 0 && si < len b.sheets){
+			sh := b.sheets[si];
+			ck := QKSVAL;
+			mode := 8r444;
+			if(k == QKSCELLD){ ck = QKSCELL; mode = 8r666; }
+			idx := 0;
+			sent := 0;
+			for(r := 0; r < sh.nrows && r < len sh.rows && sent < count; r++){
+				row := sh.rows[r];
+				if(row == nil) continue;
+				for(c := 0; c < len row && sent < count; c++){
+					if(row[c] == nil) continue;
+					if(len row[c].formula == 0 && len row[c].disp == 0) continue;
+					if(idx >= offset){
+						reply <-= (mkdirent(mkcellq(ck, si, r, c), M->celladdr(r, c), mode, big 0), nil);
+						sent++;
+					}
+					idx++;
+				}
+			}
+			reply <-= (nil, nil);
+			return;
+		}
+	}
+
+	rev: list of ref Sys->Dir;
+	for(l := ents; l != nil; l = tl l) rev = hd l :: rev;
+	idx := 0;
+	sent := 0;
+	for(l = rev; l != nil && sent < count; l = tl l){
+		if(idx >= offset){ reply <-= (hd l, nil); sent++; }
+		idx++;
+	}
+	reply <-= (nil, nil);
+}
+
+handle_navop(b: ref Book, op: ref Navop)
+{
+	pick m := op {
+	Stat => m.reply <-= stat_q(b, m.path);
+	Walk => m.reply <-= walk_q(b, m.path, m.name);
+	Readdir => readdir_q(b, m.path, m.offset, m.count, m.reply);
+	}
+}
+
+ev_loop(ch: chan of ref EvMsg)
+{
+	waiters: list of (ref Styxserver, ref Tmsg.Read);
+	queue: list of string;
+	closed := 0;
+	for(;;){
+		em := <-ch;
+		if(em == nil) return;
+		case em.op {
+		1 =>
+			if(closed || em.srv == nil || em.msg == nil) break;
+			if(queue != nil){
+				rev: list of string;
+				for(l := queue; l != nil; l = tl l) rev = hd l :: rev;
+				ev := hd rev;
+				queue = nil;
+				for(l = tl rev; l != nil; l = tl l) queue = hd l :: queue;
+				d := array of byte ev;
+				if(len d > em.msg.count) d = d[0:em.msg.count];
+				em.srv.reply(ref Rmsg.Read(em.msg.tag, d));
+			}else{
+				waiters = (em.srv, em.msg) :: waiters;
+			}
+		2 =>
+			nw: list of (ref Styxserver, ref Tmsg.Read);
+			for(l := waiters; l != nil; l = tl l){
+				(ws, wm) := hd l;
+				if(!(ws == em.srv && wm.tag == em.id))
+					nw = (ws, wm) :: nw;
+			}
+			waiters = nw;
+			if(em.ack != nil) em.ack <-= 1;
+		3 =>
+			nw: list of (ref Styxserver, ref Tmsg.Read);
+			for(l := waiters; l != nil; l = tl l){
+				(ws, wm) := hd l;
+				if(!(ws == em.srv && wm.fid == em.id))
+					nw = (ws, wm) :: nw;
+			}
+			waiters = nw;
+			if(em.ack != nil) em.ack <-= 1;
+		4 =>
+			nw: list of (ref Styxserver, ref Tmsg.Read);
+			for(l := waiters; l != nil; l = tl l){
+				(ws, wm) := hd l;
+				if(ws != em.srv)
+					nw = (ws, wm) :: nw;
+			}
+			waiters = nw;
+		5 =>
+			if(closed) break;
+			if(waiters != nil){
+				for(l := waiters; l != nil; l = tl l){
+					(ws, wm) := hd l;
+					d := array of byte em.line;
+					if(len d > wm.count) d = d[0:wm.count];
+					ws.reply(ref Rmsg.Read(wm.tag, d));
+				}
+				waiters = nil;
+			}else{
+				queue = em.line :: queue;
+				if(len queue > 64){
+					nq: list of string;
+					i := 0;
+					for(l := queue; l != nil && i < 64; l = tl l){
+						nq = hd l :: nq;
+						i++;
+					}
+					queue = nil;
+					for(l = nq; l != nil; l = tl l) queue = hd l :: queue;
+				}
+			}
+		6 =>
+			closed = 1;
+			for(l := waiters; l != nil; l = tl l){
+				(ws, wm) := hd l;
+				ws.reply(ref Rmsg.Read(wm.tag, array[0] of byte));
+			}
+			waiters = nil;
+			queue = nil;
+			if(em.ack != nil) em.ack <-= 1;
+			return;
+		}
+	}
+}
+
+emit_event(nil: ref Styxserver, line: string)
+{
+	if(evc != nil)
+		evc <-= ref EvMsg(5, nil, nil, 0, line, nil);
+}
+
+styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
+{
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror => break;
+		Flush =>
+			if(evc != nil){
+				ack := chan of int;
+				evc <-= ref EvMsg(2, srv, nil, m.oldtag, nil, ack);
+				<-ack;
+			}
+			srv.default(gm);
+		Clunk =>
+			if(evc != nil){
+				ack := chan of int;
+				evc <-= ref EvMsg(3, srv, nil, m.fid, nil, ack);
+				<-ack;
+			}
+			srv.default(gm);
+		Read =>
+			(c, err) := srv.canread(m);
+			if(c == nil){ srv.reply(ref Rmsg.Error(m.tag, err)); continue; }
+			if(c.qtype & Sys->QTDIR){ srv.read(m); continue; }
+			if(qkind(c.path) == QKTOP && int qpay(c.path) == QTOP_EVENT){
+				if(evc != nil) evc <-= ref EvMsg(1, srv, m, 0, nil, nil);
+				else srv.reply(ref Rmsg.Read(m.tag, array[0] of byte));
+				continue;
+			}
+			rc := chan of (array of byte, string);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, rc, nil);
+			(data, rerr) := <-rc;
+			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
+			else srv.reply(styxservers->readbytes(m, data));
+		Write =>
+			(c, err) := srv.canwrite(m);
+			if(c == nil){ srv.reply(ref Rmsg.Error(m.tag, err)); continue; }
+			wc := chan of (int, string);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, wc);
+			(nw, werr) := <-wc;
+			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
+			else srv.reply(ref Rmsg.Write(m.tag, nw));
+		* =>
+			srv.default(gm);
+		}
+	}
+	if(evc != nil)
+		evc <-= ref EvMsg(4, srv, nil, 0, nil, nil);
+}
+
+tcp_listener(ac: Sys->Connection, nav: ref Navigator, reqc: chan of ref FsReq)
+{
+	for(;;){
+		(ok, c) := sys->listen(ac);
+		if(ok < 0) return;
+		dfd := sys->open(c.dir + "/data", Sys->ORDWR);
+		if(dfd == nil) continue;
+		(tc, csrv) := Styxserver.new(dfd, nav, mkqid(QKROOT, big 0));
+		spawn styx_loop(tc, csrv, reqc);
+	}
+}
+
+mount_bg(fd: ref Sys->FD, mountpt: string)
+{
+	if(sys->mount(fd, nil, mountpt, Sys->MREPL | Sys->MCREATE, nil) < 0){
+		sys->create(mountpt, Sys->OREAD, Sys->DMDIR | 8r755);
+		sys->mount(fd, nil, mountpt, Sys->MREPL | Sys->MCREATE, nil);
+	}
+}
+
+start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
+{
+	if(styx == nil || styxservers == nil)
+		return (nil, nil, nil);
+	fds := array[2] of ref Sys->FD;
+	if(sys->pipe(fds) < 0)
+		return (nil, nil, nil);
+
+	navc := chan of ref Navop;
+	reqc := chan of ref FsReq;
+	evc = chan of ref EvMsg;
+	spawn ev_loop(evc);
+
+	nav := Navigator.new(navc);
+	(tchan, srv) := Styxserver.new(fds[0], nav, mkqid(QKROOT, big 0));
+	spawn styx_loop(tchan, srv, reqc);
+	spawn mount_bg(fds[1], mountpt);
+
+	for(port := 19910; port < 19920; port++){
+		addr := sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, ac) := sys->announce(addr);
+		if(ok >= 0){
+			afd := sys->create(ADDRFILE, Sys->OWRITE, 8r666);
+			if(afd != nil){
+				b := array of byte (addr + "\n");
+				sys->write(afd, b, len b);
+			}
+			spawn tcp_listener(ac, nav, reqc);
+			break;
+		}
+	}
+	return (srv, navc, reqc);
+}
+
+shutdown(mountpt: string)
+{
+	if(evc != nil){
+		ack := chan of int;
+		evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
+		<-ack;
+		evc = nil;
+	}
+	sys->remove(ADDRFILE);
+	sys->unmount(nil, mountpt);
+}
+
+handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): (ref Book, int, int)
+{
+	k := qkind(req.q);
+	p := qpay(req.q);
+
+	if(!req.iswrite){
+		s := "";
+		case k {
+		QKTOP =>
+			case int p {
+			QTOP_CTL =>
+				s = sys->sprint("batch %d\nsheet %d\nscenario %d\n", batch_mode, cur_sheet, b.cur_scen);
+			QTOP_INDEX =>
+				for(si := 0; si < len b.sheets; si++){
+					sh := b.sheets[si];
+					s += sys->sprint("%d\t%d\t%d\t%s\n", si, sh.nrows, sh.ncols, sh.name);
+				}
+			QTOP_SCEN =>
+				if(b.scenarios != nil){
+					for(sc_i := 0; sc_i < len b.scenarios; sc_i++){
+						sc := b.scenarios[sc_i];
+						if(sc == nil) continue;
+						mk := " ";
+						if(sc_i == b.cur_scen) mk = "*";
+						s += sys->sprint("%d\t%s\t%d\t%s\n", sc_i, mk, len sc.overrides, sc.name);
+					}
+				}
+			}
+		QKNAME =>
+			nr := get_named_by_idx(b, int p);
+			if(nr == nil){ req.rreply <-= (nil, Styxservers->Enotfound); return (b, cur_sheet, 0); }
+			s = M->format_plain(M->getcell(b, nr.sheetidx, nr.row, nr.col)) + "\n";
+		QKSSUB =>
+			si := int (p >> 8);
+			sub := int (p & big 16rff);
+			if(si < 0 || si >= len b.sheets){ req.rreply <-= (nil, Styxservers->Enotfound); return (b, cur_sheet, 0); }
+			case sub {
+			QSUB_NAME => s = b.sheets[si].name + "\n";
+			QSUB_TSV  => s = M->sheet_tsv(b.sheets[si]);
+			QSUB_RAW  => s = IO->sheet_raw_flat(b, si);
+			}
+		QKSVAL =>
+			(si, r, c) := decode_cellq(req.q);
+			s = M->format_plain(M->getcell(b, si, r, c)) + "\n";
+		QKSCELL =>
+			(si, r, c) := decode_cellq(req.q);
+			s = M->format_raw(M->getcell(b, si, r, c)) + "\n";
+		* =>
+			req.rreply <-= (nil, Styxservers->Enotfound);
+			return (b, cur_sheet, 0);
+		}
+		req.rreply <-= (array of byte s, nil);
+		return (b, cur_sheet, 0);
+	}
+
+	txt := string req.data;
+	nw := len req.data;
+	dirty := 0;
+
+	case k {
+	QKTOP =>
+		case int p {
+		QTOP_CTL =>
+			cmd := M->trim(txt);
+			(nargs, args) := sys->tokenize(cmd, " \t\n\r");
+			if(nargs == 0){ req.wreply <-= (nw, nil); return (b, cur_sheet, 0); }
+			op := hd args;
+			case op {
+			"recalc" =>
+				F->recalc(b);
+				emit_event(srv, "recalc\n");
+				dirty = 1;
+			"batch" =>
+				if(tl args != nil && hd tl args == "on"){
+					batch_mode = 1;
+				}else{
+					batch_mode = 0;
+					F->recalc(b);
+					emit_event(srv, "recalc\n");
+					dirty = 1;
+				}
+			"sheet" =>
+				if(tl args != nil){
+					targ := M->trim(cmd[len "sheet":]);
+					si := M->findsheet(b, targ);
+					if(si < 0){
+						isd := len targ > 0;
+						for(i := 0; i < len targ; i++)
+							if(targ[i] < '0' || targ[i] > '9') isd = 0;
+						if(isd && int targ >= 0 && int targ < len b.sheets) si = int targ;
+					}
+					if(si >= 0){ cur_sheet = si; dirty = 1; }
+					else{ req.wreply <-= (0, "unknown sheet"); return (b, cur_sheet, 0); }
+				}
+			"scenario" =>
+				if(tl args != nil){
+					targ := M->trim(cmd[len "scenario":]);
+					idx := M->find_scenario(b, targ);
+					if(idx < 0){
+						isd := len targ > 0;
+						for(i := 0; i < len targ; i++)
+							if(targ[i] < '0' || targ[i] > '9') isd = 0;
+						if(isd && b.scenarios != nil && int targ >= 0 && int targ < len b.scenarios)
+							idx = int targ;
+					}
+					if(idx >= 0 && F->switch_scenario(b, idx)){
+						emit_event(srv, "recalc\n");
+						dirty = 1;
+					}else{
+						req.wreply <-= (0, "unknown scenario");
+						return (b, cur_sheet, 0);
+					}
+				}
+			"newscenario" =>
+				nm := M->trim(cmd[len "newscenario":]);
+				idx := M->add_scenario(b, nm, 0);
+				F->switch_scenario(b, idx);
+				emit_event(srv, "recalc\n");
+				dirty = 1;
+			"clone" =>
+				nm := M->trim(cmd[len "clone":]);
+				idx := M->add_scenario(b, nm, 1);
+				F->switch_scenario(b, idx);
+				emit_event(srv, "recalc\n");
+				dirty = 1;
+			"save" =>
+				if(tl args == nil){ req.wreply <-= (0, "usage: save path"); return (b, cur_sheet, 0); }
+				serr := IO->save_flat(b, M->trim(cmd[len "save":]));
+				if(serr != nil){ req.wreply <-= (0, serr); return (b, cur_sheet, 0); }
+			"load" =>
+				if(tl args == nil){ req.wreply <-= (0, "usage: load path"); return (b, cur_sheet, 0); }
+				(nb, lerr) := IO->load_book(M->trim(cmd[len "load":]));
+				if(lerr != nil){ req.wreply <-= (0, lerr); return (b, cur_sheet, 0); }
+				b = nb;
+				if(cur_sheet >= len b.sheets) cur_sheet = 0;
+				emit_event(srv, "load\n");
+				dirty = 1;
+			* =>
+				req.wreply <-= (0, "unknown ctl command");
+				return (b, cur_sheet, 0);
+			}
+			req.wreply <-= (nw, nil);
+			return (b, cur_sheet, dirty);
+		QTOP_APPLY =>
+			(nil, aerr) := IO->apply_flat_text(b, txt);
+			if(aerr != nil){ req.wreply <-= (0, aerr); return (b, cur_sheet, 0); }
+			if(!batch_mode){
+				F->recalc(b);
+				emit_event(srv, "recalc\n");
+				dirty = 1;
+			}
+			req.wreply <-= (nw, nil);
+			return (b, cur_sheet, dirty);
+		* =>
+			req.wreply <-= (0, Styxservers->Eperm);
+			return (b, cur_sheet, 0);
+		}
+	QKNAME =>
+		nr := get_named_by_idx(b, int p);
+		if(nr == nil || nr.sheetidx < 0){ req.wreply <-= (0, Styxservers->Enotfound); return (b, cur_sheet, 0); }
+		F->commit_cell_scen(b, nr.sheetidx, nr.row, nr.col, txt, !batch_mode);
+		if(!batch_mode){
+			cl := M->getcell(b, nr.sheetidx, nr.row, nr.col);
+			emit_event(srv, sys->sprint("set %d %s %s\n", nr.sheetidx, M->celladdr(nr.row, nr.col), M->format_plain(cl)));
+			dirty = 1;
+		}
+		req.wreply <-= (nw, nil);
+		return (b, cur_sheet, dirty);
+	QKSCELL =>
+		(si, r, c) := decode_cellq(req.q);
+		if(si < 0 || si >= len b.sheets){ req.wreply <-= (0, Styxservers->Enotfound); return (b, cur_sheet, 0); }
+		F->commit_cell_scen(b, si, r, c, txt, !batch_mode);
+		if(!batch_mode){
+			cl := M->getcell(b, si, r, c);
+			emit_event(srv, sys->sprint("set %d %s %s\n", si, M->celladdr(r, c), M->format_plain(cl)));
+			dirty = 1;
+		}
+		req.wreply <-= (nw, nil);
+		return (b, cur_sheet, dirty);
+	}
+
+	req.wreply <-= (0, Styxservers->Eperm);
+	return (b, cur_sheet, 0);
+}

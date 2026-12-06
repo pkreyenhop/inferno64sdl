@@ -1,0 +1,908 @@
+implement Formula;
+
+include "sys.m";
+	sys: Sys;
+include "math.m";
+	math: Math;
+include "model.m";
+	M: Model;
+	Val, Cell, Sheet, NamedRange, CellOverride, Scenario, Book, CmpRow: import M;
+	VEMPTY, VNUM, VSTR, VNA, VERR: import M;
+include "formula.m";
+
+Expr: adt {
+	book: ref Book;
+	sidx: int;
+	src:  string;
+	pos:  int;
+};
+
+Range: adt {
+	ok:   int;
+	sidx: int;
+	r0:   int;
+	c0:   int;
+	r1:   int;
+	c1:   int;
+};
+
+init(m: Model)
+{
+	sys = load Sys Sys->PATH;
+	math = load Math Math->PATH;
+	M = m;
+}
+
+eval_cell(b: ref Book, sidx, r, c: int): Val
+{
+	cell := M->getcell(b, sidx, r, c);
+	if(cell == nil)
+		return Val(VEMPTY, 0.0, "");
+	if(cell.state == 2)
+		return cell.val;
+	if(cell.state == 1)
+		return Val(VERR, 0.0, "#CYCLE");
+
+	cell.state = 1;
+	if(len cell.formula > 0){
+		f := cell.formula;
+		if(len f >= 4 && f[0:4] == "of:=")
+			f = f[4:];
+		else if(len f >= 1 && f[0] == '=')
+			f = f[1:];
+		e := ref Expr(b, sidx, f, 0);
+		cell.val = parse_cmp(e);
+	}else if(cell.vtype == "float" || cell.vtype == "percentage"){
+		cell.val = Val(VNUM, cell.raw_num, "");
+	}else if(len cell.raw_str > 0){
+		cell.val = Val(VSTR, 0.0, cell.raw_str);
+	}else{
+		cell.val = Val(VEMPTY, 0.0, "");
+	}
+	cell.state = 2;
+	cell.disp = M->format_cell(cell);
+	return cell.val;
+}
+
+recalc(b: ref Book)
+{
+	if(b == nil || b.sheets == nil)
+		return;
+	for(si := 0; si < len b.sheets; si++){
+		sh := b.sheets[si];
+		for(r := 0; r < sh.nrows && r < len sh.rows; r++){
+			row := sh.rows[r];
+			if(row == nil) continue;
+			for(c := 0; c < len row; c++){
+				if(row[c] != nil)
+					row[c].state = 0;
+			}
+		}
+	}
+	for(si = 0; si < len b.sheets; si++){
+		sh := b.sheets[si];
+		for(r := 0; r < sh.nrows && r < len sh.rows; r++){
+			row := sh.rows[r];
+			if(row == nil) continue;
+			for(c := 0; c < len row; c++){
+				if(row[c] != nil && row[c].state == 0)
+					eval_cell(b, si, r, c);
+			}
+		}
+	}
+}
+
+switch_scenario(b: ref Book, target: int): int
+{
+	if(!M->apply_scenario_raw(b, target))
+		return 0;
+	recalc(b);
+	return 1;
+}
+
+delete_scenario(b: ref Book, idx: int): int
+{
+	if(!M->delete_scenario_raw(b, idx))
+		return 0;
+	recalc(b);
+	return 1;
+}
+
+commit_cell_scen(b: ref Book, sidx, r, c: int, val: string, do_recalc: int)
+{
+	M->commit_cell_scen_raw(b, sidx, r, c, val);
+	if(do_recalc)
+		recalc(b);
+}
+
+revert_cell_to_base(b: ref Book, sidx, r, c, do_recalc: int): int
+{
+	ok := M->revert_cell_raw(b, sidx, r, c);
+	if(ok && do_recalc)
+		recalc(b);
+	return ok;
+}
+
+build_compare_matrix(b: ref Book): array of ref CmpRow
+{
+	if(b == nil || b.scenarios == nil)
+		return nil;
+	nsc := len b.scenarios;
+	orig := b.cur_scen;
+
+	# 1. Unique overridden input cells across all scenarios
+	in_cells: list of (int, int, int);
+	for(k := 1; k < nsc; k++){
+		sc := b.scenarios[k];
+		if(sc == nil) continue;
+		for(ol := sc.overrides; ol != nil; ol = tl ol){
+			ov := hd ol;
+			dup := 0;
+			for(il := in_cells; il != nil; il = tl il){
+				(si, rr, cc) := hd il;
+				if(si == ov.sidx && rr == ov.r && cc == ov.c){ dup = 1; break; }
+			}
+			if(!dup)
+				in_cells = (ov.sidx, ov.r, ov.c) :: in_cells;
+		}
+	}
+
+	# 2. Key Outputs: Quick Look Outputs (if present) + all Named Ranges
+	out_cells: list of (int, int, int, string);
+	isi := M->findsheet(b, "Inputs and quick look outputs");
+	if(isi >= 0){
+		qrows := array[] of {4, 6, 8, 12, 14, 19, 21};
+		for(i := 0; i < len qrows; i++){
+			r := qrows[i];
+			lbl := M->format_cell(M->getcell(b, isi, r, 1));
+			if(len lbl == 0) continue;
+			v2 := M->getcell(b, isi, r, 4);
+			if(v2 != nil && len v2.disp > 0){
+				out_cells = (isi, r, 2, lbl + " (P1)") :: out_cells;
+				out_cells = (isi, r, 4, lbl + " (P2)") :: out_cells;
+			}else{
+				out_cells = (isi, r, 2, lbl) :: out_cells;
+			}
+		}
+	}
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nr := hd nl;
+		if(nr.sheetidx < 0 || nr.sheetidx >= len b.sheets) continue;
+		dup := 0;
+		for(ol := out_cells; ol != nil; ol = tl ol){
+			(si, rr, cc, nil) := hd ol;
+			if(si == nr.sheetidx && rr == nr.row && cc == nr.col){ dup = 1; break; }
+		}
+		if(!dup)
+			out_cells = (nr.sheetidx, nr.row, nr.col, nr.name) :: out_cells;
+	}
+
+	rows: list of ref CmpRow;
+	if(in_cells != nil){
+		rows = ref CmpRow(1, 1, -1, 0, 0, "INPUTS (SCENARIO OVERRIDES)", nil) :: rows;
+		rev_in: list of (int, int, int);
+		for(il := in_cells; il != nil; il = tl il) rev_in = hd il :: rev_in;
+		for(il = rev_in; il != nil; il = tl il){
+			(si, rr, cc) := hd il;
+			rows = ref CmpRow(0, 1, si, rr, cc, M->cell_label_for(b, si, rr, cc), array[nsc] of string) :: rows;
+		}
+	}
+	if(out_cells != nil){
+		rows = ref CmpRow(1, 0, -1, 0, 0, "KEY OUTPUTS & NAMED RANGES", nil) :: rows;
+		rev_out: list of (int, int, int, string);
+		for(ol := out_cells; ol != nil; ol = tl ol) rev_out = hd ol :: rev_out;
+		for(ol = rev_out; ol != nil; ol = tl ol){
+			(si, rr, cc, lbl) := hd ol;
+			rows = ref CmpRow(0, 0, si, rr, cc, lbl, array[nsc] of string) :: rows;
+		}
+	}
+
+	cnt := len rows;
+	arr := array[cnt] of ref CmpRow;
+	for(i := cnt - 1; i >= 0; i--){
+		arr[i] = hd rows;
+		rows = tl rows;
+	}
+
+	# Evaluate every scenario in one pass and capture formatted values
+	for(k = 0; k < nsc; k++){
+		switch_scenario(b, k);
+		for(i = 0; i < cnt; i++){
+			cr := arr[i];
+			if(cr.is_hdr) continue;
+			cl := M->getcell(b, cr.sidx, cr.r, cr.c);
+			if(cl != nil) cr.vals[k] = cl.disp;
+			else cr.vals[k] = "";
+		}
+	}
+	switch_scenario(b, orig);
+	return arr;
+}
+
+# ---------------------------------------------------------------------------
+# Recursive-descent OpenFormula / Excel expression parser
+# ---------------------------------------------------------------------------
+
+skipws(e: ref Expr)
+{
+	while(e.pos < len e.src){
+		ch := e.src[e.pos];
+		if(ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r')
+			e.pos++;
+		else
+			break;
+	}
+}
+
+valnum(v: Val): real
+{
+	if(v.kind == VNUM) return v.num;
+	if(v.kind == VSTR) return real v.s;
+	return 0.0;
+}
+
+valtruthy(v: Val): int
+{
+	if(v.kind == VNUM) return v.num != 0.0;
+	if(v.kind == VSTR) return len v.s > 0;
+	return 0;
+}
+
+try_parse_range(e: ref Expr): Range
+{
+	skipws(e);
+	save := e.pos;
+	if(e.pos < len e.src && e.src[e.pos] == '['){
+		e.pos++;
+		start := e.pos;
+		while(e.pos < len e.src && e.src[e.pos] != ']')
+			e.pos++;
+		if(e.pos >= len e.src){
+			e.pos = save;
+			return Range(0, 0, 0, 0, 0, 0);
+		}
+		inside := e.src[start:e.pos];
+		e.pos++;
+		colon := -1;
+		inquote := 0;
+		for(i := 0; i < len inside; i++){
+			if(inside[i] == '\'') inquote = !inquote;
+			else if(inside[i] == ':' && !inquote){ colon = i; break; }
+		}
+		if(colon >= 0){
+			(s0, r0, c0, ok0) := M->parse_odf_addr(e.book, e.sidx, inside[0:colon]);
+			(s1, r1, c1, ok1) := M->parse_odf_addr(e.book, s0, inside[colon+1:]);
+			if(ok0 && ok1){
+				if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
+				if(c0 > c1){ t := c0; c0 = c1; c1 = t; }
+				return Range(1, s0, r0, c0, r1, c1);
+			}
+		}else{
+			(s0, r0, c0, ok0) := M->parse_odf_addr(e.book, e.sidx, inside);
+			if(ok0)
+				return Range(1, s0, r0, c0, r0, c0);
+		}
+		e.pos = save;
+		return Range(0, 0, 0, 0, 0, 0);
+	}
+	start := e.pos;
+	while(e.pos < len e.src){
+		ch := e.src[e.pos];
+		if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '$' || ch == ':')
+			e.pos++;
+		else
+			break;
+	}
+	tok := e.src[start:e.pos];
+	if(len tok > 0){
+		colon := -1;
+		for(i := 0; i < len tok; i++)
+			if(tok[i] == ':'){ colon = i; break; }
+		if(colon >= 0){
+			(r0, c0, ok0) := M->parse_a1(tok[0:colon]);
+			(r1, c1, ok1) := M->parse_a1(tok[colon+1:]);
+			if(ok0 && ok1){
+				if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
+				if(c0 > c1){ t := c0; c0 = c1; c1 = t; }
+				return Range(1, e.sidx, r0, c0, r1, c1);
+			}
+		}
+	}
+	e.pos = save;
+	return Range(0, 0, 0, 0, 0, 0);
+}
+
+cmp_vals(a, b: Val, op: string): int
+{
+	if(a.kind == VSTR || b.kind == VSTR){
+		sa := a.s; sb := b.s;
+		if(a.kind == VNUM) sa = string a.num;
+		if(b.kind == VNUM) sb = string b.num;
+		case op {
+		"="  => return sa == sb;
+		"<>" => return sa != sb;
+		"<"  => return sa < sb;
+		"<=" => return sa <= sb;
+		">"  => return sa > sb;
+		">=" => return sa >= sb;
+		}
+		return 0;
+	}
+	na := valnum(a);
+	nb := valnum(b);
+	case op {
+	"="  => return na == nb;
+	"<>" => return na != nb;
+	"<"  => return na < nb;
+	"<=" => return na <= nb;
+	">"  => return na > nb;
+	">=" => return na >= nb;
+	}
+	return 0;
+}
+
+parse_cmp(e: ref Expr): Val
+{
+	v := parse_add(e);
+	if(v.kind == VNA || v.kind == VERR)
+		return v;
+	for(;;){
+		skipws(e);
+		if(e.pos >= len e.src) break;
+		op := "";
+		if(e.pos + 1 < len e.src){
+			two := e.src[e.pos:e.pos+2];
+			if(two == "<=" || two == ">=" || two == "<>"){
+				op = two;
+				e.pos += 2;
+			}
+		}
+		if(op == ""){
+			ch := e.src[e.pos];
+			if(ch == '<' || ch == '>' || ch == '='){
+				op[0] = ch;
+				e.pos++;
+			}
+		}
+		if(op == "") break;
+		r := parse_add(e);
+		if(r.kind == VNA || r.kind == VERR) return r;
+		if(cmp_vals(v, r, op)) v = Val(VNUM, 1.0, "");
+		else v = Val(VNUM, 0.0, "");
+	}
+	return v;
+}
+
+parse_add(e: ref Expr): Val
+{
+	v := parse_mul(e);
+	if(v.kind == VNA || v.kind == VERR) return v;
+	for(;;){
+		skipws(e);
+		if(e.pos >= len e.src) break;
+		ch := e.src[e.pos];
+		if(ch != '+' && ch != '-') break;
+		e.pos++;
+		r := parse_mul(e);
+		if(r.kind == VNA || r.kind == VERR) return r;
+		if(ch == '+') v = Val(VNUM, valnum(v) + valnum(r), "");
+		else v = Val(VNUM, valnum(v) - valnum(r), "");
+	}
+	return v;
+}
+
+parse_mul(e: ref Expr): Val
+{
+	v := parse_pow(e);
+	if(v.kind == VNA || v.kind == VERR) return v;
+	for(;;){
+		skipws(e);
+		if(e.pos >= len e.src) break;
+		ch := e.src[e.pos];
+		if(ch != '*' && ch != '/') break;
+		e.pos++;
+		r := parse_pow(e);
+		if(r.kind == VNA || r.kind == VERR) return r;
+		if(ch == '*') v = Val(VNUM, valnum(v) * valnum(r), "");
+		else{
+			d := valnum(r);
+			if(d == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			v = Val(VNUM, valnum(v) / d, "");
+		}
+	}
+	return v;
+}
+
+parse_pow(e: ref Expr): Val
+{
+	v := parse_unary(e);
+	if(v.kind == VNA || v.kind == VERR) return v;
+	skipws(e);
+	if(e.pos < len e.src && e.src[e.pos] == '^'){
+		e.pos++;
+		r := parse_pow(e);
+		if(r.kind == VNA || r.kind == VERR) return r;
+		return Val(VNUM, math->pow(valnum(v), valnum(r)), "");
+	}
+	return v;
+}
+
+parse_unary(e: ref Expr): Val
+{
+	skipws(e);
+	if(e.pos < len e.src){
+		if(e.src[e.pos] == '+'){
+			e.pos++;
+			return parse_unary(e);
+		}
+		if(e.src[e.pos] == '-'){
+			e.pos++;
+			v := parse_unary(e);
+			if(v.kind == VNA || v.kind == VERR) return v;
+			return Val(VNUM, -valnum(v), "");
+		}
+	}
+	return parse_primary(e);
+}
+
+skip_arg(e: ref Expr)
+{
+	depth := 0;
+	inquote := 0;
+	while(e.pos < len e.src){
+		ch := e.src[e.pos];
+		if(ch == '"') inquote = !inquote;
+		else if(!inquote){
+			if(ch == '(') depth++;
+			else if(ch == ')'){
+				if(depth == 0) return;
+				depth--;
+			}else if((ch == ';' || ch == ',') && depth == 0)
+				return;
+		}
+		e.pos++;
+	}
+}
+
+consume_sep(e: ref Expr): int
+{
+	skipws(e);
+	if(e.pos < len e.src && (e.src[e.pos] == ';' || e.src[e.pos] == ',')){
+		e.pos++;
+		return 1;
+	}
+	return 0;
+}
+
+consume_rparen(e: ref Expr)
+{
+	skipws(e);
+	if(e.pos < len e.src && e.src[e.pos] == ')')
+		e.pos++;
+}
+
+parse_primary(e: ref Expr): Val
+{
+	skipws(e);
+	if(e.pos >= len e.src)
+		return Val(VEMPTY, 0.0, "");
+	ch := e.src[e.pos];
+
+	if(ch == '('){
+		e.pos++;
+		v := parse_cmp(e);
+		consume_rparen(e);
+		return v;
+	}
+	if(ch == '"'){
+		e.pos++;
+		s := "";
+		while(e.pos < len e.src){
+			if(e.src[e.pos] == '"'){
+				if(e.pos + 1 < len e.src && e.src[e.pos+1] == '"'){
+					s[len s] = '"';
+					e.pos += 2;
+				}else{
+					e.pos++;
+					break;
+				}
+			}else{
+				s[len s] = e.src[e.pos++];
+			}
+		}
+		return Val(VSTR, 0.0, s);
+	}
+	if((ch >= '0' && ch <= '9') || ch == '.'){
+		start := e.pos;
+		while(e.pos < len e.src && ((e.src[e.pos] >= '0' && e.src[e.pos] <= '9') || e.src[e.pos] == '.'))
+			e.pos++;
+		if(e.pos < len e.src && (e.src[e.pos] == 'e' || e.src[e.pos] == 'E')){
+			e.pos++;
+			if(e.pos < len e.src && (e.src[e.pos] == '+' || e.src[e.pos] == '-'))
+				e.pos++;
+			while(e.pos < len e.src && e.src[e.pos] >= '0' && e.src[e.pos] <= '9')
+				e.pos++;
+		}
+		num := real e.src[start:e.pos];
+		if(e.pos < len e.src && e.src[e.pos] == '%'){
+			e.pos++;
+			num /= 100.0;
+		}
+		return Val(VNUM, num, "");
+	}
+	if(ch == '['){
+		rng := try_parse_range(e);
+		if(rng.ok)
+			return eval_cell(e.book, rng.sidx, rng.r0, rng.c0);
+		return Val(VERR, 0.0, "#REF!");
+	}
+	if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || ch == '_' || ch == '$'){
+		start := e.pos;
+		while(e.pos < len e.src){
+			c := e.src[e.pos];
+			if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == '.')
+				e.pos++;
+			else
+				break;
+		}
+		ident := e.src[start:e.pos];
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] == '('){
+			e.pos++;
+			return eval_func(e, M->tolower(ident));
+		}
+		li := M->tolower(ident);
+		for(nl := e.book.names; nl != nil; nl = tl nl){
+			nr := hd nl;
+			if(M->tolower(nr.name) == li && nr.sheetidx >= 0)
+				return eval_cell(e.book, nr.sheetidx, nr.row, nr.col);
+		}
+		(r, col, ok) := M->parse_a1(ident);
+		if(ok)
+			return eval_cell(e.book, e.sidx, r, col);
+		if(li == "true") return Val(VNUM, 1.0, "");
+		if(li == "false") return Val(VNUM, 0.0, "");
+		return Val(VERR, 0.0, "#NAME?");
+	}
+	return Val(VERR, 0.0, "#ERR!");
+}
+
+eval_func(e: ref Expr, fnname: string): Val
+{
+	case fnname {
+	"true" =>
+		consume_rparen(e);
+		return Val(VNUM, 1.0, "");
+	"false" =>
+		consume_rparen(e);
+		return Val(VNUM, 0.0, "");
+	"sum" =>
+		total := 0.0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind == VNUM) total += v.num;
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind == VNUM) total += v.num;
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		return Val(VNUM, total, "");
+	"max" =>
+		has := 0;
+		best := 0.0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind == VNUM && (!has || v.num > best)){ best = v.num; has = 1; }
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind == VNUM && (!has || v.num > best)){ best = v.num; has = 1; }
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		return Val(VNUM, best, "");
+	"min" =>
+		has := 0;
+		best := 0.0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind == VNUM && (!has || v.num < best)){ best = v.num; has = 1; }
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind == VNUM && (!has || v.num < best)){ best = v.num; has = 1; }
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		return Val(VNUM, best, "");
+	"average" or "avg" =>
+		tot := 0.0;
+		cnt := 0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind == VNUM){ tot += v.num; cnt++; }
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind == VNUM){ tot += v.num; cnt++; }
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		if(cnt == 0) return Val(VERR, 0.0, "#DIV/0!");
+		return Val(VNUM, tot / real cnt, "");
+	"count" =>
+		cnt := 0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind == VNUM) cnt++;
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind == VNUM) cnt++;
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		return Val(VNUM, real cnt, "");
+	"abs" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR) return v;
+		x := valnum(v);
+		if(x < 0.0) x = -x;
+		return Val(VNUM, x, "");
+	"round" =>
+		v := parse_cmp(e);
+		d := 0;
+		if(consume_sep(e)){
+			dv := parse_cmp(e);
+			if(dv.kind == VNA || dv.kind == VERR){ consume_rparen(e); return dv; }
+			d = int valnum(dv);
+		}
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR) return v;
+		x := valnum(v);
+		fac := math->pow(10.0, real d);
+		sx := x * fac;
+		rx := 0.0;
+		if(sx >= 0.0) rx = math->floor(sx + 0.5);
+		else rx = -math->floor(-sx + 0.5);
+		return Val(VNUM, rx / fac, "");
+	"and" or "or" =>
+		is_and := 0;
+		if(fnname == "and") is_and = 1;
+		res := is_and;
+		for(;;){
+			skipws(e);
+			if(e.pos < len e.src && e.src[e.pos] == ')') break;
+			v := parse_cmp(e);
+			if(v.kind == VNA || v.kind == VERR){
+				while(consume_sep(e)) skip_arg(e);
+				consume_rparen(e);
+				return v;
+			}
+			bval := 0;
+			if(valnum(v) != 0.0) bval = 1;
+			if(is_and){ if(!bval) res = 0; }
+			else{ if(bval) res = 1; }
+			if(!consume_sep(e)) break;
+		}
+		consume_rparen(e);
+		if(res) return Val(VNUM, 1.0, "");
+		return Val(VNUM, 0.0, "");
+	"not" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR) return v;
+		if(valnum(v) == 0.0) return Val(VNUM, 1.0, "");
+		return Val(VNUM, 0.0, "");
+	"isblank" =>
+		rng := try_parse_range(e);
+		blank := 0;
+		if(rng.ok){
+			cell := M->getcell(e.book, rng.sidx, rng.r0, rng.c0);
+			if(cell == nil) blank = 1;
+			else if(len cell.formula == 0 && cell.vtype == "" && len cell.raw_str == 0) blank = 1;
+			else{
+				v := eval_cell(e.book, rng.sidx, rng.r0, rng.c0);
+				if(v.kind == VEMPTY) blank = 1;
+			}
+		}else{
+			v := parse_cmp(e);
+			if(v.kind == VEMPTY) blank = 1;
+		}
+		consume_rparen(e);
+		if(blank) return Val(VNUM, 1.0, "");
+		return Val(VNUM, 0.0, "");
+	"if" =>
+		cond := parse_cmp(e);
+		if(cond.kind == VNA || cond.kind == VERR){
+			skip_arg(e);
+			if(consume_sep(e)) skip_arg(e);
+			if(consume_sep(e)) skip_arg(e);
+			consume_rparen(e);
+			return cond;
+		}
+		res := Val(VEMPTY, 0.0, "");
+		if(valtruthy(cond)){
+			if(consume_sep(e)) res = parse_cmp(e);
+			if(consume_sep(e)) skip_arg(e);
+		}else{
+			if(consume_sep(e)) skip_arg(e);
+			if(consume_sep(e)) res = parse_cmp(e);
+		}
+		consume_rparen(e);
+		return res;
+	"ifna" =>
+		v := parse_cmp(e);
+		if(v.kind == VNA){
+			if(consume_sep(e)) v = parse_cmp(e);
+		}else{
+			if(consume_sep(e)) skip_arg(e);
+		}
+		consume_rparen(e);
+		return v;
+	"match" =>
+		lookup := parse_cmp(e);
+		if(!consume_sep(e)){ consume_rparen(e); return Val(VNA, 0.0, "#N/A"); }
+		rng := try_parse_range(e);
+		if(!rng.ok){
+			skip_arg(e);
+			if(consume_sep(e)) skip_arg(e);
+			consume_rparen(e);
+			return Val(VNA, 0.0, "#N/A");
+		}
+		skipws(e);
+		arrop := "";
+		arrrhs := Val(VEMPTY, 0.0, "");
+		if(e.pos < len e.src){
+			if(e.pos + 1 < len e.src){
+				two := e.src[e.pos:e.pos+2];
+				if(two == "<=" || two == ">=" || two == "<>"){ arrop = two; e.pos += 2; }
+			}
+			if(arrop == ""){
+				c := e.src[e.pos];
+				if(c == '<' || c == '>' || c == '='){ arrop[0] = c; e.pos++; }
+			}
+			if(arrop != "") arrrhs = parse_add(e);
+		}
+		if(consume_sep(e)) parse_cmp(e);
+		consume_rparen(e);
+		idx := 0;
+		for(r := rng.r0; r <= rng.r1; r++){
+			for(c := rng.c0; c <= rng.c1; c++){
+				idx++;
+				cv := eval_cell(e.book, rng.sidx, r, c);
+				elem: Val;
+				if(arrop != ""){
+					if(cv.kind == VEMPTY) elem = Val(VNUM, 0.0, "");
+					else if(cmp_vals(cv, arrrhs, arrop)) elem = Val(VNUM, 1.0, "");
+					else elem = Val(VNUM, 0.0, "");
+				}else{
+					elem = cv;
+				}
+				if(cmp_vals(elem, lookup, "="))
+					return Val(VNUM, real idx, "");
+			}
+		}
+		return Val(VNA, 0.0, "#N/A");
+	"index" =>
+		rng := try_parse_range(e);
+		if(!rng.ok){
+			skip_arg(e);
+			if(consume_sep(e)) skip_arg(e);
+			consume_rparen(e);
+			return Val(VNA, 0.0, "#N/A");
+		}
+		row_v := Val(VNUM, 1.0, "");
+		if(consume_sep(e)) row_v = parse_cmp(e);
+		col_v := Val(VNUM, 1.0, "");
+		if(consume_sep(e)) col_v = parse_cmp(e);
+		consume_rparen(e);
+		if(row_v.kind == VNA || row_v.kind == VERR) return row_v;
+		if(col_v.kind == VNA || col_v.kind == VERR) return col_v;
+		rr := rng.r0 + int valnum(row_v) - 1;
+		cc := rng.c0 + int valnum(col_v) - 1;
+		if(rr < rng.r0 || rr > rng.r1 || cc < rng.c0 || cc > rng.c1)
+			return Val(VNA, 0.0, "#N/A");
+		return eval_cell(e.book, rng.sidx, rr, cc);
+	"pmt" or "fv" or "pv" =>
+		r_v := parse_cmp(e);
+		n_v := Val(VNUM, 0.0, "");
+		p_v := Val(VNUM, 0.0, "");
+		f_v := Val(VNUM, 0.0, "");
+		t_v := Val(VNUM, 0.0, "");
+		if(consume_sep(e)) n_v = parse_cmp(e);
+		if(consume_sep(e)) p_v = parse_cmp(e);
+		if(consume_sep(e)) f_v = parse_cmp(e);
+		if(consume_sep(e)) t_v = parse_cmp(e);
+		consume_rparen(e);
+		if(r_v.kind == VNA || r_v.kind == VERR) return r_v;
+		if(n_v.kind == VNA || n_v.kind == VERR) return n_v;
+		if(p_v.kind == VNA || p_v.kind == VERR) return p_v;
+		rate := valnum(r_v);
+		nper := valnum(n_v);
+		arg3 := valnum(p_v);
+		arg4 := valnum(f_v);
+		typ := valnum(t_v);
+		if(fnname == "pmt"){
+			if(nper == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			if(rate == 0.0) return Val(VNUM, -(arg3 + arg4) / nper, "");
+			pf := math->pow(1.0 + rate, nper);
+			denom := (1.0 + rate * typ) * (pf - 1.0);
+			if(denom == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			return Val(VNUM, -(rate * (arg4 + arg3 * pf)) / denom, "");
+		}else if(fnname == "fv"){
+			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			pf := math->pow(1.0 + rate, nper);
+			return Val(VNUM, -(arg4 * pf + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate), "");
+		}else{
+			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			pf := math->pow(1.0 + rate, nper);
+			if(pf == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			return Val(VNUM, -(arg4 + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate) / pf, "");
+		}
+	}
+
+	skip_arg(e);
+	while(consume_sep(e))
+		skip_arg(e);
+	consume_rparen(e);
+	return Val(VERR, 0.0, "#NAME?");
+}

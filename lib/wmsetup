@@ -109,6 +109,7 @@ menu Misc			'Weather'		{wmapp /Apps/!Pleasant}
 menu Misc			'Stopwatch'		{wmapp /Apps/!Stopwatch}
 menu Finance			'Launch All'		{{wmapp /Apps/!Sheet; wmapp /Apps/!VT; wmapp /Apps/!Property; wmapp /Apps/!Spend; sleep 1; wmapp /Apps/!NetWorth; wmapp /Apps/!Fire} &}
 menu Finance			'Sheet'			{wmapp /Apps/!Sheet}
+menu Finance			'ScenarioSheet'		{wmapp /Apps/!ScenarioSheet}
 menu Finance			'FIRE'			{wmapp /Apps/!Fire}
 menu Finance			'Vanguard VT'		{wmapp /Apps/!VT}
 menu Finance			'Net Worth'		{wmapp /Apps/!NetWorth}
