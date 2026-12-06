@@ -213,6 +213,16 @@ TokLoop:
 				ps.inpar = 0;
 			}
 		}
+		# Register HTML id="..." attributes as fragment jump destinations (#section)
+		if(tag < RBRA && tag != LX->Data && tag != LX->Comment && tag != LX->Thtml && tag != LX->Thead && tag != LX->Tmeta && tag != LX->Tlink && tag != LX->Tstyle && tag != LX->Tscript && !ps.skipping){
+			idval := aval(tok, LX->Aid);
+			if(idval != nil){
+				brkstate := ps.curstate & IFbrk;
+				additem(ps, Item.newspacer(ISPnull, 0), tok);
+				ps.curstate |= brkstate;
+				di.dests = ref DestAnchor(++is.nanchors, idval, ps.lastit) :: di.dests;
+			}
+		}
 		# check common case first (Data), then case statement on tag
 		if(tag == LX->Data) {
 			# Lexing didn't pay attention to SGML record boundary rules:
