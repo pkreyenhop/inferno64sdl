@@ -3544,6 +3544,13 @@ endswith(s, suf: string): int
 	return tolower(s[len s - len suf:]) == suf;
 }
 
+new_blank_book(): ref Book
+{
+	rows := array[50] of array of ref Cell;
+	sh := ref Sheet("Sheet1", 50, 12, rows, 0, 0, 0, 0);
+	return ref Book(DEFAULT_DIR + "/untitled.s9", array[] of { sh }, nil);
+}
+
 find_default_ods(): string
 {
 	(ok, nil) := sys->stat(DEFAULT_ODS);
@@ -3551,9 +3558,11 @@ find_default_ods(): string
 		return DEFAULT_ODS;
 	fd := sys->open(DEFAULT_DIR, Sys->OREAD);
 	if(fd == nil)
-		return DEFAULT_ODS;
-	best := "";
-	best_mtime := 0;
+		return "";
+	best_ods := "";
+	best_ods_mt := 0;
+	best_s9 := "";
+	best_s9_mt := 0;
 	for(;;){
 		(n, dirs) := sys->dirread(fd);
 		if(n <= 0)
@@ -3562,17 +3571,24 @@ find_default_ods(): string
 			if((dirs[i].mode & Sys->DMDIR) != 0)
 				continue;
 			name := dirs[i].name;
-			if(!endswith(name, ".ods"))
-				continue;
-			if(best == "" || dirs[i].mtime > best_mtime || (dirs[i].mtime == best_mtime && name < best)){
-				best = name;
-				best_mtime = dirs[i].mtime;
+			if(endswith(name, ".ods")){
+				if(best_ods == "" || dirs[i].mtime > best_ods_mt || (dirs[i].mtime == best_ods_mt && name < best_ods)){
+					best_ods = name;
+					best_ods_mt = dirs[i].mtime;
+				}
+			}else if(endswith(name, ".s9")){
+				if(best_s9 == "" || dirs[i].mtime > best_s9_mt || (dirs[i].mtime == best_s9_mt && name < best_s9)){
+					best_s9 = name;
+					best_s9_mt = dirs[i].mtime;
+				}
 			}
 		}
 	}
-	if(best != "")
-		return DEFAULT_DIR + "/" + best;
-	return DEFAULT_ODS;
+	if(best_ods != "")
+		return DEFAULT_DIR + "/" + best_ods;
+	if(best_s9 != "")
+		return DEFAULT_DIR + "/" + best_s9;
+	return "";
 }
 
 init(ctxt: ref Draw->Context, argv: list of string)
@@ -3616,17 +3632,40 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				path = arg;
 		}
 	}
+	explicit_path := (path != "");
 	if(path == "")
 		path = find_default_ods();
 
-	(book, err) := load_book(path);
-	if(err != nil){
-		sys->fprint(sys->fildes(2), "wm/sheet: %s\n", err);
-		raise "fail:load";
+	book: ref Book;
+	err: string;
+	if(path != "")
+		(book, err) = load_book(path);
+	if(book == nil){
+		if(explicit_path){
+			if(err == nil) err = "cannot open " + path;
+			sys->fprint(sys->fildes(2), "wm/sheet: %s\n", err);
+			raise "fail:load";
+		}
+		book = new_blank_book();
+		bar_notice = "New blank sheet (use Open or Save)";
 	}
 	recalc(book);
 
 	if(testmode){
+		if(path == "" || err != nil){
+			# Built-in formula verification when no .ods file is present
+			apply_s9_text(book, "cell\t0!A1\tnum\t10\ncell\t0!A2\tnum\t25\ncell\t0!A3\tnum\t15\ncell\t0!B1\tfml\t=SUM(A1:A3)\ncell\t0!B2\tfml\t=MAX(A1:A3)\ncell\t0!B3\tfml\t=IF(B1>40;100;0)\n");
+			recalc(book);
+			c1 := getcell(book, 0, 0, 1);
+			c2 := getcell(book, 0, 1, 1);
+			c3 := getcell(book, 0, 2, 1);
+			if(c1 == nil || c1.val.num != 50.0 || c2 == nil || c2.val.num != 25.0 || c3 == nil || c3.val.num != 100.0){
+				sys->fprint(sys->fildes(2), "wm/sheet: blank-book self-test failed\n");
+				raise "fail:test";
+			}
+			sys->print("wm/sheet: self-test passed (blank workbook + SUM/MAX/IF verified)\n");
+			return;
+		}
 		run_selftest(book);
 		return;
 	}
