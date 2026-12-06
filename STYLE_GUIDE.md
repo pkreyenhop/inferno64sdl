@@ -239,6 +239,7 @@ Before adding a new `wm` app to `lib/wmsetup` and `Apps/`:
 ---
 
 ### Related Guides
+- [LIMBO_STYLE_GUIDE.md](LIMBO_STYLE_GUIDE.md) — Idiomatic Limbo code style, formatting, naming, and CSP concurrency conventions.
 - [Limbo.md](Limbo.md) — Limbo language snags, `pctl`/`wmclient` gotchas, `Httpget`, and Inferno `sh` tips.
 - [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved ports, and the Seven Golden Rules.
 - [APPS.md](APPS.md) — Complete catalog of applications and `!App` bundle structure.

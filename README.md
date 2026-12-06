@@ -164,7 +164,7 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | `appl/wm/property.b`, `Apps/!Property/` | NZ Property Tracker (QV + Homes.co.nz + OneRoof 3-anchor blend) serving `/mnt/property` |
 | `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Westpac Bank & CC CSV transaction classifier, FIRE spend/savings analyzer, `/mnt/spend` 9P FS, and Sheet sync |
 | `Apps/!Finance/`, `FINANCE_APPS.md` | **Finance → Launch All** launcher and 9P/Styx Finance app developer guide |
-| `Limbo.md`, `STYLE_GUIDE.md` | Practical Limbo snags/gotchas guide and Neutral Modern Light UI style & usability guide for `wm` apps |
+| `Limbo.md`, `LIMBO_STYLE_GUIDE.md`, `STYLE_GUIDE.md` | Limbo snags/gotchas guide, Limbo code style guide, and Neutral Modern Light UI/UX style guide |
 | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b`, `Apps/!Pleasant/` | NZ Weather Pleasantness GUI (`wm/pleasant`) and CLI (`pleasant`) across 17 NZ cities |
 | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot viewer |
 | `appl/cmd/fib.b`, `appl/cmd/audiotest.b` | Fibonacci CLI and hosted audio output test |
