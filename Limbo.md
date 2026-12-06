@@ -140,6 +140,7 @@ Mouse-wheel bursts and slider drags can queue dozens of pointer events. Drain co
   - `sys->dial()` requires numeric IPs; always use `Dial->dial(dial->netmkaddr(host, "tcp", port), nil)` which resolves hostnames via `/net/cs` (`ndb/cs`).
   - `$Tls` requires `#T` bound onto `/dev` (`bind -a '#T' /dev`). `lib/wmsetup` starts both at boot, and `httpget->init()` auto-initializes them for headless CLI runs.
 - **Stop reading early on `Content-Length` or `0\r\n\r\n`**: Many HTTPS servers ignore `Connection: close` for 1–3 seconds before sending TCP FIN. Parsing headers on the fly and stopping once the full body arrives makes requests feel instant.
+- **C-builtin concurrency rule (`libinterp/*.c`)**: Any C builtin that performs blocking kernel/network I/O (such as `Tls_tlsclient` in `libinterp/tls.c`) **must** copy GC-managed strings into C stack buffers, `destroy()` previous return slots, and wrap the blocking call in `release(); ... acquire();`. Holding the Dis VM lock across blocking I/O corrupts VM/GC state when multiple apps make concurrent calls (`sysfault`, `illegal dis instruction`). Shared C state like `libsec/genrandom.c` must also be mutex/spinlock-guarded.
 
 ---
 
@@ -156,11 +157,13 @@ MacOSX/arm64/bin/limbo -I module -g -o dis/wm/myapp.dis appl/wm/myapp.b
 SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 MacOSX/arm64/bin/emu \
   -r "$PWD" /dis/sh.dis -c 'wm/myapp -t; echo halt > /dev/sysctl'
 ```
+> **Tip:** If your script starts `ndb/cs` (or uses `httpget`), `ndb/cs` stays resident and prevents `emu` from exiting on its own—always end with `echo halt > /dev/sysctl` and wrap automated test invocations in a host timeout watchdog.
 
 ### Inferno `sh` syntax differences from POSIX `sh`
 | Task | POSIX `sh` | Inferno `sh` (`/dis/sh.dis`) |
 | :--- | :--- | :--- |
-| Quoting strings | `"hello world"` or `'hello'` | `'hello world'` (single quotes only; `''` escapes `'`) |
+| Quoting strings & URLs (`&`) | `"hello world"` or `'hello'` | `'hello world'` (single quotes only; `''` escapes `'`; always quote URLs with `&`) |
+| `for` loops | `for x in a b; do ...; done` | `load std; for x in a b { ... }` (`load std` required!) |
 | Command substitution | `$(cat /tmp/foo)` | `` `{cat /tmp/foo} `` |
 | Redirect stderr | `2>/dev/null` | `>[2] /dev/null` |
 | Redirect stderr to stdout | `2>&1` | `>[2=1]` |

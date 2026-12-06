@@ -9,8 +9,8 @@ It was built with a strict minimalist philosophy: implement all the ODS parsing,
 ## Launching & Usage
 
 ### From the Desktop
-- **Start Menu**: Click the Inferno start button -> **Sheet** (configured in `lib/wmsetup` via `menu Sheet {wmapp /Apps/!Sheet}`).
-- **Apps Filer**: Open **Apps** -> double-click `!Sheet` (`Apps/!Sheet/`).
+- **Start Menu**: Click the Inferno start button -> **Finance → Sheet** (configured in `lib/wmsetup` via `menu Finance Sheet {wmapp /Apps/!Sheet}`), or **Finance → Launch All**.
+- **Workspace Browser**: Open **Apps** (`wm/browser /Apps`) -> double-click `!Sheet` (`Apps/!Sheet/`).
 
 ### From the Inferno Shell
 ```sh
@@ -43,6 +43,7 @@ wm/sheet -t [file.ods]              # Headless CLI formula verification
 | **Clear cell** | Press `Delete` or `Backspace` (outside edit mode) |
 | **Open workbook (`.s9`)** | Click **Open** in the top bar or press `Ctrl+O` (pick `.s9` file in the modal dialog or type path + `Enter`) |
 | **Save workbook (`.s9`)** | Click **Save** in the top bar or press `Ctrl+S` (edit `.s9` path + `Enter`) |
+| **Sync Finance 9P peers** | Click **Sync 9P** in the top bar (also runs automatically on startup; pulls `/mnt/networth` `Playground!E4:G4`, `/mnt/property` `Playground!K5`, and `/mnt/spend` `annual_spend` + `Spending` tab) |
 
 ### Input Value Parsing on Edit
 When committing an edit:
@@ -129,7 +130,7 @@ Designed to stay smooth even on large maximized displays (e.g. 2560×1440 with 1
 ### 1. Live Filesystem Layout (`/mnt/sheet`)
 
 - **New shells** opened from the Start menu after `wm/sheet` is running (or the shell that ran `wm/sheet &`) inherit `/mnt/sheet` automatically.
-- **Already-open shells / Acme windows** have their own forked namespaces (`FORKNS`). Attach them to the running `wm/sheet` instance at any time via its loopback Styx listener (dynamically bound to `tcp!127.0.0.1!19900..19919` and published to `/tmp/sheet.addr`, auto-mounted by `Apps/!Shell/!Run` and `Apps/!Acme/!Run`):
+- **Already-open shells / Acme windows** have their own forked namespaces (`FORKNS`). Attach them to the running `wm/sheet` instance at any time via its loopback Styx listener (dynamically bound to `tcp!127.0.0.1!19900..19909` and published to `/tmp/sheet.addr`, auto-mounted by `Apps/!Shell/!Run` and `Apps/!Acme/!Run`):
   ```sh
   mount -A `{cat /tmp/sheet.addr} /mnt/sheet
   ```
@@ -157,6 +158,7 @@ Designed to stay smooth even on large maximized displays (e.g. 2560×1440 with 1
 
 ### 2. Control Commands (`/mnt/sheet/ctl`)
 - `recalc` — force full recalculation and GUI redraw.
+- `sync` — sync live values from `/mnt/networth` (`Playground!E4:G4`), `/mnt/property` (`Playground!K5`), and `/mnt/spend` (`annual_spend` + `Spending` tab), then recalculate and broadcast on `/mnt/sheet/event`.
 - `batch on` / `batch off` — defer recalculation during multi-cell writes, then recalculate and redraw once on `batch off`.
 - `sheet <id-or-name>` — switch the active sheet tab in the GUI.
 - `save <path>` — export the workbook in plain-text `.s9` format.
@@ -228,8 +230,8 @@ Supported cell types in `.s9`: `num`, `pct`, `str`, `fml`, and `empty` (to clear
 ### 5. Companion GUI: FIRE Scenario Explorer (`wm/fire` / `Apps/!Fire`)
 
 `wm/fire` (`appl/wm/fire.b`) is a standalone Limbo/Tk client that demonstrates driving `wm/sheet` purely over 9P/Styx (`/tmp/sheet.addr` -> `/mnt/sheet`) with zero duplicated spreadsheet math, non-blocking timed reconnects, and clean unmount on exit:
-- Launch from the Start menu (**FIRE**) or `/Apps/!Fire` while `Sheet` is open (or click **Connect** after opening `Sheet`).
-- Adjust **Stock Growth**, **Inflation**, **Withdrawal Rate**, and **Annual Spending** with live sliders or presets (`Base`, `Conservative`, `High Infl`, `Fat FIRE`, `Lean FIRE`, `Reset`) and watch both `FIRE Explorer` and `Sheet` update in real time.
+- Launch from the Start menu (**Finance → FIRE**) or `/Apps/!Fire` while `Sheet` is open (or click **Connect** after opening `Sheet`).
+- Adjust **Stock Growth**, **Inflation**, **Withdrawal Rate**, and **Annual Spending** with live sliders or presets (`Base`, `Conservative`, `High Infl`, `Fat FIRE`, `Lean FIRE`, `Reset`) and watch both `FIRE Explorer` and `Sheet` update in real time. `wm/fire` watches `/mnt/sheet/event` and automatically refreshes whenever `wm/sheet` syncs or recalculates.
 - Run one-click **Sweep Spending**, **Sweep Growth**, and **Sweep Withdrawal** sensitivity tables directly against `/mnt/sheet`.
 
 ---
@@ -262,7 +264,7 @@ On the reference 5-sheet financial planning workbook, this verifies **1,157 nume
 | `Apps/!Sheet/!Run`, `!Boot`, `icons/!Sheet.{bit,mask}` | RISC OS-style `!App` bundle and toolbar icon |
 | `Apps/!Shell/!Run`, `Apps/!Acme/!Run` | Auto-mount `tcp!127.0.0.1!19900` onto `/mnt/sheet` when `Sheet` is running |
 | `appl/lib/zip.b` | Inferno ZIP library (patched for `Flocaldatadescr` data descriptors) |
-| `lib/wmsetup` | Start menu entry (`menu Sheet {wmapp /Apps/!Sheet}`) |
+| `lib/wmsetup` | Start menu entry (`menu Finance Sheet {wmapp /Apps/!Sheet}`) |
 | `emu/port/win-sdl3.c` | Shared native SDL3 backend (macOS & Linux) with coalesced drag/present loop |
 | `start-inferno.sh` | Launcher configured with `-pimage=256m` |
 

@@ -15,12 +15,12 @@ Inferno represents services, devices, network interfaces, and application state 
 ### Native macOS Apple Silicon and Intel & SDL3 GUI
 - **Native macOS targets**: Apple Silicon builds use `MacOSX/arm64`; Intel builds use `MacOSX/amd64`. Each has architecture-specific platform headers and mkfiles, floating-point control, atomic `_tas`, and 64-bit pthreads. `build.sh` detects the host OS and architecture and builds the matching target.
 - **Native SDL3 display backend** (`emu/port/win-sdl3.c`): runs natively on macOS (Metal) and Linux (Wayland/X11) without XQuartz, supporting native fullscreen, high-DPI scaling, UTF-8 text input, custom cursors, scroll wheel, coalesced mouse-motion/frame presentation for smooth dragging, host clipboard integration (`Cmd/Alt+C` copy and `Cmd/Alt+V` paste in Shell, Acme, and Sheet), Option/Cmd click emulation for 3-button mouse, and `Cmd+Q` to quit.
-- **Startup launcher (`./start-inferno.sh`)**: auto-detects OS/architecture, sets `ROOT`, `PATH`, and a 256 MB image pool (`-pimage=256m`) for high-resolution displays, supports in-place **Restart** from the Start menu, and launches `wm/wm` in native SDL3 fullscreen by default (with `--windowed` and `--shell` modes).
+- **Startup launcher (`./start-inferno.sh`)**: auto-detects OS/architecture, sets `ROOT`, `PATH`, and a 256 MB image pool (`-pimage=256m`) for high-resolution displays, supports in-place **Restart** from the Start menu, `--clean` (`-c`) for a fresh empty desktop, and launches `wm/wm` in native SDL3 fullscreen by default (with `--windowed` and `--shell` modes).
 
 ### Desktop, Modernized GUI & Window Manager (`wm/wm`)
 - **Hosted `emu` runtime** and **Limbo compiler (`limbo`)**, `mk`, `iyacc`, `ndate`, and full Dis userland (`appl/` -> `dis/`).
-- **Modern cryptography & TLS 1.3** (`tls.m`, `keyring.m`) and **SQLite** builtin bindings (`$Sqlite`).
-- **Neutral Modern Light GUI theme** (`libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b`, `appl/wm/pinboard.b`):
+- **Modern cryptography, TLS 1.3 & pure-Limbo HTTP/HTTPS**: thread-safe `$Tls` builtin (`release()`/`acquire()` around blocking TLS handshakes + locked PRNG backed by kernel `/dev/urandom`), pure-Limbo `Httpget` (`module/httpget.m`, `appl/lib/httpget.b`, `hget`) with `gzip` and early-stop support (zero `curl` dependencies across all apps), and **SQLite** builtin bindings (`$Sqlite`).
+- **Neutral Modern Light GUI theme** (`libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c`, `appl/lib/titlebar.b`, `appl/lib/dialog.b`, `appl/lib/selectfile.b`, `appl/wm/toolbar.b`, `appl/wm/pinboard.b`, and all legacy `appl/wm/*.b` apps):
   - Clean 18 pt Bitstream Vera typography across widgets, menus, Shell, Acme, Sheet, and FIRE.
   - Flat 1 px hairline borders, high-contrast dark charcoal focused (`#27272a`) / slate unfocused (`#52525b`) title bars, slim `#2563eb` accent sliders, and crisp neutral white/grey surfaces.
   - Single-line taskbar buttons for minimized windows (`-`) with clean restore redraws.
@@ -31,7 +31,7 @@ Inferno represents services, devices, network interfaces, and application state 
 - **Pre-configured desktop (`lib/wmsetup`)**:
   - Restores your last session from `/usr/inferno/lib/wmsession` (or opens **Acme** and **Shell** on first boot)
   - **Charon** browser (with TLS 1.3, HTML 4.01, and Gemini protocol support)
-  - **Filer**, **Brutus** markdown editor, **Pinboard**, and RISC OS-style `!App` bundles in `Apps/`
+  - **Workspace Browser (`wm/browser` / `Apps/!Files`)**, **Filer**, **Brutus** markdown editor, **Pinboard**, and RISC OS-style `!App` bundles in `Apps/`
   - **Restart** and **Exit** options in the starter menu for in-place restarts and clean shutdown (`echo halt > /dev/sysctl`)
 
 ### Included Applications
@@ -49,7 +49,7 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
   - **Hacker News (`wm/hn` / `Apps/!HN`)**: native Limbo Hacker News browser, reader, and search app (`appl/wm/hn.b`) with split-pane story list & discussion view, Top/New/Ask/Show feeds, live Algolia full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in Charon. Accessible from the starter menu (**Hacker News**) or `/Apps/!HN`.
   - **Reddit (`wm/reddit` / `Apps/!Reddit`)**: native Limbo Reddit browser, reader, and search app (`appl/wm/reddit.b`) using Reddit's official OAuth2 API (`oauth.reddit.com` with credentials in `/usr/inferno/lib/reddit_auth`), featuring any `r/subreddit` browsing (Hot/New/Top), full-text search (`/`), nested comment threads with depth bars, built-in Article Reader mode, and one-click Open in Charon. Accessible from the starter menu (**Reddit**) or `/Apps/!Reddit`.
   - **Finance Suite (9P/Styx Mesh — Start → Finance → Launch All / `Apps/!Finance`, see [FINANCE_APPS.md](FINANCE_APPS.md))**:
-    - **ODS Spreadsheet (`wm/sheet` / `Apps/!Sheet`)**: native Limbo OpenDocument Spreadsheet (`.ods`) and `.s9` viewer/evaluator (`appl/wm/sheet.b`, see [SHEET.md](SHEET.md)) with multi-sheet tabs, named ranges, formula evaluation (`SUM`, `MAX`, `IF`, `ISBLANK`, `TRUE`, `MATCH`, `INDEX`, `IFNA`, arithmetic/array comparisons), interactive editing, Save As with fixed `.s9` suffix, incremental scroll blitting, **Sync Spend** button (pulls `/mnt/spend/categories` into a `Spending` tab), a live **9P/Styx filesystem at `/mnt/sheet`** (`tcp!127.0.0.1!19900–19909`), headless server mode (`wm/sheet -s`), and CLI verification (`wm/sheet -t`).
+    - **ODS Spreadsheet (`wm/sheet` / `Apps/!Sheet`)**: native Limbo OpenDocument Spreadsheet (`.ods`) and `.s9` viewer/evaluator (`appl/wm/sheet.b`, see [SHEET.md](SHEET.md)) with multi-sheet tabs, named ranges, formula evaluation (`SUM`, `MAX`, `IF`, `ISBLANK`, `TRUE`, `MATCH`, `INDEX`, `IFNA`, arithmetic/array comparisons), interactive editing, Save As with fixed `.s9` suffix, incremental scroll blitting, **Sync 9P** button & async startup sync (pulls `/mnt/networth` `Playground!E4:G4`, `/mnt/property` `Playground!K5`, and `/mnt/spend` `annual_spend` + `Spending` tab), a live **9P/Styx filesystem at `/mnt/sheet`** (`tcp!127.0.0.1!19900–19909`), headless server mode (`wm/sheet -s`), and CLI verification (`wm/sheet -t`).
     - **FIRE Scenario Explorer (`wm/fire` / `Apps/!Fire`)**: interactive Limbo/Tk GUI (`appl/wm/fire.b`) that drives `wm/sheet` live over 9P/Styx (`/mnt/sheet`) with real-time sliders (Stock Growth, Inflation, Withdrawal Rate, Annual Spending), one-click presets, live outcome readouts, and spending/growth/withdrawal sensitivity sweeps.
     - **Vanguard VT Tracker (`wm/vtstock` / `Apps/!VT`)**: live Vanguard Total World Stock ETF (`VT`) chart (`1D`/`1M`/`3M`/`1Y`/`2Y`/`5Y`/`10Y`/`All`) via Yahoo Finance plus live ECB `NZD → USD/EUR/GBP` FX rates cached to `/usr/inferno/lib/fx_rates.tsv` and served over 9P at `/mnt/vt` (`19910–19919`).
     - **Net Worth Tracker (`wm/networth` / `Apps/!NetWorth`)**: tracks 6 asset components in `/usr/inferno/lib/networth.tsv`, displays Investments vs Property breakdown and 1M NZD/USD/EUR/GBP milestones (showing NZD gap/surplus to goal), syncs live FX rates from `/mnt/vt/rates` and live Home/Rental valuations from `/mnt/property/summary`, and serves `/mnt/networth` (`19920–19929`).
@@ -143,11 +143,13 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 
 | Path | Description |
 | :--- | :--- |
-| `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, restart loop) |
-| `build.sh` | Unified automated build script for macOS (`arm64`/`amd64`) and Linux (`amd64`/`arm64`) |
+| `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, `--clean`, restart loop) |
+| `build.sh`, `build-9front.rc` | Unified automated build script for macOS/Linux (`arm64`/`amd64`) and native 9front `amd64` build script |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
+| `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
+| `appl/wm/browser.b`, `Apps/!Files/` | NeXTSTEP Miller-columns Workspace Browser (`wm/browser`) with Shelf, Inspector, and live preview |
 | `appl/wm/bsh.b`, `Apps/!Bsh/` | Native GUI shell (`wm/bsh`) with `Up`/`Down` history, child REPL history, and `Tab` completion |
 | `appl/wm/led.b`, `Apps/!Led/` | Lightweight Zed-inspired Limbo IDE (`wm/led`) with syntax highlighting, file tree, and compiler |
 | `appl/cmd/limborepl.b`, `Apps/!Repl/` | Interactive compiling Limbo REPL (`limborepl`) with friendly hints, `:fix`, `:last`, and redeclaration |
@@ -155,7 +157,7 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | `appl/cmd/lisp.b`, `Apps/!Lisp/` | Native Scheme-flavored Lisp interpreter (`lisp`) with closures, TCO, and macros |
 | `appl/cmd/mira.b`, `Apps/!Mira/` | Native lazy functional Miranda interpreter (`mira`) with thunks, comprehensions, and pattern matching |
 | `appl/wm/pdf.b`, `Apps/!Pdf/` | Xerox Cedar / Tioga document viewer (`wm/pdf`) for PDF, Markdown, TXT, Man pages, Limbo, and mkfiles |
-| `appl/wm/sheet.b`, `Apps/!Sheet/` | Native Limbo ODS spreadsheet app (`wm/sheet`) with `/mnt/sheet` 9P FS and Spend sync |
+| `appl/wm/sheet.b`, `Apps/!Sheet/` | Native Limbo ODS spreadsheet app (`wm/sheet`) with `/mnt/sheet` 9P FS and 9P Finance sync |
 | `appl/wm/fire.b`, `Apps/!Fire/` | FIRE Scenario Explorer GUI driving `wm/sheet` over 9P/Styx |
 | `appl/wm/vtstock.b`, `Apps/!VT/` | Vanguard VT live stock chart & ECB FX rate daemon serving `/mnt/vt` |
 | `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker with 1M NZD/USD/EUR/GBP gap milestones, `/mnt/vt` + `/mnt/property` sync, and `/mnt/networth` |

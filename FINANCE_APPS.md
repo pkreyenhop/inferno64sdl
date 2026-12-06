@@ -81,19 +81,11 @@ Every crash or hang we encountered while building the Finance suite came from vi
   ```
 - Inside `listen_fs`, send `listen_donec <-= 1` on every return path when `lok < 0 || fs_closing`.
 
-### Rule 4 — Isolate external `curl` (`/dis/os.dis`) in ONE daemon spawned BEFORE `wm`/`styx` FDs
-- Spawning multiple concurrent `curl` workers with `Sys->NEWFD` or `Sys->FORKFD` on a shared `fgrp` causes `panic: decref` in `emu/port/chan.c`.
-- Calling `Sys->FORKFD` *after* opening `wmclient->window()` or `start_*fs()` copies `win.ctxt.connfd`, the Styx pipe, and `listen_cfd` into `os.dis`, which can trigger `panic: cclose` or leave empty white windows on quit.
-- **Pattern:** Right after `sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil)`—and **before** `wmclient->window()` or `start_*fs()`—spawn a single long-lived `fetch_daemon` that immediately calls `sys->pctl(Sys->FORKFD, nil)` once and waits on a request channel:
-  ```limbo
-  fetchreqc = chan of FetchReq;
-  fready := chan of int;
-  spawn fetch_daemon(fready);
-  <-fready;
-
-  # Only NOW open wmclient window and start 9P/Styx server
-  ```
-- Better yet, if your app only needs market/FX data, don't call `curl` at all—read `/mnt/vt/rates` and `/mnt/vt/price` over 9P!
+### Rule 4 — Use native Limbo `Httpget` (`$Tls`) instead of shelling out to `curl` (`/dis/os.dis`)
+- Spawning host `curl` via `/dis/os.dis` with `FORKFD` after opening `wmclient`/`styx` FDs can trigger `panic: decref`/`panic: cclose` or leave orphan white windows on quit, and does not work on Plan 9 / 9front.
+- Use `module/httpget.m` (`appl/lib/httpget.b`), which runs pure-Limbo HTTP/HTTPS over `$Tls` + `Dial` with `gzip`, redirects, chunked decoding, and early-stop support (`libinterp/tls.c` releases the Dis VM lock during blocking TLS handshakes, so concurrent HTTPS fetches across apps are safe).
+- Always run HTTP fetches in a background worker goroutine so the GUI event loop never blocks.
+- Better yet, if your app only needs market/FX data, don't hit the internet at all—read `/mnt/vt/rates` and `/mnt/vt/price` over 9P!
 
 ### Rule 5 — Never block startup on peer 9P mounts (prevents blank white windows on restore)
 - On **Inferno → Restart**, `wmsession` launches all open apps concurrently. A peer app may still be loading its data or mounting its 9P endpoint.
@@ -123,7 +115,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 1. **Create the Limbo source** at `appl/wm/<app>.b`:
    - Follow Rules 1–6 above.
    - Support `-t` CLI self-test (`wm/<app> -t`) to verify math, serialization, and parsing headlessly.
-   - Pick the next unused loopback port range (`19940–19949`, etc.) and `/tmp/<app>.addr`.
+   - Pick the next unused loopback port range (`19960–19969`, etc.) and `/tmp/<app>.addr`.
 2. **Register in `appl/wm/mkfile`**:
    - Add `<app>.dis\` alphabetically under `TARG=`.
 3. **Create the `!App` bundle** in `Apps/!<App>/`:
@@ -153,7 +145,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 
 ## 4. Required Verification Before Committing
 
-Run all four checks in headless `emu` before committing:
+Run all four checks in headless `emu` before committing (always end scripts with `echo halt > /dev/sysctl` because `ndb/cs` stays resident inside `emu`, and wrap runs in a host timeout watchdog):
 
 ```sh
 # 1. Self-test

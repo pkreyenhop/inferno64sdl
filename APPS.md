@@ -7,7 +7,7 @@
 ## How to Launch Applications
 
 1. **Start Menu**: Click the **Inferno** button in the bottom-left taskbar.
-2. **Apps Filer**: Click **Inferno → Apps** (opens `wm/filer /Apps`) and double-click any `!App` folder.
+2. **Workspace Browser (`Apps`)**: Click **Inferno → Apps** (opens `wm/browser /Apps`, the NeXTSTEP-style Miller-columns file manager) and double-click any `!App` folder.
 3. **Inferno Shell**:
    - Launch a `!App` bundle (sets up `$approot`, `!Boot` namespace, and session tracking):
      ```sh
@@ -36,7 +36,7 @@
 | **Document / PDF Viewer (`wm/pdf`)** | Start → **PDF**, `wmapp /Apps/!Pdf`, or `wm/pdf [file\|dir]` | `appl/wm/pdf.b` | Native pure-Limbo Xerox Cedar / Tioga-inspired document viewer supporting **PDF** (`FlateDecode` + 2D text/vector), **Markdown** (`.md`), **plain text** (`.txt`), **Inferno manual pages** (`/man/`), **Limbo** (`.b`/`.m`), and **`mkfile`s** (syntax highlighted), with quick-jump `/doc`, `/man`, `/appl`, `/` sidebar, Tioga left scrollbar, zoom/fit-to-width, and `-t` CLI self-test. |
 | **EPUB Reader (`wm/epub`)** | Start → **EPUB**, `wmapp /Apps/!EPub`, or `wm/epub [book.epub]` | `appl/wm/epub.b` | Native pure-Limbo EPUB 2/3 e-book reader (`/dis/lib/zip.dis` + OPF/NCX/XHTML parser) with Paper/Sepia/Night themes, 4 font sizes (`12–18pt`), toggleable Chapters/Files/**Store** sidebar featuring a built-in **Standard Ebooks (`standardebooks.org`)** catalog, search (`/`), and one-click `.epub` downloader (saves to `/usr/inferno/books/` and opens immediately). |
 | **Finance Suite Launcher** | Start → **Finance → Launch All**, or `wmapp /Apps/!Finance` | `Apps/!Finance/!Run` | Launches all 6 Finance 9P/Styx apps together (`wm/sheet`, `wm/fire`, `wm/vtstock`, `wm/networth`, `wm/property`, `wm/spend`). See [FINANCE_APPS.md](FINANCE_APPS.md). |
-| **Sheet (`wm/sheet`)** | Start → **Finance → Sheet**, `wmapp /Apps/!Sheet`, or `wm/sheet [file.ods\|file.s9]` | `appl/wm/sheet.b` | Native Limbo OpenDocument Spreadsheet (`.ods`) and `.s9` viewer/evaluator with multi-sheet tabs, formula engine, fixed `.s9` Save As, **Sync Spend** button, incremental scroll blitting, and a live **9P/Styx filesystem at `/mnt/sheet`** (`-s` headless server, `-t` CLI self-test). See [SHEET.md](SHEET.md). |
+| **Sheet (`wm/sheet`)** | Start → **Finance → Sheet**, `wmapp /Apps/!Sheet`, or `wm/sheet [file.ods\|file.s9]` | `appl/wm/sheet.b` | Native Limbo OpenDocument Spreadsheet (`.ods`) and `.s9` viewer/evaluator with multi-sheet tabs, formula engine, fixed `.s9` Save As, **Sync 9P** button & async startup sync (`/mnt/networth`, `/mnt/property`, `/mnt/spend`), incremental scroll blitting, and a live **9P/Styx filesystem at `/mnt/sheet`** (`-s` headless server, `-t` CLI self-test). See [SHEET.md](SHEET.md). |
 | **FIRE Scenario Explorer (`wm/fire`)** | Start → **Finance → FIRE**, `wmapp /Apps/!Fire`, or `wm/fire` | `appl/wm/fire.b` | Interactive Limbo/Tk client that drives `wm/sheet` live over 9P/Styx (`/tmp/sheet.addr` → `/mnt/sheet`) with real-time sliders (Stock Growth, Inflation, Withdrawal Rate, Annual Spending), presets, live outcome readouts, and spending/growth/withdrawal sensitivity sweeps. |
 | **Vanguard VT (`wm/vtstock`)** | Start → **Finance → Vanguard VT**, `wmapp /Apps/!VT`, or `wm/vtstock` | `appl/wm/vtstock.b` | Live Vanguard Total World Stock ETF (`VT`) price chart (`1D`–`All`) via Yahoo Finance plus live ECB `NZD → USD/EUR/GBP` FX rates cached to `/usr/inferno/lib/fx_rates.tsv` and served over 9P at `/mnt/vt`. |
 | **Net Worth Tracker (`wm/networth`)** | Start → **Finance → Net Worth**, `wmapp /Apps/!NetWorth`, or `wm/networth` | `appl/wm/networth.b` | Tracks 6 asset components in `/usr/inferno/lib/networth.tsv`, Investments vs Property split, and 1M NZD/USD/EUR/GBP milestones (showing NZD gap/surplus), syncing live FX rates from `/mnt/vt/rates` and Home/Rental valuations from `/mnt/property/summary`, and serving `/mnt/networth`. |
@@ -55,12 +55,15 @@
 | **HP-41CV (`wm/hp41cv`)** | Start → **Misc → HP-41CV**, `wmapp /Apps/!HP41CV`, or `wm/hp41cv` | `appl/wm/hp41cv.b` | Native Limbo HP-41CV RPN programmable scientific calculator with 4-level stack (`X/Y/Z/T`) + `LASTX`, 100 registers (`R00`–`R99`), gold SHIFT functions, `FIX`/`SCI`/`ENG`, `DEG`/`RAD`/`GRAD`, stats (`Σ+`/`MEAN`/`SDEV`), `XEQ`, and `PRGM` mode (`LBL`/`GTO`/`RTN`/conditionals, with built-in `C` & `H` demos). |
 | **HP-12C (`wm/hp12c`)** | Start → **Misc → HP-12C**, `wmapp /Apps/!HP12C`, or `wm/hp12c` | `appl/wm/hp12c.b` | Native Limbo HP-12C Financial RPN calculator in the classic horizontal brushed-gold Voyager layout with gold `f` & blue `g` shifts, full TVM (`n`, `i`, `PV`, `PMT`, `FV`, `12×`, `12÷`, `BEG`/`END`, `AMORT`), cash flows (`CF0`/`CFj`/`Nj`/`NPV`/`IRR`), depreciation (`SL`/`SOYD`/`DB`), percentages (`%`, `Δ%`, `%T`), and Gregorian date math (`ΔDYS`, `DATE`). |
 | **NZ Weather Pleasantness (`wm/pleasant` / `pleasant`)** | Start → **Misc → Weather**, `wmapp /Apps/!Pleasant`, or `pleasant [day\|month\|year\|winter]` | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b` | Ranks 17 New Zealand cities by weather pleasantness using a single batch Open-Meteo API request (GUI for today's live ranking; CLI for `day`, `month`, `year`, and `winter` modes). |
+| **HTTP/HTTPS Client (`hget`)** | `hget [-o file] <url>` | `appl/cmd/hget.b`, `appl/lib/httpget.b` | Pure-Limbo HTTP/HTTPS CLI & library (`$Tls` + `Dial` + `gzip` + redirect support) used across all network apps with zero `curl` dependency. |
 | **Fibonacci (`fib`)** | `fib <n>` | `appl/cmd/fib.b` | Minimal CLI Limbo recursive Fibonacci benchmark/example (e.g. `fib 20`). |
 | **Audio Test (`audiotest`)** | `audiotest` | `appl/cmd/audiotest.b` | Plays a two-second 400 Hz stereo PCM tone through the emulator audio device (`#A/audio`) to check hosted audio output. |
 
 ---
 
 ## Core Desktop & Productivity
+
+All built-in `wm/*` applications below share the Neutral Modern Light UI theme (Vera fonts, light surfaces, 1 px borders).
 
 | App | Bundle | Command | Description |
 | :--- | :--- | :--- | :--- |
@@ -69,10 +72,9 @@
 | **Edit** | `Apps/!Edit` | `wm/edit` | Lightweight GUI text editor. |
 | **Vixen** | `Apps/!Vixen` | `wm/vixen` | Vi-style modal text editor inside `wm`. |
 | **Charon** | `Apps/!Web` | `charon` | Native Limbo web browser with TLS 1.3, HTML 4.01, and Gemini protocol support. |
-| **Filer** | `Apps/!Filer` | `wm/dir` / `wm/filer` | Graphical file & directory browser with `!App` bundle launching. |
+| **Filer** | `Apps/!Filer` | `wm/dir` / `wm/filer` | Classic Inferno graphical file & directory browser with `!App` bundle launching. |
 | **Manual** | `Apps/!Manual` | `wm/man` | Graphical Inferno manual page browser. |
 | **Mail** | `Apps/!Mail` | `wm/readmail` | Inferno email reader. |
-| **EPub** | `Apps/!EPub` | `ebook/ebook` | E-book reader (opens books from `/lib/ebook`). |
 | **View** | `Apps/!View` | `wm/view` | Image viewer (`.bit`, PNG, JPEG, GIF). |
 | **Pinboard** | *(desktop)* | `wm/pinboard` | RISC OS-style desktop backdrop & icon surface serving `/chan/pinboard`. |
 
