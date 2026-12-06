@@ -350,6 +350,7 @@ load_ods(path: string): (ref Book, string)
 	}
 
 	sys->remove(tmp);
+	recalc(book);
 	return (book, nil);
 }
 
@@ -1626,6 +1627,137 @@ run_selftest(b: ref Book)
 				sys->print("  %-44s | %s\n", lbl, v1);
 		}
 	}
+
+	if(mismatches > 0)
+		raise "fail:selftest";
+	run_roundtrip_tests(b);
+}
+
+compare_sheet_disp(sh1, sh2: ref Sheet, label: string): (int, int)
+{
+	checked := 0;
+	bad := 0;
+	maxr := sh1.nrows;
+	if(sh2.nrows > maxr) maxr = sh2.nrows;
+	for(r := 0; r < maxr; r++){
+		var1: array of ref Cell;
+		var2: array of ref Cell;
+		if(r < len sh1.rows) var1 = sh1.rows[r];
+		if(r < len sh2.rows) var2 = sh2.rows[r];
+		if(var1 == nil && var2 == nil) continue;
+		maxc := 0;
+		if(var1 != nil && len var1 > maxc) maxc = len var1;
+		if(var2 != nil && len var2 > maxc) maxc = len var2;
+		for(c := 0; c < maxc; c++){
+			s1 := "";
+			s2 := "";
+			if(var1 != nil && c < len var1 && var1[c] != nil) s1 = var1[c].disp;
+			if(var2 != nil && c < len var2 && var2[c] != nil) s2 = var2[c].disp;
+			if(len s1 == 0 && len s2 == 0) continue;
+			checked++;
+			if(s1 != s2){
+				bad++;
+				if(bad <= 10)
+					sys->print("RT MISMATCH [%s %s %s] orig=%q got=%q\n",
+						label, sh1.name, celladdr(r, c), s1, s2);
+			}
+		}
+	}
+	return (checked, bad);
+}
+
+run_roundtrip_tests(b: ref Book)
+{
+	# 1. ODS double round-trip (Export -> Import without extra recalc -> Export -> Import)
+	odsp1 := "/tmp/sheet_rt1.ods";
+	odsp2 := "/tmp/sheet_rt2.ods";
+	err := save_ods(b, odsp1);
+	if(err != nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: ODS export failed: %s\n", err);
+		raise "fail:ods_export";
+	}
+	(ob1, lerr) := load_book(odsp1);
+	sys->remove(odsp1);
+	if(lerr != nil || ob1 == nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: ODS re-import failed: %s\n", lerr);
+		raise "fail:ods_import";
+	}
+	if(len ob1.sheets != len b.sheets){
+		sys->fprint(sys->fildes(2), "wm/sheet: ODS sheet count mismatch (%d vs %d)\n", len ob1.sheets, len b.sheets);
+		raise "fail:ods_sheets";
+	}
+	ods_chk := 0;
+	ods_bad := 0;
+	for(si := 0; si < len b.sheets; si++){
+		(c, m) := compare_sheet_disp(b.sheets[si], ob1.sheets[si], "ODS1");
+		ods_chk += c;
+		ods_bad += m;
+	}
+	# Second hop: export imported ODS again and re-import
+	err = save_ods(ob1, odsp2);
+	if(err != nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: ODS 2nd export failed: %s\n", err);
+		raise "fail:ods_export2";
+	}
+	(ob2, lerr2) := load_book(odsp2);
+	sys->remove(odsp2);
+	if(lerr2 != nil || ob2 == nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: ODS 2nd re-import failed: %s\n", lerr2);
+		raise "fail:ods_import2";
+	}
+	for(si = 0; si < len b.sheets; si++){
+		(nil, m) := compare_sheet_disp(b.sheets[si], ob2.sheets[si], "ODS2");
+		ods_bad += m;
+	}
+	sys->print("Round-trip ODS (2x): verified %d cells across %d sheets: %d mismatches\n",
+		ods_chk, len b.sheets, ods_bad);
+
+	# 2. CSV round-trip on first populated sheet (prefer 'Inputs and quick look outputs' if present)
+	csv_si := findsheet(b, "Inputs and quick look outputs");
+	if(csv_si < 0) csv_si = 0;
+	csvp := "/tmp/sheet_rt.csv";
+	err = save_csv(b, csv_si, csvp);
+	if(err != nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: CSV export failed: %s\n", err);
+		raise "fail:csv_export";
+	}
+	(cb, clerr) := load_book(csvp);
+	sys->remove(csvp);
+	if(clerr != nil || cb == nil || len cb.sheets == 0){
+		sys->fprint(sys->fildes(2), "wm/sheet: CSV re-import failed: %s\n", clerr);
+		raise "fail:csv_import";
+	}
+	(csv_chk, csv_bad) := compare_sheet_disp(b.sheets[csv_si], cb.sheets[0], "CSV");
+	sys->print("Round-trip CSV (%s): verified %d cells: %d mismatches\n",
+		b.sheets[csv_si].name, csv_chk, csv_bad);
+
+	# 3. Native .s9 round-trip
+	s9p := "/tmp/sheet_rt.s9";
+	err = save_s9(b, s9p);
+	if(err != nil){
+		sys->fprint(sys->fildes(2), "wm/sheet: S9 save failed: %s\n", err);
+		raise "fail:s9_save";
+	}
+	(sb, slerr) := load_book(s9p);
+	sys->remove(s9p);
+	if(slerr != nil || sb == nil || len sb.sheets != len b.sheets){
+		sys->fprint(sys->fildes(2), "wm/sheet: S9 reload failed: %s\n", slerr);
+		raise "fail:s9_load";
+	}
+	s9_chk := 0;
+	s9_bad := 0;
+	for(si = 0; si < len b.sheets; si++){
+		(c, m) := compare_sheet_disp(b.sheets[si], sb.sheets[si], "S9");
+		s9_chk += c;
+		s9_bad += m;
+	}
+	sys->print("Round-trip S9: verified %d cells across %d sheets: %d mismatches\n",
+		s9_chk, len b.sheets, s9_bad);
+
+	if(ods_chk == 0 || csv_chk == 0 || s9_chk == 0 || ods_bad > 0 || csv_bad > 0 || s9_bad > 0){
+		sys->fprint(sys->fildes(2), "wm/sheet: round-trip verification FAILED\n");
+		raise "fail:roundtrip";
+	}
 }
 
 # ---------------------------------------------------------------------------
@@ -2820,12 +2952,12 @@ format_plain(cell: ref Cell): string
 			ip := int math->rint(pct);
 			if(math->fabs(pct - real ip) < 0.005)
 				return sys->sprint("%d%%", ip);
-			return sys->sprint("%.4g%%", pct);
+			return sys->sprint("%.10g%%", pct);
 		}
 		iv := big math->rint(v.num);
 		if(math->fabs(v.num - real iv) < 0.005)
 			return string iv;
-		return sys->sprint("%.6g", v.num);
+		return sys->sprint("%.15g", v.num);
 	}
 	return "";
 }
@@ -2925,10 +3057,10 @@ sheet_raw_s9(b: ref Book, sidx: int): string
 				val = escape_s9(format_raw(cl));
 			}else if(cl.vtype == "percentage"){
 				kind = "pct";
-				val = sys->sprint("%.10g", cl.raw_num);
+				val = sys->sprint("%.15g", cl.raw_num);
 			}else if(cl.vtype == "float"){
 				kind = "num";
-				val = sys->sprint("%.10g", cl.raw_num);
+				val = sys->sprint("%.15g", cl.raw_num);
 			}else if(len cl.raw_str > 0){
 				kind = "str";
 				val = escape_s9(cl.raw_str);
@@ -2958,15 +3090,25 @@ book_to_s9(b: ref Book): string
 	return out;
 }
 
+write_all(fd: ref Sys->FD, data: array of byte): string
+{
+	off := 0;
+	tot := len data;
+	while(off < tot){
+		n := sys->write(fd, data[off:], tot - off);
+		if(n <= 0)
+			return sys->sprint("write error: %r");
+		off += n;
+	}
+	return nil;
+}
+
 save_s9(b: ref Book, path: string): string
 {
 	fd := sys->create(path, Sys->OWRITE, 8r664);
 	if(fd == nil)
 		return sys->sprint("cannot create %s: %r", path);
-	data := array of byte book_to_s9(b);
-	if(sys->write(fd, data, len data) != len data)
-		return sys->sprint("write %s: %r", path);
-	return nil;
+	return write_all(fd, array of byte book_to_s9(b));
 }
 
 split_tabs(s: string): array of string
@@ -3267,10 +3409,7 @@ save_csv(b: ref Book, sidx: int, path: string): string
 		}
 		out += "\n";
 	}
-	raw := array of byte out;
-	if(sys->write(fd, raw, len raw) != len raw)
-		return sys->sprint("write error: %r");
-	return nil;
+	return write_all(fd, array of byte out);
 }
 
 xml_esc(s: string): string
@@ -3286,6 +3425,40 @@ xml_esc(s: string): string
 		'\'' => out += "&apos;";
 		* => out[len out] = c;
 		}
+	}
+	return out;
+}
+
+xml_esc_odf_text(s: string): string
+{
+	out := "";
+	n := len s;
+	i := 0;
+	while(i < n){
+		c := s[i];
+		if(c == ' '){
+			j := i;
+			while(j < n && s[j] == ' ')
+				j++;
+			cnt := j - i;
+			if(i == 0 || j == n || cnt > 1){
+				if(cnt == 1) out += "<text:s/>";
+				else out += sys->sprint("<text:s text:c=\"%d\"/>", cnt);
+			}else{
+				out += " ";
+			}
+			i = j;
+			continue;
+		}
+		case c {
+		'&' => out += "&amp;";
+		'<' => out += "&lt;";
+		'>' => out += "&gt;";
+		'"' => out += "&quot;";
+		'\'' => out += "&apos;";
+		* => out[len out] = c;
+		}
+		i++;
 	}
 	return out;
 }
@@ -3375,19 +3548,19 @@ ods_content_xml(b: ref Book): string
 						else
 							attrs += " table:formula=\"of:=" + xml_esc(f) + "\"";
 					}
-					if(cl.vtype == "percentage"){
-						nv := cl.raw_num;
-						if(len cl.formula > 0 && cl.val.kind == VNUM) nv = cl.val.num;
-						attrs += sys->sprint(" office:value-type=\"percentage\" office:value=\"%.15g\"", nv);
-					}else if(cl.vtype == "float" || cl.val.kind == VNUM){
-						nv := cl.raw_num;
-						if(len cl.formula > 0 && cl.val.kind == VNUM) nv = cl.val.num;
-						attrs += sys->sprint(" office:value-type=\"float\" office:value=\"%.15g\"", nv);
+					if(cl.vtype == "percentage" && cl.val.kind == VNUM){
+						attrs += sys->sprint(" office:value-type=\"percentage\" office:value=\"%.15g\"", cl.val.num);
+					}else if(cl.val.kind == VNUM){
+						attrs += sys->sprint(" office:value-type=\"float\" office:value=\"%.15g\"", cl.val.num);
+					}else if(len cl.formula == 0 && cl.vtype == "percentage"){
+						attrs += sys->sprint(" office:value-type=\"percentage\" office:value=\"%.15g\"", cl.raw_num);
+					}else if(len cl.formula == 0 && cl.vtype == "float"){
+						attrs += sys->sprint(" office:value-type=\"float\" office:value=\"%.15g\"", cl.raw_num);
 					}else{
 						attrs += " office:value-type=\"string\"";
 					}
 					txt := format_plain(cl);
-					out += "<table:table-cell" + attrs + "><text:p>" + xml_esc(txt) + "</text:p></table:table-cell>";
+					out += "<table:table-cell" + attrs + "><text:p>" + xml_esc_odf_text(txt) + "</text:p></table:table-cell>";
 				}
 			}
 			out += "</table:table-row>\n";
@@ -3464,10 +3637,10 @@ save_ods(b: ref Book, path: string): string
 		zip_put16(lh, 26, len nb);		# Filename length
 		zip_put16(lh, 28, 0);			# Extra length
 		lh[30:] = nb;
-		if(sys->write(fd, lh, len lh) != len lh)
-			return sys->sprint("write error: %r");
-		if(len db > 0 && sys->write(fd, db, len db) != len db)
-			return sys->sprint("write error: %r");
+		if((werr := write_all(fd, lh)) != nil)
+			return werr;
+		if(len db > 0 && (werr = write_all(fd, db)) != nil)
+			return werr;
 		off += len lh + len db;
 	}
 
@@ -3496,8 +3669,8 @@ save_ods(b: ref Book, path: string): string
 		zip_put32(ch, 38, 0);			# External attrs
 		zip_put32(ch, 42, offsets[i]);		# Local header offset
 		ch[46:] = nb;
-		if(sys->write(fd, ch, len ch) != len ch)
-			return sys->sprint("write error: %r");
+		if((werr := write_all(fd, ch)) != nil)
+			return werr;
 		cd_size += len ch;
 	}
 
@@ -3511,9 +3684,7 @@ save_ods(b: ref Book, path: string): string
 	zip_put32(eocd, 12, cd_size);			# CD size
 	zip_put32(eocd, 16, cd_start);			# CD offset
 	zip_put16(eocd, 20, 0);				# Comment length
-	if(sys->write(fd, eocd, len eocd) != len eocd)
-		return sys->sprint("write error: %r");
-	return nil;
+	return write_all(fd, eocd);
 }
 
 load_book(path: string): (ref Book, string)
