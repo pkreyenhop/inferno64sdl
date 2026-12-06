@@ -235,6 +235,7 @@ gunzip(raw: array of byte, maxb: int): array of byte
 	out := array[8192] of byte;
 	on := 0;
 	pos := 0;
+Inflate:
 	for(;;){
 		pick m := <-rq {
 		Fill =>
@@ -251,7 +252,7 @@ gunzip(raw: array of byte, maxb: int): array of byte
 			(out, on) = append_bytes(out, on, m.buf, len m.buf, maxb);
 			m.reply <-= 0;
 		Finished =>
-			break;
+			break Inflate;
 		Error =>
 			return raw;
 		}
