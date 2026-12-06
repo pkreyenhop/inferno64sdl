@@ -134,7 +134,7 @@ win_config := array[] of {
 	"pack .f.dl -side left",
 	"pack .f.fill -side right",
 	"pack .f.depth -side top -fill x",
-	"frame .c -bd 3 -relief sunken -width " + string WIDTH + " -height " + string HEIGHT,
+	"frame .c -bd 1 -relief sunken -width " + string WIDTH + " -height " + string HEIGHT,
 	"pack .f -side top -fill x",
 	"pack .c -side bottom -fill both -expand 1",
 	"pack propagate . 0",

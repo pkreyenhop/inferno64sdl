@@ -689,7 +689,7 @@ scrollmenu(top: ref Tk->Toplevel, mname: string, p: ref Polyhedron, n: int, dual
 		labs[i++] = string q.indx + " " + name;
 	}
 	sm := Scrollmenu.new(top, mname, labs, MENUMAX, (n-MENUMAX)/2);
-	cmd(top, mname + " configure -borderwidth 3");
+	cmd(top, mname + " configure -borderwidth 1");
 	return sm;
 }
 
@@ -779,7 +779,7 @@ win_config := array[] of {
 	"button .f3.menu -text {menu} -command {send cmd menu}",
 	"pack .f3.menu -side left",
 
-	"frame .pbd -bd 3",
+	"frame .pbd -bd 1",
 	"panel .p -width " + string WIDTH + " -height " + string HEIGHT,
 
 	"pack .f -side top -fill x",

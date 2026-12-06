@@ -27,11 +27,11 @@ W: adt {
 	textwidth: fn(nil: self ref W, text: Text): int;
 };
 
-ROMAN: con "/fonts/lucidasans/unicode.7.font";
-BOLD: con "/fonts/lucidasans/typelatin1.7.font";
-ITALIC: con "/fonts/lucidasans/italiclatin1.7.font";
-HEADING1: con "/fonts/lucidasans/boldlatin1.7.font";
-HEADING2: con "/fonts/lucidasans/italiclatin1.7.font";
+ROMAN: con "/fonts/vera/vera/vera.14.font";
+BOLD: con "/fonts/vera/veramono/veramono.14.font";
+ITALIC: con "/fonts/vera/verait/verait.14.font";
+HEADING1: con "/fonts/vera/verabd/verabd.14.font";
+HEADING2: con "/fonts/vera/verait/verait.14.font";
 rfont, bfont, ifont, h1font, h2font: ref Font;
 
 GOATTR: con Parseman->ATTR_LAST << iota;
@@ -641,7 +641,7 @@ gotag(path: string): string
 	cmd := "{send nav g" + path + "}";
 	name := "GO" + string nexttag++;
 	tkcmd(window, ".view.t tag bind " + name + " <ButtonRelease-1> +" + cmd);
-	tkcmd(window, ".view.t tag configure " + name + " -fg green");
+	tkcmd(window, ".view.t tag configure " + name + " -fg #2563eb");
 	return name;
 }
 
@@ -651,7 +651,7 @@ linktag(search: string): string
 	cmd := tk->quote("send nav l" + search);
 	name := "LN" + string nexttag++;
 	tkcmd(window, ".view.t tag bind " + name + " <ButtonRelease-1> +" + cmd);
-	tkcmd(window, ".view.t tag configure " + name + " -fg green");
+	tkcmd(window, ".view.t tag configure " + name + " -fg #2563eb");
 	return name;
 }
 

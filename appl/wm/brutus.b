@@ -38,7 +38,7 @@ include	"plumbmsg.m";
 
 include	"brutus.m";
 
-DEFFONT:	con "/fonts/lucidasans/unicode.8.font";
+DEFFONT:	con "/fonts/vera/vera/vera.14.font";
 DEFSIZE:	con 10;
 DEFTAG:		con "Roman.10";
 SETFONT:	con " -font "+DEFFONT+" ";
@@ -177,39 +177,39 @@ tagname = array[NTAG] of {
 };
 
 tagconfig = array[NTAG] of {
-	"-font /fonts/lucidasans/unicode.6.font",
-	"-font /fonts/lucidasans/unicode.7.font",
-	"-font /fonts/lucidasans/unicode.8.font",
-	"-font /fonts/lucidasans/unicode.10.font",
-	"-font /fonts/lucidasans/unicode.13.font",
-	"-font /fonts/lucidasans/italiclatin1.6.font",
-	"-font /fonts/lucidasans/italiclatin1.7.font",
-	"-font /fonts/lucidasans/italiclatin1.8.font",
-	"-font /fonts/lucidasans/italiclatin1.10.font",
-	"-font /fonts/lucidasans/italiclatin1.13.font",
-	"-font /fonts/lucidasans/boldlatin1.6.font",
-	"-font /fonts/lucidasans/boldlatin1.7.font",
-	"-font /fonts/lucidasans/boldlatin1.8.font",
-	"-font /fonts/lucidasans/boldlatin1.10.font",
-	"-font /fonts/lucidasans/boldlatin1.13.font",
-	"-font /fonts/lucidasans/typelatin1.6.font",
-	"-font /fonts/lucidasans/typelatin1.7.font",
-	"-font /fonts/pelm/latin1.9.font",
-	"-font /fonts/pelm/ascii.12.font",
-	"-font /fonts/pelm/ascii.16.font",
-	"-foreground #444444 -lmargin1 1c -lmargin2 1c; .ft.t tag lower Example",
-	"-foreground #444444; .ft.t tag lower Caption",
-	"-foreground #444444 -lmargin1 1c -lmargin2 1c; .ft.t tag lower List",
-	"-foreground #0000A0; .ft.t tag lower List-elem",
-	"-foreground #444444; .ft.t tag lower Label",
-	"-foreground #444444; .ft.t tag lower Label-ref",
-	"-foreground #444444; .ft.t tag lower Exercise",
-	"-foreground #444444; .ft.t tag lower Heading",
-	"-foreground #444444; .ft.t tag lower No-fill",
-	"-foreground #444444; .ft.t tag lower Author",
-	"-foreground #444444; .ft.t tag lower Title",
-	"-foreground #444444; .ft.t tag lower Index",
-	"-foreground #444444; .ft.t tag lower Index-topic",
+	"-font /fonts/vera/vera/vera.12.font",
+	"-font /fonts/vera/vera/vera.14.font",
+	"-font /fonts/vera/vera/vera.14.font",
+	"-font /fonts/vera/vera/vera.16.font",
+	"-font /fonts/vera/vera/vera.20.font",
+	"-font /fonts/vera/verait/verait.12.font",
+	"-font /fonts/vera/verait/verait.14.font",
+	"-font /fonts/vera/verait/verait.14.font",
+	"-font /fonts/vera/verait/verait.16.font",
+	"-font /fonts/vera/verait/verait.20.font",
+	"-font /fonts/vera/verabd/verabd.12.font",
+	"-font /fonts/vera/verabd/verabd.14.font",
+	"-font /fonts/vera/verabd/verabd.14.font",
+	"-font /fonts/vera/verabd/verabd.16.font",
+	"-font /fonts/vera/verabd/verabd.20.font",
+	"-font /fonts/vera/veramono/veramono.12.font",
+	"-font /fonts/vera/veramono/veramono.14.font",
+	"-font /fonts/vera/vera/vera.16.font",
+	"-font /fonts/vera/veramono/veramono.14.font",
+	"-font /fonts/vera/veramono/veramono.18.font",
+	"-foreground #52525b -lmargin1 1c -lmargin2 1c; .ft.t tag lower Example",
+	"-foreground #52525b; .ft.t tag lower Caption",
+	"-foreground #52525b -lmargin1 1c -lmargin2 1c; .ft.t tag lower List",
+	"-foreground #2563eb; .ft.t tag lower List-elem",
+	"-foreground #52525b; .ft.t tag lower Label",
+	"-foreground #52525b; .ft.t tag lower Label-ref",
+	"-foreground #52525b; .ft.t tag lower Exercise",
+	"-foreground #52525b; .ft.t tag lower Heading",
+	"-foreground #52525b; .ft.t tag lower No-fill",
+	"-foreground #52525b; .ft.t tag lower Author",
+	"-foreground #52525b; .ft.t tag lower Title",
+	"-foreground #52525b; .ft.t tag lower Index",
+	"-foreground #52525b; .ft.t tag lower Index-topic",
 };
 
 enabled := array[] of {"disabled", "normal"};
@@ -241,26 +241,26 @@ TBL_Size16: con iota;
 
 # Font files keyed by (style*TBL_NSIZE + size).
 tbl_fontnames := array[TBL_NFONTTAG] of {
-	"/fonts/lucidasans/unicode.6.font",
-	"/fonts/lucidasans/unicode.7.font",
-	"/fonts/lucidasans/unicode.8.font",
-	"/fonts/lucidasans/unicode.10.font",
-	"/fonts/lucidasans/unicode.13.font",
-	"/fonts/lucidasans/italiclatin1.6.font",
-	"/fonts/lucidasans/italiclatin1.7.font",
-	"/fonts/lucidasans/italiclatin1.8.font",
-	"/fonts/lucidasans/italiclatin1.10.font",
-	"/fonts/lucidasans/italiclatin1.13.font",
-	"/fonts/lucidasans/boldlatin1.6.font",
-	"/fonts/lucidasans/boldlatin1.7.font",
-	"/fonts/lucidasans/boldlatin1.8.font",
-	"/fonts/lucidasans/boldlatin1.10.font",
-	"/fonts/lucidasans/boldlatin1.13.font",
-	"/fonts/lucidasans/typelatin1.6.font",
-	"/fonts/lucidasans/typelatin1.7.font",
-	"/fonts/pelm/latin1.9.font",
-	"/fonts/pelm/ascii.12.font",
-	"/fonts/pelm/ascii.16.font",
+	"/fonts/vera/vera/vera.12.font",
+	"/fonts/vera/vera/vera.14.font",
+	"/fonts/vera/vera/vera.14.font",
+	"/fonts/vera/vera/vera.16.font",
+	"/fonts/vera/vera/vera.20.font",
+	"/fonts/vera/verait/verait.12.font",
+	"/fonts/vera/verait/verait.14.font",
+	"/fonts/vera/verait/verait.14.font",
+	"/fonts/vera/verait/verait.16.font",
+	"/fonts/vera/verait/verait.20.font",
+	"/fonts/vera/verabd/verabd.12.font",
+	"/fonts/vera/verabd/verabd.14.font",
+	"/fonts/vera/verabd/verabd.14.font",
+	"/fonts/vera/verabd/verabd.16.font",
+	"/fonts/vera/verabd/verabd.20.font",
+	"/fonts/vera/veramono/veramono.12.font",
+	"/fonts/vera/veramono/veramono.14.font",
+	"/fonts/vera/vera/vera.16.font",
+	"/fonts/vera/veramono/veramono.14.font",
+	"/fonts/vera/veramono/veramono.18.font",
 };
 
 tbl_fontrefs := array[TBL_NFONTTAG] of ref Font;
@@ -402,8 +402,8 @@ buttoncfg(label, enable: string): string
 		";bind .b."+label+" <Motion-Button-1> {}" +
 		";bind .b."+label+" <Double-Button-1> {}" +
 		";bind .b."+label+" <Double-ButtonRelease-1> {}" +
-		";bind .b."+label+" <Enter> {.b."+label+" configure -background #EEEEEE}" +
-		";bind .b."+label+" <Leave> {.b."+label+" configure -background #DDDDDD}";
+		";bind .b."+label+" <Enter> {.b."+label+" configure -background #f4f4f5}" +
+		";bind .b."+label+" <Leave> {.b."+label+" configure -background #f4f4f5}";
 }
 
 tkchans(t: ref Tk->Toplevel): (chan of string, chan of string, chan of string, chan of string, chan of string, chan of string, chan of string)
@@ -2663,7 +2663,7 @@ tkcmd(t: ref Tk->Toplevel, s: string): string
 }
 
 confirm_cfg := array[] of {
-	"frame .f -borderwidth 2 -relief groove -padx 3 -pady 3",
+	"frame .f -borderwidth 1 -relief groove -padx 3 -pady 3",
 	"frame .f.f",
 	"label .f.f.l -text Warning:",
 	"label .f.f.m",
@@ -2680,7 +2680,7 @@ widget(parent: ref Tk->Toplevel, ctxt: ref Draw->Context, cfg: array of string):
 	x := int tk->cmd(parent, ". cget -x");
 	y := int tk->cmd(parent, ". cget -y");
 	where := sys->sprint("-x %d -y %d ", x+45, y+25);
-	(t,nil) := tkclient->toplevel(ctxt, where+SETFONT+" -borderwidth 2 -relief raised", "", tkclient->Plain);
+	(t,nil) := tkclient->toplevel(ctxt, where+SETFONT+" -borderwidth 1 -relief raised", "", tkclient->Plain);
 	tkcmds(t, cfg);
 	return t;
 }

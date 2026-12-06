@@ -79,7 +79,7 @@ SCHEDDIR: con "/mnt/schedule";
 
 stderr: ref Sys->FD;
 dict: ref Dict;
-font := "/fonts/lucidasans/unicode.7.font";
+font := "/fonts/vera/vera/vera.14.font";
 days, months: array of string;
 
 packcmds := array[] of {
@@ -155,13 +155,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	"button .ctf.set -text {"+X("Set")+"} -command {send cmd settime}",
 	"button .ctf.show -text {"+X("Show")+"} -command {send cmd showtime}",
 	
-	"frame .cf -bd 2 -relief raised",
+	"frame .cf -bd 1 -relief raised",
 	"frame .cf.head",
 	"button .cf.head.bwd -text {<<} -command {send cmd bwdmonth}",
 	"button .cf.head.fwd -text {>>} -command {send cmd fwdmonth}",
 	"label .cf.head.date -text {XXX 0000}",
 	
-	"frame .schedf -bd 2 -relief raised",
+	"frame .schedf -bd 1 -relief raised",
 	"frame .schedf.head",
 	"button .schedf.head.save -text {"+X("Save")+"} -command {send cmd save}",
 	"button .schedf.head.del -text {"+X("Del")+"} -command {send cmd del}",

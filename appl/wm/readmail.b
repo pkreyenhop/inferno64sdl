@@ -106,7 +106,7 @@ con_cfg := array[] of {
 	"entry .e.u",
 	"entry .e.s -show •",
 	"pack .e.h .e.u .e.s -fill x",
-	"frame .f -borderwidth 2 -relief raised",
+	"frame .f -borderwidth 1 -relief raised",
 	"pack .l .e -fill both -expand 1 -side left -in .f",
 	"pack .f",
 	"pack .b -fill x -expand 1",
@@ -466,7 +466,7 @@ save()
 delete()
 {
 	if(srv.dfd == nil) {
-		dialog->prompt(ctxt, main.image, "warning -fg yellow", "Delete",
+		dialog->prompt(ctxt, main.image, "warning -fg #d97706", "Delete",
 				"You must be connected to delete messages",
 				0, "Continue"::nil);
 		return;
@@ -602,7 +602,7 @@ initialize()
 loadmesg()
 {
 	if(srv.dfd == nil) {
-		dialog->prompt(ctxt, main.image, "warning -fg yellow", "Read",
+		dialog->prompt(ctxt, main.image, "warning -fg #d97706", "Read",
 				"You must be connected to read messages",
 				0, "Continue"::nil);
 		return;

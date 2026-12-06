@@ -21,9 +21,9 @@ WmAbout: module
 tkcfg(version: string): array of string
 {
 	return  array[] of {
-	"frame .f -bg black -borderwidth 2 -relief ridge",
-	"label .b -bg black -bitmap @/icons/inferno.bit",
-	"label .l1 -bg black -fg #ff5500  -text {Inferno "+ version + "}",
+	"frame .f -bg #f4f4f5 -borderwidth 1 -relief ridge",
+	"label .b -bg #f4f4f5 -bitmap @/icons/inferno.bit",
+	"label .l1 -bg #f4f4f5 -fg #2563eb  -text {Inferno "+ version + "}",
 	"pack .b .l1 -in .f",
 	"pack .f -ipadx 4 -ipady 2",
 	"pack propagate . 0",

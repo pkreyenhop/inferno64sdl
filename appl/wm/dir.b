@@ -72,7 +72,7 @@ dirwin_cfg := array[] of {
 	"scrollbar .fc.scroll -command {.fc.c yview}",
 
 	"canvas .fc.c -relief sunken -yscrollincrement 25"+
-		" -borderwidth 2 -width 10c -height 300"+
+		" -borderwidth 1 -width 10c -height 300"+
 		" -yscrollcommand {.fc.scroll set} $font",
 
 	"frame .mbar",
@@ -183,7 +183,7 @@ init(env: ref Draw->Context, argv: list of string)
 
 	font = environ->getenv("font");
 	if(font == nil)
-		font = "/fonts/pelm/unicode.8.font";
+		font = "/fonts/vera/vera/vera.14.font";
 
 	# Graceful guards?
 	Fontwidth = Font.open(ctxt.display, font).width(" ");

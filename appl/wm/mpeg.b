@@ -154,7 +154,7 @@ pict_cfg := array[] of {
 
 pict(parent: ref Toplevel)
 {
-	targ := +" -borderwidth 2 -relief raised";
+	targ := +" -borderwidth 1 -relief raised";
 
 	(t, menubut) := tkclient->toplevel(ctxt.screen, tkclient->geom(parent), "Mpeg Picture", 0);
 

@@ -387,7 +387,7 @@ Browser.addcol(b: self ref Browser, title: string, d: array of string)
 	cmd(b.top, "listbox " + lb +
 		" -selectmode browse" +
 		" -yscrollcommand {" + sb + " set}" +
-		" -bd 2");
+		" -bd 1");
 
 	cmd(b.top, "bind " + lb + " <ButtonRelease-1> +{send colch s " + ncol + "}");
 	cmd(b.top, "bind " + lb + " <Double-Button-1> +{send colch d " + ncol + "}");

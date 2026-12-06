@@ -82,7 +82,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	tkclient->init();
 
 	menubut := chan of string;
-	(t, menubut) = tkclient->toplevel(ctxt, "-borderwidth 2 -relief raised", "StopWatch", Tkclient->Appl);
+	(t, menubut) = tkclient->toplevel(ctxt, "-borderwidth 1 -relief raised", "StopWatch", Tkclient->Appl);
 
 	hr = 0;
 	min = 0;

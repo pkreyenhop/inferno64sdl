@@ -169,7 +169,7 @@ reset_display()
 {
 	for (i := 1; i <= SZB; i++) {
 		for (j := 1; j <= SZB; j++) {
-			s := sys->sprint(".f%d.b%dx%d configure -text { } -bg #dddddd -activebackground #eeeeee", i, i, j);
+			s := sys->sprint(".f%d.b%dx%d configure -text { } -bg #f4f4f5 -activebackground #f4f4f5", i, i, j);
 			cmd(mainwin, s);
 		}
 	}
@@ -240,7 +240,7 @@ mark_square(i, j: int) {
 			display_square(i, j, "?", "orange");
 		MARKED =>
 			board[i][j].state = UNSELECTED;
-			display_square(i, j, " ", "#dddddd");
+			display_square(i, j, " ", "#f4f4f5");
 	}
 }
 

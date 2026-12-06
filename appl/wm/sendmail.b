@@ -94,7 +94,7 @@ con_cfg := array[] of {
 	"entry .e.h -width 30w",
 	"entry .e.u -width 30w",
 	"pack .e.h .e.u -fill x",
-	"frame .f -borderwidth 2 -relief raised",
+	"frame .f -borderwidth 1 -relief raised",
 	"pack .l .e -fill both -expand 1 -side left -in .f",
 	"bind .e.h <Key-\n> {send cmd ok}",
 	"bind .e.u <Key-\n> {send cmd ok}",
@@ -221,7 +221,7 @@ sendmail()
 
 	if(tk->cmd(main, ".body.t index end") == "1.0") {
 		opt := "Cancel" :: "Send anyway" :: nil;
-		if(dialog->prompt(ctxt, main.image, "warning -fg yellow", "Send",
+		if(dialog->prompt(ctxt, main.image, "warning -fg #d97706", "Send",
 				"The body of the mail is empty", 0, opt) == 0)
 			return;
 	}

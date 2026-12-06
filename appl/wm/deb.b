@@ -134,7 +134,7 @@ tkconfig := array[] of {
 	# progs
 	"frame .prog",
 	"label .prog.l -text Threads",
-	"canvas .prog.d -height 1 -width 1 -relief sunken -bd 2",
+	"canvas .prog.d -height 1 -width 1 -relief sunken -bd 1",
 	"frame .prog.v",
 	".prog.d create window 0 0 -window .prog.v -anchor nw",
 	"pack .prog.l -side top -anchor w",
@@ -143,7 +143,7 @@ tkconfig := array[] of {
 	# breakpoints
 	"frame .bpt",
 	"label .bpt.l -text Break",
-	"canvas .bpt.d -height 1 -width 1 -relief sunken -bd 2",
+	"canvas .bpt.d -height 1 -width 1 -relief sunken -bd 1",
 	"frame .bpt.v",
 	".bpt.d create window 0 0 -window .bpt.v -anchor nw",
 	"pack .bpt.l -side top -anchor w",
@@ -1354,7 +1354,7 @@ kidwatch(k: ref Kid, me: chan of int)
 
 alert(m: string)
 {
-	dialog->prompt(context, tktop.image, "warning -fg yellow",
+	dialog->prompt(context, tktop.image, "warning -fg #d97706",
 		"Debugger Alert", m, 0, "Dismiss"::nil);
 }
 

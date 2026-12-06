@@ -278,7 +278,7 @@ charconfig := array[] of {
 "frame .chdata.f1",
 "frame .chdata.f2",
 "frame .chdata.chf -borderwidth 4 -relief raised",
-"frame .chdata.chcf -borderwidth 3 -relief ridge",
+"frame .chdata.chcf -borderwidth 1 -relief ridge",
 "$label title .chdata.chf.title -text 'Glyph: ",
 "$label unicode .chdata.ch",
 "$label data .chdata.val -anchor e",

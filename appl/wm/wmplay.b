@@ -150,7 +150,7 @@ init(ctxt: ref Context, argv: list of string)
 			exit;
 	}
 
-	(t, menubut) := tkclient->toplevel(ctxt, "-borderwidth 2 -relief raised", "Play", 0);
+	(t, menubut) := tkclient->toplevel(ctxt, "-borderwidth 1 -relief raised", "Play", 0);
 	tk->cmd(t, "label .d -label {" + file + "}");
 	tk->cmd(t, "pack .Wm_t -fill x; pack .d; pack propagate . 0");
 	tk->cmd(t, "update");

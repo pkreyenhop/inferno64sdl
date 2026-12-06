@@ -67,7 +67,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	tk->namechan(win, kch := chan of string, "kch");
 
-	cmd(win, "canvas .c -bd 2 -relief ridge");
+	cmd(win, "canvas .c -bd 1 -relief ridge");
 	cmd(win, "label .scoret -text Score:");
 	cmd(win, "label .score -text 0");
 	cmd(win, "frame .f");

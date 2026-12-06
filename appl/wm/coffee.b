@@ -121,7 +121,7 @@ animate(ctl: chan of (string, int, int))
 		sys->fprint(sys->fildes(2), "coffee: failed to allocate image\n");	
 		exit;
 	}
-	cmd(t, "panel .f.p -bd 3 -relief flat");
+	cmd(t, "panel .f.p -bd 1 -relief flat");
 	cmd(t, "pack .f.p -fill both -expand 1");
 	cmd(t, "update");
 	# org := buffer.r.min;

@@ -333,7 +333,7 @@ rungame(g: ref Game, win: ref Tk->Toplevel, fromuser: chan of string, winctl: ch
 
 tablerow(win: ref Tk->Toplevel, w, bg: string, relief: string, vals: array of string, widths: array of string)
 {
-	cmd(win, "frame " + w + " -bd 2 -relief " + relief);
+	cmd(win, "frame " + w + " -bd 1 -relief " + relief);
 	for (i := 0; i < len vals; i++) {
 		cw := cmd(win, "label " + w + "." + string i + " -text " + tk->quote(vals[i]) + " -width " + widths[i] + bg);
 		cmd(win, "pack " + cw + " -side left -anchor w");
@@ -603,7 +603,7 @@ p2s(p: Point): string
 Board.new(top: ref Tk->Toplevel, w: string, blocksize: int, maxsize: Point): ref Board
 {
 	cmd(top, "frame " + w);
-	cmd(top, "canvas " + w + ".c -borderwidth 2 -relief sunken -width 1 -height 1");
+	cmd(top, "canvas " + w + ".c -borderwidth 1 -relief sunken -width 1 -height 1");
 	cmd(top, "frame " + w + ".f");
 	cmd(top, "canvas " + w + ".f.ns -width 1 -height 1");
 	makescorewidget(top, w + ".f.scoref", "Score");
@@ -642,7 +642,7 @@ makescorewidget(top: ref Tk->Toplevel, w, title: string)
 	cmd(top, "frame " + w);
 	cmd(top, "label " + w + ".title -text " + tk->quote(title));
 	cmd(top, "label " + w +
-		".val -bd 2 -relief sunken -width 5w -text 0 -anchor e");
+		".val -bd 1 -relief sunken -width 5w -text 0 -anchor e");
 	cmd(top, "pack " + w + ".title -side left -anchor w");
 	cmd(top, "pack " + w + ".val -side right -anchor e");
 }

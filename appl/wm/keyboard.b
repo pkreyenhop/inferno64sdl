@@ -33,8 +33,8 @@ Keybd: module
 	init:	fn(nil: ref Draw->Context, nil: list of string);
 };
 
-FONT: con "/fonts/lucidasans/boldlatin1.6.font";
-SPECFONT: con "/fonts/lucidasans/unicode.6.font";
+FONT: con "/fonts/vera/verabd/verabd.12.font";
+SPECFONT: con "/fonts/vera/vera/vera.12.font";
 
 # size in pixels
 #KEYSIZE: con 16;
@@ -53,7 +53,7 @@ Key: adt {
 	on:	int;
 };
 
-background: con "#dddddd";
+background: con "#f4f4f5";
 
 Backspace, Tab, Backslash, CapsLock, Return, Shift, Ctrl, Esc, Alt, Space: con iota;
 

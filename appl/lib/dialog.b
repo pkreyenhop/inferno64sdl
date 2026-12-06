@@ -138,7 +138,7 @@ prompt(ctxt: ref Draw->Context,
 
 getstring_config := array[] of {
 	"label .lab",
-	"entry .ent -relief sunken -bd 2 -width 200",
+	"entry .ent -relief sunken -bd 1 -width 200",
 	"pack .lab .ent -side left",
 	"bind .ent <Key-\n> {send f 1}",
 	"focus .ent"
@@ -147,7 +147,7 @@ getstring_config := array[] of {
 getstring(ctxt: ref Draw->Context, parent: ref Draw->Image, msg: string): string
 {
 	where := localgeom(parent);
-	(t, wmctl) := tkclient->toplevel(ctxt, where + " -borderwidth 2 -relief raised", nil, Tkclient->Popup);
+	(t, wmctl) := tkclient->toplevel(ctxt, where + " -borderwidth 1 -relief raised", nil, Tkclient->Popup);
 	f := chan of string;
 	tk->namechan(t, f, "f");
 

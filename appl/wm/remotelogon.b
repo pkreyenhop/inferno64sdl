@@ -33,12 +33,12 @@ WmLogon: module {
 };
 
 cfg := array[] of {
-	"label .p -bitmap @/icons/inferno.bit -borderwidth 2 -relief raised",
+	"label .p -bitmap @/icons/inferno.bit -borderwidth 1 -relief raised",
 	"label .ul -text {User Name:} -anchor w",
 	"entry .ue -bg white",
 	"label .pl -text {Password:} -anchor w",
 	"entry .pe -bg white -show *",
-	"frame .f -borderwidth 2 -relief raised",
+	"frame .f -borderwidth 1 -relief raised",
 	"grid .ul .ue -in .f",
 	"grid .pl .pe -in .f",
 	"pack .p .f -fill x",
@@ -144,7 +144,7 @@ init(ctxt: ref Draw->Context, args: list of string)
 
 makepanel(ctxt: ref Draw->Context): (ref Tk->Toplevel, chan of string)
 {
-	(t, nil) := tkclient->toplevel(ctxt, "-bg silver", nil, Tkclient->Plain);
+	(t, nil) := tkclient->toplevel(ctxt, "-bg #f4f4f5", nil, Tkclient->Plain);
 
 	cmd := chan of string;
 	tk->namechan(t, cmd, "cmd");
@@ -253,7 +253,7 @@ centre(t: ref Tk->Toplevel)
 
 notice(ctxt: ref Draw->Context, message: string)
 {
-	(t, nil) := tkclient->toplevel(ctxt, "-borderwidth 2 -relief raised", nil, Tkclient->Plain);
+	(t, nil) := tkclient->toplevel(ctxt, "-borderwidth 1 -relief raised", nil, Tkclient->Plain);
 	cmd := chan of string;
 	tk->namechan(t, cmd, "cmd");
 	tk->cmd(t, "label .f.m -anchor nw -text '"+message);

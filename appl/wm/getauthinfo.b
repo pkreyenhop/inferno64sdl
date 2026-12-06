@@ -39,7 +39,7 @@ Wm: module
 };
 
 cfg := array[] of {
-	"frame .all -borderwidth 2 -relief raised",
+	"frame .all -borderwidth 1 -relief raised",
 
 	"frame .u",
 	"label .u.l -text {User    } -anchor w",
@@ -140,7 +140,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 			"exit" =>
 				exit;
 			"help" =>
-				dialog->prompt(ctxt, top.image, "info -fg green", "About", 
+				dialog->prompt(ctxt, top.image, "info -fg #2563eb", "About", 
 				  about, 0, "OK"::nil);
 			}
 			tkclient->wmctl(top, menu);
@@ -191,7 +191,7 @@ init(ctxt: ref Draw->Context, nil: list of string)
 				(err, info) = login->login(usr, passwd, addr);
 				tk->cmd(top, "cursor -default");
 				if(info == nil){
-					dialog->prompt(ctxt, top.image, "warning -fg yellow", "Warning", 
+					dialog->prompt(ctxt, top.image, "warning -fg #d97706", "Warning", 
 						err, 0, "Continue"::nil);
 					tk->cmd(top, ".p.e delete 0 end");
 					tk->cmd(top, "focus .p.e");
@@ -211,11 +211,11 @@ init(ctxt: ref Draw->Context, nil: list of string)
 					exit;
 				}	
 				if(save[0] == 'p')
-					dialog->prompt(ctxt, top.image, "info -fg green", "Notice", 
+					dialog->prompt(ctxt, top.image, "info -fg #2563eb", "Notice", 
 						"Authentication information is\nsaved in file:\n" 
 						+ path, 0, "OK"::nil);
 				else
-					dialog->prompt(ctxt, top.image, "info -fg green", "Notice", 
+					dialog->prompt(ctxt, top.image, "info -fg #2563eb", "Notice", 
 						"Authentication information is\nheld in a temporary file:\n" 
 						+ path, 0, "OK"::nil);
 
