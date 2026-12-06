@@ -53,6 +53,15 @@ cfg := array[] of {
 	(STATUS,	"frame .status -bd 0 -bg #f4f4f5 -height 28"),
 	(STATUS,	"frame .statussep -bg #d4d4d8 -height 1"),
 	(STATUS,	"button .status.snarf -text {Copy} -bd 1 -relief raised -bg #ffffff -fg #09090b -padx 6 -pady 2 -command {send gctl snarfstatus} -font " + FONT_SM),
+	(CTLS,		"frame .findf -bg #f8fafc -bd 3 -height 34"),
+	(CTLS,		"label .findf.l -text {Find:} -bg #f8fafc -fg #71717a -font " + FONT_SM + " -padx 6"),
+	(CTLS,		"entry .findf.q -bg #ffffff -fg #09090b -bd 1 -relief sunken -font " + FONT_UI + " -width 220"),
+	(CTLS,		"button .findf.next -text {Next} -bd 1 -relief raised -bg #2563eb -fg #ffffff -padx 8 -pady 2 -command {send gctl findnext} -font " + FONT_SM),
+	(CTLS,		"button .findf.close -text {Close} -bd 1 -relief raised -bg #ffffff -fg #09090b -padx 6 -pady 2 -command {send gctl findclose} -font " + FONT_SM),
+	(CTLS,		"pack .findf.l .findf.q .findf.next .findf.close -side left -padx 3 -pady 2"),
+	(CTLS,		"pack propagate .findf 0"),
+	(CTLS,		"bind .findf.q <Key-\n> {send gctl findnext}"),
+	(CTLS,		"bind .findf.q <Key-\u001b> {send gctl findclose}"),
 
 	(CTLS,	"bind .ctlf.url <Key-\n> {send gctl go}"),
 	(CTLS,	"bind .ctlf.url <Key-\u0003> {send gctl copyurl}"),
@@ -354,6 +363,14 @@ evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 				url := normalize_url(tk->cmd(tktop, ".ctlf.url get"));
 				if (url != nil && url != "")
 					ev = ref Event.Ego(url, nil, 0, E->EGnormal);
+			"findnext" =>
+				q := trim_s(tk->cmd(tktop, ".findf.q get"));
+				if(q != "")
+					ev = ref Event.Ego("find:" + q, nil, 0, E->EGnormal);
+			"findclose" =>
+				tk->cmd(tktop, "pack forget .findf; focus .f; update");
+				if(realwin != nil && mainwin != nil)
+					flush(mainwin.r);
 			"copyurl" =>
 				url := tk->cmd(tktop, ".ctlf.url get");
 				snarfput(url);
@@ -399,10 +416,18 @@ evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 			if(s == 17){	# Ctrl+Q: Quit
 				hidewins();
 				ev = ref Event.Equit(0);
+			}else if(s == 6){	# Ctrl+F: Find in page
+				tk->cmd(t, "pack .findf -side bottom -before .status -fill x; focus .findf.q; .findf.q selection range 0 end; update");
+				if(realwin != nil && mainwin != nil)
+					flush(mainwin.r);
 			}else if(s == 12){	# Ctrl+L: Focus URL bar
 				tk->cmd(t, "focus .ctlf.url; .ctlf.url selection range 0 end; update");
 			}else if(s == 18){	# Ctrl+R: Reload
 				ev = ref Event.Ego(nil, nil, 0, E->EGreload);
+			}else if(s == (Keyboard->APP | Keyboard->Left)){
+				ev = ref Event.Eback;
+			}else if(s == (Keyboard->APP | Keyboard->Right)){
+				ev = ref Event.Efwd;
 			}else if(s == (Keyboard->APP | 'c')){	# Cmd/Alt+C: Copy URL
 				url := tk->cmd(tktop, ".ctlf.url get");
 				snarfput(url);

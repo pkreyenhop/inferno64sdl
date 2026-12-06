@@ -624,7 +624,12 @@ getdata(nc: ref Netconn, bs: ref ByteSource): int
 hdrconv(hh: ref HTTP_Header, u: ref Parsedurl) : ref Header
 {
 	hdr := Header.new();
-	hdr.code = hh.code;
+	if(hh.code == 307)
+		hdr.code = CU->HCMovedTemp;
+	else if(hh.code == 308)
+		hdr.code = CU->HCMovedPerm;
+	else
+		hdr.code = hh.code;
 	hdr.actual = u;
 	s := hh.getval(HContentBase);
 	if(s != "")

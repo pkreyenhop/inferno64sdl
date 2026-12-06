@@ -102,7 +102,7 @@ fi
 BIN_DIR="$ROOT/$SYSHOST/$objtype/bin"
 export PATH="$BIN_DIR:$PATH"
 
-mkdir -p "$ROOT/mnt/sheet" "$ROOT/mnt/networth" "$ROOT/mnt/vt" "$ROOT/mnt/fire" "$ROOT/mnt/property" "$ROOT/mnt/spend" "$ROOT/tmp"
+mkdir -p "$ROOT/mnt/sheet" "$ROOT/mnt/networth" "$ROOT/mnt/vt" "$ROOT/mnt/fire" "$ROOT/mnt/property" "$ROOT/mnt/spend" "$ROOT/mnt/charon" "$ROOT/tmp"
 
 if [ "$SYSHOST" = "MacOSX" ]; then
     # The legacy mk process-substitution path uses a temporary shell file that

@@ -1700,6 +1700,33 @@ open_in_browser(url: string)
 
 launch_browser(url: string)
 {
+	# Reuse existing Charon instance over 9P (/tmp/charon.addr) if running
+	afd := sys->open("/tmp/charon.addr", Sys->OREAD);
+	if(afd != nil){
+		abuf := array[128] of byte;
+		an := sys->read(afd, abuf, len abuf);
+		if(an > 0){
+			addr := string abuf[0:an];
+			while(len addr > 0 && (addr[len addr - 1] == '\n' || addr[len addr - 1] == '\r' || addr[len addr - 1] == ' '))
+				addr = addr[0:len addr - 1];
+			if(len addr > 0){
+				sys->pctl(Sys->FORKNS, nil);
+				(ok, c) := sys->dial(addr, nil);
+				if(ok >= 0 && sys->mount(c.dfd, nil, "/mnt/charon", Sys->MREPL, nil) >= 0){
+					cfd := sys->open("/mnt/charon/ctl", Sys->OWRITE);
+					if(cfd != nil){
+						msg := array of byte ("go " + url + "\n");
+						wn := sys->write(cfd, msg, len msg);
+						cfd = nil;
+						sys->unmount(nil, "/mnt/charon");
+						if(wn > 0)
+							return;
+					}
+					sys->unmount(nil, "/mnt/charon");
+				}
+			}
+		}
+	}
 	ch := load Command "/dis/charon.dis";
 	if(ch != nil)
 		ch->init(ctxt_g, "charon" :: url :: nil);

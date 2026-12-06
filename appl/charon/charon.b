@@ -31,7 +31,23 @@ G: Gui;
 
 C : Ctype;
 
-include "sh.m"; 
+include "sh.m";
+include "styx.m";
+	styx: Styx;
+	Tmsg, Rmsg: import styx;
+include "styxservers.m";
+	styxservers: Styxservers;
+	Styxserver, Fid, Navigator, Navop: import styxservers;
+
+CHARON_MNT: con "/mnt/charon";
+CHARON_ADDR: con "/tmp/charon.addr";
+QCHROOT, QCHURL, QCHCTL: con iota;
+chfs_closing := 0;
+chfs_bound_addr := "";
+chfs_listen_cfd: ref Sys->FD;
+chfs_tcp_cfds: list of ref Sys->FD;
+chfs_donec: chan of int;
+chfs_cururl := "";
 
 # package up info related to a navigation command
 GoSpec: adt {
@@ -176,7 +192,7 @@ initc(ctxt: ref Context)
 		startcs();
 	sys->bind("#T", "/dev", sys->MAFTER);
 
-	pgrp = sys->pctl(sys->NEWPGRP, nil);
+	pgrp = sys->pctl(sys->NEWPGRP | sys->FORKNS, nil);
 	CU = load CharonUtils CharonUtils->PATH;
 	if(CU == nil)
 		fatalerror(sys->sprint("Couldn't load %s\n", CharonUtils->PATH));
@@ -219,6 +235,7 @@ initc(ctxt: ref Context)
 	}
 
 	context = G->init(context, CU);
+	start_charonfs();
 	if(dbgres) {
 		newres = ResourceState.cur();
 		newres.since(curres).print("difference after G->init (made screen windows)");
@@ -243,6 +260,7 @@ initc(ctxt: ref Context)
 	if(J != nil)
 		J->frametreechanged(top);
 	startpage := config.starturl;
+	chfs_cururl = startpage;
 	g := GoSpec.newget(GoNormal, CU->makeabsurl(startpage), "_top");
 	if(dbgres) {
 		newres = ResourceState.cur();
@@ -312,11 +330,17 @@ Forloop:
 		Ego =>
 			case e.gtype {
 			E->EGnormal =>
-				url := CU->makeabsurl(e.url);
-				if (url != nil)
-					g = GoSpec.newget(GoNormal,url, e.target);
-				else
+				if(len e.url > 5 && e.url[0:5] == "find:"){
+					find_on_page(e.url[5:]);
 					g = nil;
+				}else{
+					url := CU->makeabsurl(e.url);
+					if (url != nil){
+						chfs_cururl = url.tostring();
+						g = GoSpec.newget(GoNormal,url, e.target);
+					}else
+						g = nil;
+				}
 			E->EGreplace =>
 				g = GoSpec.newget(GoReplace, U->parse(e.url), e.target);
 			E->EGreload =>
@@ -549,7 +573,13 @@ mainwinmouse(e: ref Event.Emouse) : (ref GoSpec, ref Control)
 					ctl = nil;
 				}
 			}
-			if(e.mtype == E->Mlbuttonup || e.mtype == E->Mldrop) {
+			if(e.mtype == E->Mmove && a.href != nil){
+				hu := a.href.tostring();
+				if(hu != last_hover_url){
+					last_hover_url = hu;
+					G->setstatus(hu);
+				}
+			}else if(e.mtype == E->Mlbuttonup || e.mtype == E->Mldrop) {
 				g = anchorgospec(it, a, loc.pos);
 				if (g == nil)
 					break;
@@ -564,7 +594,19 @@ mainwinmouse(e: ref Event.Emouse) : (ref GoSpec, ref Control)
 			}
 		L->LEcontrol =>
 			ctl = loc.le[n1].control;
+			if(e.mtype == E->Mmove && last_hover_url != ""){
+				last_hover_url = "";
+				G->setstatus("Done");
+			}
+		* =>
+			if(e.mtype == E->Mmove && last_hover_url != ""){
+				last_hover_url = "";
+				G->setstatus("Done");
+			}
 		}
+	}else if(e.mtype == E->Mmove && last_hover_url != ""){
+		last_hover_url = "";
+		G->setstatus("Done");
 	}
 	if (ctl != nil)
 		newgrab = ctlmouse(e, ctl, nil);
@@ -648,11 +690,99 @@ setfocus(newc : ref Control)
 	keyfocus = newc;
 }
 
+last_hover_url := "";
+last_find_q := "";
+last_find_y := -1;
+
+find_lower(s: string): string
+{
+	out := s;
+	for(i := 0; i < len out; i++)
+		if(out[i] >= 'A' && out[i] <= 'Z')
+			out[i] = out[i] + ('a' - 'A');
+	return out;
+}
+
+find_in_str(s, sub: string): int
+{
+	ns := len s;
+	nsub := len sub;
+	if(nsub == 0 || nsub > ns)
+		return 0;
+	for(i := 0; i <= ns - nsub; i++)
+		if(s[i] == sub[0] && s[i:i+nsub] == sub)
+			return 1;
+	return 0;
+}
+
+find_on_page(q: string)
+{
+	if(curframe == nil || curframe.layout == nil || len q == 0)
+		return;
+	lq := find_lower(q);
+	if(lq != last_find_q){
+		last_find_q = lq;
+		last_find_y = -1;
+	}
+	first_y := -1;
+	next_y := -1;
+	total := 0;
+	for(ln := curframe.layout.start.next; ln != nil && ln != curframe.layout.end; ln = ln.next){
+		txt := "";
+		for(it := ln.items; it != nil; it = it.next){
+			pick ti := it {
+			Itext =>
+				txt += ti.s + " ";
+			}
+		}
+		if(len txt > 0 && find_in_str(find_lower(txt), lq)){
+			total++;
+			if(first_y < 0)
+				first_y = ln.pos.y;
+			if(next_y < 0 && ln.pos.y > last_find_y)
+				next_y = ln.pos.y;
+		}
+	}
+	if(total == 0){
+		G->setstatus("Find: no matches for \"" + q + "\"");
+		return;
+	}
+	target := next_y;
+	if(target < 0)
+		target = first_y;
+	last_find_y = target;
+	sy := target - 40;
+	if(sy < 0) sy = 0;
+	curframe.yscroll(L->CAscrollabs, sy);
+	G->setstatus(sys->sprint("Find: \"%s\" (%d matching lines)", q, total));
+}
+
 handlekey(e: ref Event.Ekey)
 {
 	c := keyfocus;
-	if (c == nil)
+	if (c == nil) {
+		if(curframe == nil)
+			return;
+		case e.keychar {
+		' ' =>
+			curframe.yscroll(L->CAscrollpage, -1);
+		'\b' or 127 or 'b' =>
+			curframe.yscroll(L->CAscrollpage, 1);
+		'j' =>
+			curframe.yscroll(L->CAscrollline, 1);
+		'k' =>
+			curframe.yscroll(L->CAscrollline, -1);
+		'g' =>
+			curframe.yscroll(L->CAscrollpage, -10000);
+		'G' =>
+			curframe.yscroll(L->CAscrollpage, 10000);
+		'[' =>
+			E->evchan <-= ref Event.Eback;
+		']' =>
+			E->evchan <-= ref Event.Efwd;
+		}
 		return;
+	}
 
 	pick ce := c {
 	Centry =>
@@ -2126,6 +2256,7 @@ startcharon(url: string, c: chan of string)
 # Kill all processes spawned by us, and exit
 finish()
 {
+	shutdown_charonfs();
 	if (CU != nil) {
 		CU->kill(pgrp, 1);
 		if(gopgrp != 0)
@@ -2135,6 +2266,214 @@ finish()
 		plumb->shutdown();
 	sendopener("E");
 	exit;
+}
+
+# --- 9P/Styx Control Filesystem (/mnt/charon) ---
+
+chfs_dir(q: big, name: string, mode: int, length: big): ref Sys->Dir
+{
+	d := ref sys->zerodir;
+	d.name = name;
+	d.uid = "inferno";
+	d.gid = "inferno";
+	d.muid = "inferno";
+	qtype := Sys->QTFILE;
+	if(mode & Sys->DMDIR) qtype = Sys->QTDIR;
+	d.qid = Sys->Qid(q, 0, qtype);
+	d.mode = mode;
+	d.length = length;
+	return d;
+}
+
+chfs_nav_loop(navc: chan of ref Navop)
+{
+	for(;;){
+		op := <-navc;
+		if(op == nil) return;
+		pick m := op {
+		Stat =>
+			case int m.path {
+			QCHROOT => m.reply <-= (chfs_dir(big QCHROOT, "/", Sys->DMDIR|8r555, big 0), nil);
+			QCHURL  => m.reply <-= (chfs_dir(big QCHURL, "url", 8r444, big (len chfs_cururl + 1)), nil);
+			QCHCTL  => m.reply <-= (chfs_dir(big QCHCTL, "ctl", 8r666, big 0), nil);
+			* => m.reply <-= (nil, Styxservers->Enotfound);
+			}
+		Walk =>
+			if(int m.path == QCHROOT){
+				case m.name {
+				".." => m.reply <-= (chfs_dir(big QCHROOT, "/", Sys->DMDIR|8r555, big 0), nil);
+				"url" => m.reply <-= (chfs_dir(big QCHURL, "url", 8r444, big (len chfs_cururl + 1)), nil);
+				"ctl" => m.reply <-= (chfs_dir(big QCHCTL, "ctl", 8r666, big 0), nil);
+				* => m.reply <-= (nil, Styxservers->Enotfound);
+				}
+			}else if(m.name == ".."){
+				m.reply <-= (chfs_dir(big QCHROOT, "/", Sys->DMDIR|8r555, big 0), nil);
+			}else{
+				m.reply <-= (nil, Styxservers->Enotfound);
+			}
+		Readdir =>
+			if(int m.path == QCHROOT){
+				ents := array[] of {
+					chfs_dir(big QCHURL, "url", 8r444, big (len chfs_cururl + 1)),
+					chfs_dir(big QCHCTL, "ctl", 8r666, big 0),
+				};
+				for(i := m.offset; i < len ents && i < m.offset + m.count; i++)
+					m.reply <-= (ents[i], nil);
+			}
+			m.reply <-= (nil, nil);
+		}
+	}
+}
+
+chfs_styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver)
+{
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror =>
+			return;
+		Read =>
+			(c, err) := srv.canread(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			if(c.qtype & Sys->QTDIR){
+				srv.read(m);
+				continue;
+			}
+			case int c.path {
+			QCHURL =>
+				srv.reply(styxservers->readbytes(m, array of byte (chfs_cururl + "\n")));
+			QCHCTL =>
+				srv.reply(styxservers->readbytes(m, array of byte ("go <url> | reload | back | fwd | home\n")));
+			* =>
+				srv.reply(ref Rmsg.Error(m.tag, Styxservers->Eperm));
+			}
+		Write =>
+			(c, err) := srv.canwrite(m);
+			if(c == nil){
+				srv.reply(ref Rmsg.Error(m.tag, err));
+				continue;
+			}
+			if(int c.path != QCHCTL){
+				srv.reply(ref Rmsg.Error(m.tag, Styxservers->Eperm));
+				continue;
+			}
+			(nf, fl) := sys->tokenize(string m.data, " \t\r\n");
+			if(nf > 0){
+				op := hd fl;
+				fl = tl fl;
+				case op {
+				"go" =>
+					if(fl != nil){
+						u := hd fl;
+						chfs_cururl = u;
+						E->evchan <-= ref Event.Ego(u, "_top", 0, E->EGnormal);
+					}
+				"reload" =>
+					E->evchan <-= ref Event.Ego(nil, nil, 0, E->EGreload);
+				"back" =>
+					E->evchan <-= ref Event.Eback;
+				"fwd" =>
+					E->evchan <-= ref Event.Efwd;
+				"home" =>
+					E->evchan <-= ref Event.Ego((CU->config).homeurl, "_top", 0, E->EGnormal);
+				* =>
+					if(len op >= 4 && (op[0:4] == "http" || op[0:4] == "file" || (len op >= 7 && op[0:7] == "gemini:"))){
+						chfs_cururl = op;
+						E->evchan <-= ref Event.Ego(op, "_top", 0, E->EGnormal);
+					}
+				}
+			}
+			srv.reply(ref Rmsg.Write(m.tag, len m.data));
+		* =>
+			srv.default(gm);
+		}
+	}
+}
+
+chfs_mount(fd: ref Sys->FD)
+{
+	sys->mount(fd, nil, CHARON_MNT, Sys->MREPL, nil);
+}
+
+chfs_listen(navc: chan of ref Navop)
+{
+	ok := -1;
+	c: Sys->Connection;
+	addr := "";
+	for(port := 19960; port <= 19969; port++){
+		addr = sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, c) = sys->announce(addr);
+		if(ok >= 0)
+			break;
+	}
+	if(ok < 0){
+		if(chfs_donec != nil) chfs_donec <-= 1;
+		return;
+	}
+	chfs_bound_addr = addr;
+	chfs_listen_cfd = c.cfd;
+	afd := sys->create(CHARON_ADDR, Sys->OWRITE, 8r664);
+	if(afd != nil){
+		b := array of byte (addr + "\n");
+		sys->write(afd, b, len b);
+	}
+	for(;;){
+		(lok, nc) := sys->listen(c);
+		if(lok < 0 || chfs_closing){
+			if(chfs_donec != nil) chfs_donec <-= 1;
+			return;
+		}
+		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
+		if(dfd == nil)
+			continue;
+		chfs_tcp_cfds = nc.cfd :: chfs_tcp_cfds;
+		(tchan, tsrv) := Styxserver.new(dfd, Navigator.new(navc), big QCHROOT);
+		spawn chfs_styx_loop(tchan, tsrv);
+	}
+}
+
+start_charonfs()
+{
+	styx = load Styx Styx->PATH;
+	styxservers = load Styxservers Styxservers->PATH;
+	if(styx == nil || styxservers == nil)
+		return;
+	styx->init();
+	styxservers->init(styx);
+	fds := array[2] of ref Sys->FD;
+	if(sys->pipe(fds) < 0)
+		return;
+	navc := chan of ref Navop;
+	spawn chfs_nav_loop(navc);
+	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QCHROOT);
+	fds[0] = nil;
+	spawn chfs_styx_loop(tchan, srv);
+	spawn chfs_mount(fds[1]);
+	chfs_donec = chan of int;
+	spawn chfs_listen(navc);
+}
+
+shutdown_charonfs()
+{
+	chfs_closing = 1;
+	sys->remove(CHARON_ADDR);
+	if(chfs_bound_addr != ""){
+		sys->dial(chfs_bound_addr, nil);
+		if(chfs_donec != nil)
+			<-chfs_donec;
+		chfs_bound_addr = "";
+	}
+	if(chfs_listen_cfd != nil){
+		sys->fprint(chfs_listen_cfd, "hangup");
+		chfs_listen_cfd = nil;
+	}
+	for(l := chfs_tcp_cfds; l != nil; l = tl l)
+		if(hd l != nil) sys->fprint(hd l, "hangup");
+	chfs_tcp_cfds = nil;
+	sys->unmount(nil, CHARON_MNT);
+	sys->sleep(30);
 }
 
 include "plumbmsg.m";

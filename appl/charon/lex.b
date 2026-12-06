@@ -923,6 +923,16 @@ gettag(ts: ref TokenSource): ref Token
 			name[i++] = lowerc(c);
 		}
 		(fnd, tag) := T->lookup(tagtable, name);
+		if(!fnd){
+			case name {
+			"article" or "section" or "main" or "header" or "footer" or "nav" or "aside" or "figure" or "figcaption" or "details" or "summary" =>
+				fnd = 1;
+				tag = Tdiv;
+			"svg" or "template" =>
+				fnd = 1;
+				tag = Tstyle;
+			}
+		}
 		if(fnd)
 			ans.tag = tag+rbra;
 		else
