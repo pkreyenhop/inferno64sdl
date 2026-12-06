@@ -127,6 +127,22 @@ randomread(void *xp, ulong n)
 		if(got == n)
 			return n;
 	}
+#elif defined(PLAN9)
+	static int urandfd = -1;
+	if(urandfd < 0)
+		urandfd = open("/dev/random", OREAD);
+	if(urandfd >= 0){
+		uchar *dst = xp;
+		ulong got = 0;
+		while(got < n){
+			long r = read(urandfd, dst + got, n - got);
+			if(r <= 0)
+				break;
+			got += (ulong)r;
+		}
+		if(got == n)
+			return n;
+	}
 #endif
 	uchar *e, *p, *r;
 	ulong x;

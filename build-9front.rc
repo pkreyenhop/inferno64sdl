@@ -1,0 +1,24 @@
+#!/bin/rc
+# Build inferno64sdl natively on 9front (amd64) using Plan 9 mk and 6c/6a/6l.
+rfork e
+
+ROOT=`{pwd}
+SYSHOST=Plan9
+SYSTARG=Plan9
+OBJTYPE=$objtype
+if(~ $OBJTYPE '')
+	OBJTYPE=amd64
+
+mkdir -p Plan9/$OBJTYPE/bin Plan9/$OBJTYPE/lib mnt/sheet mnt/networth mnt/vt mnt/fire mnt/property mnt/spend tmp
+
+if(! grep -s '^SYSHOST=Plan9' mkconfig){
+	echo '==> Setting SYSHOST=Plan9 in mkconfig...'
+	sed 's/^SYSHOST=[^ 	#]*/SYSHOST=Plan9/' mkconfig > mkconfig.tmp && mv mkconfig.tmp mkconfig
+}
+
+echo '==> Building inferno64sdl for Plan9/'^$OBJTYPE^'...'
+mk ROOT=$ROOT SYSHOST=Plan9 SYSTARG=Plan9 OBJTYPE=$OBJTYPE mkdirs
+mk ROOT=$ROOT SYSHOST=Plan9 SYSTARG=Plan9 OBJTYPE=$OBJTYPE install
+
+echo '==> Build complete! Launch with:'
+echo '    Plan9/'^$OBJTYPE^'/bin/emu -r '^$ROOT^' /dis/wm/wm.dis'

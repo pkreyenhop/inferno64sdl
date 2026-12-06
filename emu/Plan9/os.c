@@ -4,7 +4,7 @@
 
 enum
 {
-	KSTACK	= 16*1024,
+	KSTACK	= 64*1024,
 	DELETE	= 0x7F,
 };
 
@@ -189,6 +189,8 @@ dobinds(void)
 	snprint(dir, sizeof(dir), "%s/dev", rootdir);
 	bind("#t", dir, MAFTER);
 	bind("#A", dir, MAFTER);
+	snprint(dir, sizeof(dir), "%s/dev/snarf", rootdir);
+	bind("/dev/snarf", dir, MREPL);
 }
 
 void
@@ -279,7 +281,7 @@ libinit(char *imod)
 	 */
 	up = p;
 	up->pid = up->sigid = getpid();
-	tramp(sp+KSTACK, up->func, up->arg);
+	tramp((char*)(((uintptr)(sp+KSTACK)) & ~(uintptr)15), up->func, up->arg);
 	panic("tramp returned");
 }
 

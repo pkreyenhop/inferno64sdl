@@ -127,6 +127,15 @@ After a `git pull`, rebuild quickly with `./build.sh` (use `--dis-only` for Limb
 ./start-inferno.sh
 ```
 
+### Plan 9 / 9front (`amd64` — Experimental)
+
+All Limbo apps use native `$Tls` (`appl/lib/httpget.b`) with zero `curl` or third-party C library dependencies. On 9front `amd64` (`rc`), build natively with `mk` and `6c`/`6a`/`6l` (no SDL3 needed — `emu/Plan9` uses `/dev/draw`, `/dev/snarf`, `/net`, and `/dev/random` directly):
+
+```rc
+./build-9front.rc
+Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
+```
+
 ---
 
 ## Key Paths

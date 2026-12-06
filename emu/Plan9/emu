@@ -9,6 +9,7 @@ dev
 	srv
 	dup
 	ssl
+	tls
 	cap
 	fs
 	cmd	cmd
@@ -18,7 +19,6 @@ dev
 	draw	win
 	pointer
 
-	dynld
 	mem
 	srv9
 
@@ -27,7 +27,6 @@ dev
 lib
 	interp
 	tk
-	freetype
 	math
 	draw
 
@@ -36,7 +35,6 @@ lib
 	keyring
 	sec
 	mp
-	dynld
 	9
 
 link
@@ -52,7 +50,8 @@ mod
 	crypt
 	ipints
 	loader
-	freetype
+	sqlite
+	tls
 
 port
 	alloc
