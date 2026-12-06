@@ -32,13 +32,22 @@ init()
 	# Ensure /net/cs and /dev/tls (#a) are available even in headless CLI mode
 	(ok, nil) := sys->stat("/net/cs");
 	if(ok < 0){
-		cs := load Command "/dis/ndb/cs.dis";
-		if(cs != nil)
-			cs->init(nil, "ndb/cs" :: nil);
+		csready := chan of int;
+		spawn start_cs(csready);
+		<-csready;
 	}
 	(tok, nil) := sys->stat("/dev/tls");
 	if(tok < 0)
 		sys->bind("#T", "/dev", Sys->MAFTER);
+}
+
+start_cs(done: chan of int)
+{
+	sys->pctl(Sys->NEWPGRP, nil);
+	cs := load Command "/dis/ndb/cs.dis";
+	if(cs != nil)
+		cs->init(nil, "ndb/cs" :: nil);
+	done <-= 1;
 }
 
 tolower(s: string): string

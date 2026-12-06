@@ -177,6 +177,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		sys->fprint(sys->fildes(2), "epub: cannot load draw/wmclient\n");
 		raise "fail:load";
 	}
+	sys->pctl(Sys->NEWPGRP, nil);
 	wmclient->init();
 	if(ctxt == nil)
 		ctxt = wmclient->makedrawcontext();
@@ -224,8 +225,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh)){
