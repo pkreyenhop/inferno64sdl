@@ -32,17 +32,19 @@ wm/sheet -t [file.ods]              # Headless CLI formula verification
 
 | Action | Control |
 | :--- | :--- |
-| **Select cell** | Left-click any grid cell, or use `Up` / `Down` / `Left` / `Right` / `Tab` |
+| **Select cell / range** | Left-click any grid cell, drag across cells to select a range (shows live `Count/Sum/Avg` in bottom bar), or use `Up` / `Down` / `Left` / `Right` / `Tab` |
+| **Resize / auto-fit column** | Drag the right edge of any column header, or double-click the divider to auto-fit column width |
 | **Page / jump** | `Page Up` / `Page Down` (15 rows), `Home` (top-left `A1`) |
 | **Vertical scroll** | Mouse wheel / two-finger trackpad scroll, or click/drag the right scrollbar |
 | **Horizontal scroll** | Click/drag the bottom scrollbar, or move right/left with arrow keys |
-| **Switch sheet** | Left-click any sheet tab along the bottom bar |
-| **Edit selected cell** | Click the formula bar, press `Enter`, or start typing any printable character |
-| **Commit edit** | Press `Enter` (evaluates & recalculates the entire workbook immediately) |
-| **Cancel edit** | Press `Esc` |
-| **Clear cell** | Press `Delete` or `Backspace` (outside edit mode) |
-| **Open workbook (`.s9`)** | Click **Open** in the top bar or press `Ctrl+O` (pick `.s9` file in the modal dialog or type path + `Enter`) |
-| **Save workbook (`.s9`)** | Click **Save** in the top bar or press `Ctrl+S` (edit `.s9` path + `Enter`) |
+| **Switch / add / rename sheet** | Left-click a sheet tab to switch, click `+` to add a sheet, or double-click a tab to rename it inline |
+| **Edit selected cell** | Click the formula bar, press `Enter`, or start typing any printable character (supports `Left`/`Right`/`Home`/`End`/`Backspace`/`Del` cursor editing) |
+| **Commit / cancel edit** | Press `Enter` to commit & recalculate; `Esc` to cancel |
+| **Clear cell / range** | Press `Delete` or `Backspace` (outside edit mode) to clear the selected cell or range |
+| **Copy / paste (TSV)** | `Cmd/Alt+C` copies the selected range as TSV to `/dev/snarf`; `Cmd/Alt+V` pastes TSV starting at the active cell |
+| **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` |
+| **Find in sheet** | `Ctrl+F` opens the inline find bar (`Enter` jumps to next match, `Esc` closes) |
+| **New / Open / Save / CSV** | Top toolbar buttons **New**, **Open** (`Ctrl+O`, supports `.s9`, `.csv`, `.ods`), **Save** (`Ctrl+S`, `.s9`), and **CSV** (exports active sheet as `.csv`) |
 | **Sync Finance 9P peers** | Click **Sync 9P** in the top bar (also runs automatically on startup; pulls `/mnt/networth` `Playground!E4:G4`, `/mnt/property` `Playground!K5`, and `/mnt/spend` `annual_spend` + `Spending` tab) |
 
 ### Input Value Parsing on Edit
@@ -89,12 +91,10 @@ Implements a recursive-descent parser and evaluator supporting both OpenFormula 
   - Bare A1-style references and ranges: `A1`, `$C$15`, `B2:B20`
   - Workbook named ranges (case-insensitive)
 - **Built-in Functions**:
-  - `SUM(...)` — sums ranges and scalar arguments (ignores empty/string cells)
-  - `MAX(...)` — maximum across ranges and scalar expressions (e.g. `MAX([.Z4]-[.AB4];0)`)
-  - `IF(cond; then_expr [; else_expr])` — short-circuit conditional evaluation
-  - `ISBLANK(ref)` — true when the referenced cell evaluates to `VEMPTY`
-  - `TRUE()` — boolean `1.0`
-  - `IFNA(expr; fallback)` — returns `fallback` when `expr` evaluates to `#N/A` (`VNA`)
+  - `SUM(...)`, `AVERAGE(...)` / `AVG(...)`, `MIN(...)`, `MAX(...)`, `COUNT(...)` — range and scalar aggregates
+  - `ABS(x)`, `ROUND(x [; digits])` — numeric math helpers
+  - `IF(cond; then_expr [; else_expr])`, `AND(...)`, `OR(...)`, `NOT(x)`, `TRUE()`, `FALSE()`, `ISBLANK(ref)`, `IFNA(expr; fallback)` — logic & error handling
+  - `PMT(rate; nper; pv [; fv [; type]])`, `FV(rate; nper; pmt [; pv [; type]])`, `PV(rate; nper; pmt [; fv [; type]])` — financial time-value-of-money functions
   - `MATCH(lookup; range [op rhs]; match_type)` — 1-based exact lookup supporting both standard range matching and array-comparison predicates such as `MATCH(TRUE(); [.D4:.D64]<0; 0)`
   - `INDEX(range; row_num [; col_num])` — 1-based indexed cell lookup
 - **Evaluation & Cycle Safety**:
@@ -109,7 +109,7 @@ Implements a recursive-descent parser and evaluator supporting both OpenFormula 
 
 ### 5. Rendering & Performance Architecture
 Designed to stay smooth even on large maximized displays (e.g. 2560×1440 with 1,000+ visible cells):
-- **Typography & Layout**: Uses bold Bitstream Vera Sans (`/fonts/vera/verabd/verabd.18.font`) with generous row height (`ROW_H=30`), header/formula/tab bars, crisp `#d4d4d8` grid lines, `#2563eb` active cell highlight, and right-aligned numeric columns via `font.width()`.
+- **Typography & Layout**: Neutral Modern Light theme (`#f8fafc` toolbar, `#ffffff` formula bar & grid, `#fafafa` zebra-striped rows, `#e2e8f0` grid lines, `#dbeafe`/`#2563eb` active row/column header highlights and selection, `#dc2626` negative numbers and errors) using Bitstream Vera Sans (`vera.14` cells, `verabd.14` toolbar, `verabd.12` headers/tabs, `vera.12` status/hints) with `ROW_H=26`, `HDR_H=26`, and per-column resizable widths.
 - **Offscreen Double-Buffering**: Renders into a window-sized offscreen `bufimg` (explicitly released before reallocation on resize) and flushes to `win.image` in one blit.
 - **Incremental Scroll Blitting**:
   - **Vertical scroll**: blits the overlapping rows inside `bufimg` with a single `img.draw()` and renders only the newly exposed row band (`draw_row_band`).

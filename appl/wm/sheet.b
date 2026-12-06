@@ -66,6 +66,7 @@ Sheet: adt {
 	nrows:  int;
 	ncols:  int;
 	rows:   array of array of ref Cell;
+	colw:   array of int;
 	cur_r:  int;
 	cur_c:  int;
 	top_r:  int;
@@ -372,7 +373,7 @@ parse_named_exprs(p: ref Parser, book: ref Book)
 
 parse_table(p: ref Parser, name: string): ref Sheet
 {
-	sh := ref Sheet(name, 0, 0, array[0] of array of ref Cell, 0, 0, 0, 0);
+	sh := ref Sheet(name, 0, 0, array[0] of array of ref Cell, nil, 0, 0, 0, 0);
 	rows_rev: list of (int, array of ref Cell);
 	cur_row := 0;
 	max_row := 0;
@@ -1221,6 +1222,219 @@ eval_func(e: ref Expr, fnname: string): Val
 		return eval_cell(e.book, rng.sidx, rr, cc);
 	}
 
+	if(fnname == "min"){
+		best := 0.0;
+		have := 0;
+		for(;;){
+			skipws(e);
+			if(e.pos < len e.src && e.src[e.pos] == ')')
+				break;
+			save := e.pos;
+			rng := try_parse_range(e);
+			skipws(e);
+			if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+				for(rr := rng.r0; rr <= rng.r1; rr++){
+					for(cc := rng.c0; cc <= rng.c1; cc++){
+						v := eval_cell(e.book, rng.sidx, rr, cc);
+						if(v.kind == VNUM){
+							if(!have || v.num < best){ best = v.num; have = 1; }
+						}
+					}
+				}
+			}else{
+				e.pos = save;
+				v := parse_cmp(e);
+				if(v.kind == VNA || v.kind == VERR){
+					while(consume_sep(e)) skip_arg(e);
+					consume_rparen(e);
+					return v;
+				}
+				if(v.kind == VNUM || v.kind == VEMPTY){
+					if(!have || v.num < best){ best = v.num; have = 1; }
+				}
+			}
+			if(!consume_sep(e))
+				break;
+		}
+		consume_rparen(e);
+		return Val(VNUM, best, "");
+	}
+
+	if(fnname == "average" || fnname == "avg"){
+		tot := 0.0;
+		cnt := 0;
+		for(;;){
+			skipws(e);
+			if(e.pos < len e.src && e.src[e.pos] == ')')
+				break;
+			save := e.pos;
+			rng := try_parse_range(e);
+			skipws(e);
+			if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+				for(rr := rng.r0; rr <= rng.r1; rr++){
+					for(cc := rng.c0; cc <= rng.c1; cc++){
+						v := eval_cell(e.book, rng.sidx, rr, cc);
+						if(v.kind == VNUM){ tot += v.num; cnt++; }
+					}
+				}
+			}else{
+				e.pos = save;
+				v := parse_cmp(e);
+				if(v.kind == VNA || v.kind == VERR){
+					while(consume_sep(e)) skip_arg(e);
+					consume_rparen(e);
+					return v;
+				}
+				if(v.kind == VNUM){ tot += v.num; cnt++; }
+			}
+			if(!consume_sep(e))
+				break;
+		}
+		consume_rparen(e);
+		if(cnt == 0)
+			return Val(VERR, 0.0, "#DIV/0!");
+		return Val(VNUM, tot / real cnt, "");
+	}
+
+	if(fnname == "count"){
+		cnt := 0;
+		for(;;){
+			skipws(e);
+			if(e.pos < len e.src && e.src[e.pos] == ')')
+				break;
+			save := e.pos;
+			rng := try_parse_range(e);
+			skipws(e);
+			if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+				for(rr := rng.r0; rr <= rng.r1; rr++){
+					for(cc := rng.c0; cc <= rng.c1; cc++){
+						v := eval_cell(e.book, rng.sidx, rr, cc);
+						if(v.kind == VNUM) cnt++;
+					}
+				}
+			}else{
+				e.pos = save;
+				v := parse_cmp(e);
+				if(v.kind == VNUM) cnt++;
+			}
+			if(!consume_sep(e))
+				break;
+		}
+		consume_rparen(e);
+		return Val(VNUM, real cnt, "");
+	}
+
+	if(fnname == "abs"){
+		v := parse_cmp(e);
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR)
+			return v;
+		x := valnum(v);
+		if(x < 0.0) x = -x;
+		return Val(VNUM, x, "");
+	}
+
+	if(fnname == "round"){
+		v := parse_cmp(e);
+		d := 0;
+		if(consume_sep(e)){
+			dv := parse_cmp(e);
+			if(dv.kind == VNA || dv.kind == VERR){
+				consume_rparen(e);
+				return dv;
+			}
+			d = int valnum(dv);
+		}
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR)
+			return v;
+		x := valnum(v);
+		fac := math->pow(10.0, real d);
+		sx := x * fac;
+		rx := 0.0;
+		if(sx >= 0.0)
+			rx = math->floor(sx + 0.5);
+		else
+			rx = -math->floor(-sx + 0.5);
+		return Val(VNUM, rx / fac, "");
+	}
+
+	if(fnname == "and" || fnname == "or"){
+		is_and := 0;
+		if(fnname == "and") is_and = 1;
+		res := is_and;
+		for(;;){
+			skipws(e);
+			if(e.pos < len e.src && e.src[e.pos] == ')')
+				break;
+			v := parse_cmp(e);
+			if(v.kind == VNA || v.kind == VERR){
+				while(consume_sep(e)) skip_arg(e);
+				consume_rparen(e);
+				return v;
+			}
+			bval := 0;
+			if(valnum(v) != 0.0) bval = 1;
+			if(is_and){
+				if(!bval) res = 0;
+			}else{
+				if(bval) res = 1;
+			}
+			if(!consume_sep(e))
+				break;
+		}
+		consume_rparen(e);
+		if(res) return Val(VNUM, 1.0, "");
+		return Val(VNUM, 0.0, "");
+	}
+
+	if(fnname == "not"){
+		v := parse_cmp(e);
+		consume_rparen(e);
+		if(v.kind == VNA || v.kind == VERR)
+			return v;
+		if(valnum(v) == 0.0) return Val(VNUM, 1.0, "");
+		return Val(VNUM, 0.0, "");
+	}
+
+	if(fnname == "pmt" || fnname == "fv" || fnname == "pv"){
+		r_v := parse_cmp(e);
+		n_v := Val(VNUM, 0.0, "");
+		p_v := Val(VNUM, 0.0, "");
+		f_v := Val(VNUM, 0.0, "");
+		t_v := Val(VNUM, 0.0, "");
+		if(consume_sep(e)) n_v = parse_cmp(e);
+		if(consume_sep(e)) p_v = parse_cmp(e);
+		if(consume_sep(e)) f_v = parse_cmp(e);
+		if(consume_sep(e)) t_v = parse_cmp(e);
+		consume_rparen(e);
+		if(r_v.kind == VNA || r_v.kind == VERR) return r_v;
+		if(n_v.kind == VNA || n_v.kind == VERR) return n_v;
+		if(p_v.kind == VNA || p_v.kind == VERR) return p_v;
+		rate := valnum(r_v);
+		nper := valnum(n_v);
+		arg3 := valnum(p_v);
+		arg4 := valnum(f_v);
+		typ := valnum(t_v);
+		if(fnname == "pmt"){
+			if(nper == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			if(rate == 0.0) return Val(VNUM, -(arg3 + arg4) / nper, "");
+			pf := math->pow(1.0 + rate, nper);
+			denom := (1.0 + rate * typ) * (pf - 1.0);
+			if(denom == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			return Val(VNUM, -(rate * (arg4 + arg3 * pf)) / denom, "");
+		}else if(fnname == "fv"){
+			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			pf := math->pow(1.0 + rate, nper);
+			return Val(VNUM, -(arg4 * pf + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate), "");
+		}else{
+			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			pf := math->pow(1.0 + rate, nper);
+			if(pf == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			return Val(VNUM, -(arg4 + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate) / pf, "");
+		}
+	}
+
 	# Unknown function: skip args
 	skip_arg(e);
 	while(consume_sep(e))
@@ -1343,42 +1557,73 @@ run_selftest(b: ref Book)
 # Interactive wmclient GUI
 # ---------------------------------------------------------------------------
 
-BAR_H:  con 38;
-TAB_H:  con 36;
-HDR_H:  con 32;
-ROW_H:  con 32;
-ROWH_W: con 58;
-SB_W:   con 16;
+TBAR_H: con 36;
+FBAR_H: con 32;
+BAR_H:  con 68;
+TAB_H:  con 30;
+HDR_H:  con 26;
+ROW_H:  con 26;
+ROWH_W: con 48;
+SB_W:   con 12;
 
-c_bg, c_hdr, c_grid, c_text, c_sel, c_selbg, c_tab, c_tabact, c_editbg, c_sb, c_thumb: ref Image;
+c_bg, c_herobg, c_hdr, c_altrow, c_grid, c_border, c_text, c_muted, c_red, c_sel, c_selbg, c_rngbg, c_tab, c_tabact, c_editbg, c_sb, c_thumb: ref Image;
 bufimg: ref Image;
 bufw, bufh: int;
 prev_sheet, prev_top_r, prev_left_c, prev_cur_r, prev_cur_c: int;
-font, uifont: ref Font;
+font, uifont, hdrfont, smfont: ref Font;
 charw: int;
 
-# Open / Save (.s9) toolbar & file picker state
+# Open / Save (.s9 / .csv) toolbar & file picker state
 FileEnt: adt {
 	name: string;
 	is_dir: int;
 };
-r_open, r_save, r_syncspend: Rect;
+UndoOp: adt {
+	sidx, r, c: int;
+	old_raw, new_raw: string;
+};
+r_new, r_open, r_save, r_csv, r_syncspend, r_addsheet: Rect;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list: Rect;
-dlg_mode := 0;		# 0=none, 1=open, 2=save
+dlg_mode := 0;		# 0=none, 1=open, 2=save (.s9), 3=export (.csv)
 dlg_buf := "";
 dlg_dir := "/usr/inferno";
 dlg_ents: array of ref FileEnt;
 dlg_scroll := 0;
 bar_notice := "";
 
+# Range selection, formula cursor, undo/redo, find, tab rename, col resize
+sel_anc_r := 0;
+sel_anc_c := 0;
+edit_cur := 0;
+undo_stk: list of ref UndoOp;
+redo_stk: list of ref UndoOp;
+find_mode := 0;
+find_buf := "";
+ren_mode := 0;
+ren_sheet := 0;
+ren_buf := "";
+last_tab_click_ms := 0;
+last_tab_click_idx := -1;
+last_div_click_ms := 0;
+last_div_click_col := -1;
+resize_col := -1;
+resize_start_x := 0;
+resize_orig_w := 0;
+
 initcolors(d: ref Display)
 {
 	c_bg     = d.white;
+	c_herobg = d.color(int 16rf8fafcff);
 	c_hdr    = d.color(int 16rf1f5f9ff);
+	c_altrow = d.color(int 16rfafafaff);
 	c_grid   = d.color(int 16re4e4e7ff);
+	c_border = d.color(int 16rd4d4d8ff);
 	c_text   = d.color(int 16r09090bff);
+	c_muted  = d.color(int 16r71717aff);
+	c_red    = d.color(int 16rdc2626ff);
 	c_sel    = d.color(int 16r2563ebff);
 	c_selbg  = d.color(int 16rdbeafeff);
+	c_rngbg  = d.color(int 16reff6ffff);
 	c_tab    = d.color(int 16rf4f4f5ff);
 	c_tabact = d.white;
 	c_editbg = d.color(int 16rfef3c7ff);
@@ -1392,15 +1637,19 @@ initcolors(d: ref Display)
 	prev_left_c = -1;
 	prev_cur_r = -1;
 	prev_cur_c = -1;
-	font     = Font.open(d, "/fonts/vera/vera/vera.18.font");
+	font     = Font.open(d, "/fonts/vera/vera/vera.14.font");
 	if(font == nil)
-		font = Font.open(d, "/fonts/vera/verabd/verabd.16.font");
-	if(font == nil)
-		font = Font.open(d, "*default*");
-	uifont = Font.open(d, "/fonts/vera/verabd/verabd.14.font");
+		font = Font.open(d, "/fonts/pelm/unicode.8.font");
+	uifont   = Font.open(d, "/fonts/vera/verabd/verabd.14.font");
 	if(uifont == nil)
 		uifont = font;
-	charw = 9;
+	hdrfont  = Font.open(d, "/fonts/vera/verabd/verabd.12.font");
+	if(hdrfont == nil)
+		hdrfont = uifont;
+	smfont   = Font.open(d, "/fonts/vera/vera/vera.12.font");
+	if(smfont == nil)
+		smfont = font;
+	charw = 8;
 	if(font != nil){
 		cw := font.width("0");
 		if(cw > 0) charw = cw;
@@ -1409,22 +1658,94 @@ initcolors(d: ref Display)
 
 colwidth(sh: ref Sheet, c: int): int
 {
+	if(sh.colw != nil && c >= 0 && c < len sh.colw && sh.colw[c] > 0)
+		return sh.colw[c];
 	if(sh.ncols <= 1)
-		return 960;
+		return 760;
 	if(sh.name == "Inputs and quick look outputs"){
-		if(c == 0) return 30;
-		if(c == 1) return 380;
-		if(c == 5) return 540;
-		return 145;
+		if(c == 0) return 26;
+		if(c == 1) return 310;
+		if(c == 5) return 420;
+		return 115;
 	}
 	if(sh.name == "Formula cheat sheet"){
-		if(c == 0) return 300;
-		if(c == 1) return 380;
-		return 220;
+		if(c == 0) return 240;
+		if(c == 1) return 310;
+		return 180;
+	}
+	if(sh.name == "Spending"){
+		if(c == 0) return 220;
+		if(c == 1) return 85;
+		return 100;
 	}
 	if(c == 41) # Status message column AP on Playground
-		return 400;
-	return 124;
+		return 320;
+	return 104;
+}
+
+set_colwidth(sh: ref Sheet, c, w: int)
+{
+	if(c < 0) return;
+	if(w < 36) w = 36;
+	if(w > 700) w = 700;
+	if(sh.colw == nil || c >= len sh.colw){
+		nw := c + 16;
+		a := array[nw] of int;
+		if(sh.colw != nil) a[0:] = sh.colw;
+		sh.colw = a;
+	}
+	sh.colw[c] = w;
+}
+
+autofit_col(sh: ref Sheet, c: int)
+{
+	best := hdrfont.width(colname(c)) + 20;
+	for(r := 0; r < sh.nrows; r++){
+		if(sh.rows[r] != nil && c < len sh.rows[r] && sh.rows[r][c] != nil){
+			s := sh.rows[r][c].disp;
+			if(len s > 0){
+				w := font.width(s) + 18;
+				if(w > best) best = w;
+			}
+		}
+	}
+	if(best > 480) best = 480;
+	set_colwidth(sh, c, best);
+}
+
+sel_bounds(sh: ref Sheet): (int, int, int, int)
+{
+	r0 := sel_anc_r; r1 := sh.cur_r;
+	if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
+	c0 := sel_anc_c; c1 := sh.cur_c;
+	if(c0 > c1){ t := c0; c0 = c1; c1 = t; }
+	return (r0, c0, r1, c1);
+}
+
+in_sel(sh: ref Sheet, r, c: int): int
+{
+	(r0, c0, r1, c1) := sel_bounds(sh);
+	return r >= r0 && r <= r1 && c >= c0 && c <= c1;
+}
+
+cell_color(cl: ref Cell): ref Image
+{
+	if(cl == nil) return c_text;
+	if(cl.val.kind == VERR || cl.val.kind == VNA)
+		return c_red;
+	if(cl.val.kind == VNUM && cl.val.num < 0.0)
+		return c_red;
+	return c_text;
+}
+
+find_name_for_cell(b: ref Book, sidx, r, c: int): string
+{
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nr := hd nl;
+		if(nr.sheetidx == sidx && nr.row == r && nr.col == c)
+			return nr.name;
+	}
+	return "";
 }
 
 clipstr(s: string, maxw: int): string
@@ -1460,8 +1781,13 @@ draw_single_cell(img: ref Image, sh: ref Sheet, ri, ci, rows_y0, grid_y1, grid_x
 	if(x1 > grid_x1) x1 = grid_x1;
 
 	sel := (ri == sh.cur_r && ci == sh.cur_c);
+	inrng := in_sel(sh, ri, ci);
 	if(sel)
 		img.draw(Rect((x, y), (x1, y1)), c_selbg, nil, (0, 0));
+	else if(inrng)
+		img.draw(Rect((x, y), (x1, y1)), c_rngbg, nil, (0, 0));
+	else if(ri % 2 == 1)
+		img.draw(Rect((x, y), (x1, y1)), c_altrow, nil, (0, 0));
 	else
 		img.draw(Rect((x, y), (x1, y1)), c_bg, nil, (0, 0));
 
@@ -1473,12 +1799,14 @@ draw_single_cell(img: ref Image, sh: ref Sheet, ri, ci, rows_y0, grid_y1, grid_x
 			if(len s > 0){
 				cs := clipstr(s, (x1 - x) - 8);
 				if(len cs > 0){
+					fg := cell_color(cl);
+					ty := y + (ROW_H - font.height) / 2;
 					if(cl.val.kind == VNUM){
 						tx := x1 - font.width(cs) - 6;
 						if(tx < x + 5) tx = x + 5;
-						img.text((tx, y + 5), c_text, (0, 0), font, cs);
+						img.text((tx, ty), fg, (0, 0), font, cs);
 					}else{
-						img.text((x + 5, y + 5), c_text, (0, 0), font, cs);
+						img.text((x + 5, ty), fg, (0, 0), font, cs);
 					}
 				}
 			}
@@ -1494,12 +1822,26 @@ draw_single_cell(img: ref Image, sh: ref Sheet, ri, ci, rows_y0, grid_y1, grid_x
 
 draw_row_band(img: ref Image, sh: ref Sheet, ri, y, y1, grid_x1, draw_vlines: int)
 {
+	(sr0, nil, sr1, nil) := sel_bounds(sh);
+	row_act := (ri >= sr0 && ri <= sr1);
 	# Row header
-	img.draw(Rect((0, y), (ROWH_W, y1)), c_hdr, nil, (0, 0));
-	img.text((6, y + 4), c_text, (0, 0), font, string (ri + 1));
+	if(row_act)
+		img.draw(Rect((0, y), (ROWH_W, y1)), c_selbg, nil, (0, 0));
+	else
+		img.draw(Rect((0, y), (ROWH_W, y1)), c_hdr, nil, (0, 0));
+	rlbl := string (ri + 1);
+	rtx := ROWH_W - hdrfont.width(rlbl) - 6;
+	if(rtx < 4) rtx = 4;
+	rty := y + (ROW_H - hdrfont.height) / 2;
+	if(row_act)
+		img.text((rtx, rty), c_sel, (0, 0), hdrfont, rlbl);
+	else
+		img.text((rtx, rty), c_muted, (0, 0), hdrfont, rlbl);
 
-	# Clear row cells area in one draw call
-	img.draw(Rect((ROWH_W, y), (grid_x1, y1)), c_bg, nil, (0, 0));
+	# Clear row cells area in one draw call (zebra striping)
+	rbg := c_bg;
+	if(ri % 2 == 1) rbg = c_altrow;
+	img.draw(Rect((ROWH_W, y), (grid_x1, y1)), rbg, nil, (0, 0));
 
 	row: array of ref Cell;
 	if(ri >= 0 && ri < sh.nrows)
@@ -1513,6 +1855,8 @@ draw_row_band(img: ref Image, sh: ref Sheet, ri, y, y1, grid_x1, draw_vlines: in
 
 		if(ri == sh.cur_r && c == sh.cur_c)
 			img.draw(Rect((x + 1, y + 1), (x1, y1)), c_selbg, nil, (0, 0));
+		else if(in_sel(sh, ri, c))
+			img.draw(Rect((x + 1, y + 1), (x1, y1)), c_rngbg, nil, (0, 0));
 
 		if(row != nil && c < len row && row[c] != nil){
 			cl := row[c];
@@ -1520,12 +1864,14 @@ draw_row_band(img: ref Image, sh: ref Sheet, ri, y, y1, grid_x1, draw_vlines: in
 			if(len s > 0){
 				cs := clipstr(s, (x1 - x) - 8);
 				if(len cs > 0){
+					fg := cell_color(cl);
+					ty := y + (ROW_H - font.height) / 2;
 					if(cl.val.kind == VNUM){
 						tx := x1 - font.width(cs) - 6;
 						if(tx < x + 5) tx = x + 5;
-						img.text((tx, y + 5), c_text, (0, 0), font, cs);
+						img.text((tx, ty), fg, (0, 0), font, cs);
 					}else{
-						img.text((x + 5, y + 5), c_text, (0, 0), font, cs);
+						img.text((x + 5, ty), fg, (0, 0), font, cs);
 					}
 				}
 			}
@@ -1554,6 +1900,7 @@ draw_col_band(img: ref Image, sh: ref Sheet, c0, c1_excl, x_start, grid_y0, rows
 	img.draw(Rect((x_start, grid_y0), (x_end, rows_y0)), c_hdr, nil, (0, 0));
 	img.draw(Rect((x_start, rows_y0), (x_end, grid_y1)), c_bg, nil, (0, 0));
 
+	(nil, sc0, nil, sc1) := sel_bounds(sh);
 	# Draw column headers + cell contents
 	x := x_start;
 	for(c = c0; c < c1_excl && x < grid_x1; c++){
@@ -1561,10 +1908,17 @@ draw_col_band(img: ref Image, sh: ref Sheet, c0, c1_excl, x_start, grid_y0, rows
 		x1 := x + cw;
 		if(x1 > grid_x1) x1 = grid_x1;
 
+		col_act := (c >= sc0 && c <= sc1);
+		if(col_act)
+			img.draw(Rect((x + 1, grid_y0), (x1, rows_y0)), c_selbg, nil, (0, 0));
 		cn := colname(c);
-		tx := x + (cw - len cn * charw) / 2;
+		tx := x + (cw - hdrfont.width(cn)) / 2;
 		if(tx < x + 2) tx = x + 2;
-		img.text((tx, grid_y0 + 4), c_text, (0, 0), font, cn);
+		hty := grid_y0 + (HDR_H - hdrfont.height) / 2;
+		if(col_act)
+			img.text((tx, hty), c_sel, (0, 0), hdrfont, cn);
+		else
+			img.text((tx, hty), c_muted, (0, 0), hdrfont, cn);
 
 		for(ri := sh.top_r; ri < sh.top_r + vis_rows; ri++){
 			y := rows_y0 + (ri - sh.top_r) * ROW_H;
@@ -1574,6 +1928,10 @@ draw_col_band(img: ref Image, sh: ref Sheet, c0, c1_excl, x_start, grid_y0, rows
 
 			if(ri == sh.cur_r && c == sh.cur_c)
 				img.draw(Rect((x + 1, y + 1), (x1, y1)), c_selbg, nil, (0, 0));
+			else if(in_sel(sh, ri, c))
+				img.draw(Rect((x + 1, y + 1), (x1, y1)), c_rngbg, nil, (0, 0));
+			else if(ri % 2 == 1)
+				img.draw(Rect((x + 1, y), (x1, y1)), c_altrow, nil, (0, 0));
 
 			if(ri >= 0 && ri < sh.nrows){
 				row := sh.rows[ri];
@@ -1583,12 +1941,14 @@ draw_col_band(img: ref Image, sh: ref Sheet, c0, c1_excl, x_start, grid_y0, rows
 					if(len s > 0){
 						cs := clipstr(s, (x1 - x) - 8);
 						if(len cs > 0){
+							fg := cell_color(cl);
+							ty := y + (ROW_H - font.height) / 2;
 							if(cl.val.kind == VNUM){
 								ttx := x1 - font.width(cs) - 6;
 								if(ttx < x + 5) ttx = x + 5;
-								img.text((ttx, y + 5), c_text, (0, 0), font, cs);
+								img.text((ttx, ty), fg, (0, 0), font, cs);
 							}else{
-								img.text((x + 5, y + 5), c_text, (0, 0), font, cs);
+								img.text((x + 5, ty), fg, (0, 0), font, cs);
 							}
 						}
 					}
@@ -1604,7 +1964,7 @@ draw_col_band(img: ref Image, sh: ref Sheet, c0, c1_excl, x_start, grid_y0, rows
 	}
 
 	# Horizontal grid lines across the band
-	img.draw(Rect((x_start, rows_y0 - 1), (x_end, rows_y0)), c_grid, nil, (0, 0));
+	img.draw(Rect((x_start, rows_y0 - 1), (x_end, rows_y0)), c_border, nil, (0, 0));
 	for(ri := sh.top_r; ri < sh.top_r + vis_rows; ri++){
 		y1 := rows_y0 + (ri - sh.top_r + 1) * ROW_H;
 		if(y1 > grid_y1) break;
@@ -1669,8 +2029,11 @@ dir_of_path(p: string): string
 
 is_sheet_file(name: string): int
 {
-	n := len name;
-	if(n >= 3 && (name[n-3:] == ".s9" || name[n-3:] == ".S9"))
+	ln := tolower(name);
+	n := len ln;
+	if(n >= 3 && ln[n-3:] == ".s9")
+		return 1;
+	if(n >= 4 && (ln[n-4:] == ".csv" || ln[n-4:] == ".ods"))
 		return 1;
 	return 0;
 }
@@ -1705,20 +2068,26 @@ load_dlg_dir(dir: string)
 
 draw_bar_btn(img: ref Image, x, y: int, label: string, active: int): Rect
 {
-	pad := 10;
-	tw := uifont.width(label);
-	bh := 26;
+	pad := 9;
+	tw := hdrfont.width(label);
+	bh := 24;
 	bw := tw + pad * 2;
 	r := Rect((x, y), (x + bw, y + bh));
 	bg := c_tabact;
-	bdr := c_grid;
-	if(active){
+	bdr := c_border;
+	fg := c_text;
+	if(active == 2){
+		bg = c_sel;
+		bdr = c_sel;
+		fg = c_bg;
+	}else if(active == 1){
 		bg = c_selbg;
 		bdr = c_sel;
+		fg = c_sel;
 	}
 	img.draw(r, bg, nil, (0, 0));
 	img.border(r, 1, bdr, (0, 0));
-	img.text((x + pad, y + (bh - uifont.height) / 2), c_text, (0, 0), uifont, label);
+	img.text((x + pad, y + (bh - hdrfont.height) / 2), fg, (0, 0), hdrfont, label);
 	return r;
 }
 
@@ -1772,9 +2141,11 @@ draw_open_picker(img: ref Image, w, h: int)
 
 	# Title bar
 	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_sel, nil, (0, 0));
-	title := "Open Workbook (.s9)";
+	title := "Open Workbook (.s9 / .csv / .ods)";
 	if(dlg_mode == 2)
 		title = "Save Workbook As (.s9)";
+	else if(dlg_mode == 3)
+		title = "Export Active Sheet as CSV (.csv)";
 	img.text((px + 12, py + 10), c_tabact, (0, 0), uifont, title);
 
 	# Folder strip with quick-jump pills
@@ -1822,6 +2193,10 @@ draw_open_picker(img: ref Image, w, h: int)
 		ext_w := uifont.width(".s9") + 8;
 		in_x1 -= ext_w;
 		img.text((in_x1 + 6, ly1 + 12), c_text, (0, 0), uifont, ".s9");
+	}else if(dlg_mode == 3){
+		ext_w := uifont.width(".csv") + 8;
+		in_x1 -= ext_w;
+		img.text((in_x1 + 6, ly1 + 12), c_text, (0, 0), uifont, ".csv");
 	}
 	in_r := Rect((in_x, ly1 + 7), (in_x1, ly1 + 35));
 	img.draw(in_r, c_tabact, nil, (0, 0));
@@ -1835,6 +2210,7 @@ draw_open_picker(img: ref Image, w, h: int)
 
 	ok_lbl := "Open";
 	if(dlg_mode == 2) ok_lbl = "Save";
+	else if(dlg_mode == 3) ok_lbl = "Export";
 	ok_w := uifont.width(ok_lbl) + 24;
 	can_w := uifont.width("Cancel") + 20;
 	btn_y := py + ph - 38;
@@ -1849,46 +2225,91 @@ draw_open_picker(img: ref Image, w, h: int)
 draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf: string)
 {
 	sh := b.sheets[cur_sheet];
-	bar_r := Rect((0, 0), (w, BAR_H));
-	if(editing || dlg_mode != 0)
-		img.draw(bar_r, c_editbg, nil, (0, 0));
-	else
-		img.draw(bar_r, c_hdr, nil, (0, 0));
-	img.draw(Rect((0, BAR_H - 1), (w, BAR_H)), c_grid, nil, (0, 0));
 
-	# Right-aligned Sync 9P, Open, and Save buttons
-	by := (BAR_H - 26) / 2;
-	sw := uifont.width("Save") + 20;
-	ow := uifont.width("Open") + 20;
-	spw := uifont.width("Sync 9P") + 20;
-	r_save = draw_bar_btn(img, w - 8 - sw, by, "Save", dlg_mode == 2);
-	r_open = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
-	r_syncspend = draw_bar_btn(img, r_open.min.x - 6 - spw, by, "Sync 9P", 0);
+	# Row 1: Modern Neutral Light Toolbar (TBAR_H)
+	img.draw(Rect((0, 0), (w, TBAR_H)), c_herobg, nil, (0, 0));
+	img.draw(Rect((0, TBAR_H - 1), (w, TBAR_H)), c_border, nil, (0, 0));
 
-	max_tw := r_syncspend.min.x - 16;
-	if(max_tw < 40) max_tw = 40;
+	by := (TBAR_H - 24) / 2;
+	sw := hdrfont.width("Save") + 18;
+	ow := hdrfont.width("Open") + 18;
+	nw := hdrfont.width("New") + 18;
+	cw := hdrfont.width("CSV") + 18;
+	spw := hdrfont.width("Sync 9P") + 18;
+	save_st := 2;
+	if(dlg_mode == 2) save_st = 1;
+	r_save      = draw_bar_btn(img, w - 8 - sw, by, "Save", save_st);
+	r_open      = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
+	r_new       = draw_bar_btn(img, r_open.min.x - 6 - nw, by, "New", 0);
+	r_csv       = draw_bar_btn(img, r_new.min.x - 6 - cw, by, "CSV", dlg_mode == 3);
+	r_syncspend = draw_bar_btn(img, r_csv.min.x - 6 - spw, by, "Sync 9P", 0);
+
+	title := base_of_path(b.filename);
+	if(title == "") title = "untitled.s9";
+	max_t := r_syncspend.min.x - 20;
+	if(max_t > 40){
+		img.text((10, (TBAR_H - uifont.height) / 2), c_text, (0, 0), uifont, clipstr(title, max_t));
+		if(bar_notice != ""){
+			nx := 18 + uifont.width(title);
+			if(nx + 40 < r_syncspend.min.x)
+				img.text((nx, (TBAR_H - smfont.height) / 2), c_sel, (0, 0), smfont, clipstr(bar_notice, r_syncspend.min.x - nx - 10));
+		}
+	}
+
+	# Row 2: Dedicated Formula Bar (FBAR_H)
+	fy0 := TBAR_H;
+	fy1 := BAR_H;
+	fbg := c_bg;
+	if(editing || dlg_mode != 0 || find_mode || ren_mode)
+		fbg = c_editbg;
+	img.draw(Rect((0, fy0), (w, fy1)), fbg, nil, (0, 0));
+	img.draw(Rect((0, fy1 - 1), (w, fy1)), c_border, nil, (0, 0));
+
+	# Left cell address / named-range badge
+	addr := celladdr(sh.cur_r, sh.cur_c);
+	nm := find_name_for_cell(b, cur_sheet, sh.cur_r, sh.cur_c);
+	if(nm != "") addr += " · " + nm;
+	bw := hdrfont.width(addr) + 18;
+	if(bw < 64) bw = 64;
+	if(bw > 220) bw = 220;
+	br := Rect((6, fy0 + 4), (6 + bw, fy1 - 4));
+	img.draw(br, c_hdr, nil, (0, 0));
+	img.border(br, 1, c_border, (0, 0));
+	img.text((br.min.x + 8, fy0 + (FBAR_H - hdrfont.height) / 2), c_sel, (0, 0), hdrfont, clipstr(addr, bw - 14));
+
+	# fx badge
+	fx_x := br.max.x + 8;
+	img.text((fx_x, fy0 + (FBAR_H - hdrfont.height) / 2), c_muted, (0, 0), hdrfont, "fx");
+	txt_x := fx_x + hdrfont.width("fx") + 10;
+	max_fw := w - txt_x - 10;
+	if(max_fw < 40) max_fw = 40;
 
 	cell := getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
 	bartext := "";
-	if(dlg_mode == 1){
-		bartext = "Open (.s9): " + dlg_buf + "_";
+	if(find_mode){
+		bartext = "Find: " + find_buf + "|   (Enter: next, Esc: close)";
+	}else if(ren_mode){
+		bartext = "Rename tab: " + ren_buf + "|   (Enter: ok, Esc: cancel)";
+	}else if(dlg_mode == 1){
+		bartext = "Open (.s9/.csv): " + dlg_buf + "|";
 	}else if(dlg_mode == 2){
-		bartext = "Save: " + dlg_buf + "_.s9";
+		bartext = "Save (.s9): " + dlg_buf + "|.s9";
+	}else if(dlg_mode == 3){
+		bartext = "Export (.csv): " + dlg_buf + "|.csv";
 	}else if(editing){
-		bartext = celladdr(sh.cur_r, sh.cur_c) + " = " + editbuf + "_";
-	}else if(bar_notice != ""){
-		bartext = bar_notice;
+		ec := edit_cur;
+		if(ec < 0) ec = 0;
+		if(ec > len editbuf) ec = len editbuf;
+		bartext = editbuf[0:ec] + "|" + editbuf[ec:];
 	}else{
-		valshow := "";
 		if(cell != nil){
 			if(len cell.formula > 0)
-				valshow = cell.formula;
+				bartext = cell.formula;
 			else
-				valshow = cell.disp;
+				bartext = cell.disp;
 		}
-		bartext = celladdr(sh.cur_r, sh.cur_c) + ": " + valshow;
 	}
-	img.text((8, 6), c_text, (0, 0), font, clipstr(bartext, max_tw));
+	img.text((txt_x, fy0 + (FBAR_H - font.height) / 2), c_text, (0, 0), font, clipstr(bartext, max_fw));
 }
 
 blit_subrect(wimg, img: ref Image, wr, sub: Rect)
@@ -1914,6 +2335,8 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 
 	full := force_full;
 	if(dlg_mode != 0)
+		full = 1;
+	if(prev_sheet == cur_sheet && (prev_cur_r != b.sheets[cur_sheet].cur_r || prev_cur_c != b.sheets[cur_sheet].cur_c))
 		full = 1;
 	if(bufimg == nil || bufw != w || bufh != h){
 		bufimg = nil;
@@ -2056,18 +2479,26 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 
 	# Corner + column headers
 	img.draw(Rect((0, grid_y0), (grid_x1, rows_y0)), c_hdr, nil, (0, 0));
+	(nil, sc0, nil, sc1) := sel_bounds(sh);
 	x := ROWH_W;
 	for(c := sh.left_c; c < sh.ncols + 5 && x < grid_x1; c++){
 		cw := colwidth(sh, c);
 		x1 := x + cw;
 		if(x1 > grid_x1) x1 = grid_x1;
+		col_act := (c >= sc0 && c <= sc1);
+		if(col_act)
+			img.draw(Rect((x + 1, grid_y0), (x1, rows_y0)), c_selbg, nil, (0, 0));
 		cn := colname(c);
-		tx := x + (cw - len cn * charw) / 2;
+		tx := x + (cw - hdrfont.width(cn)) / 2;
 		if(tx < x + 2) tx = x + 2;
-		img.text((tx, grid_y0 + 4), c_text, (0, 0), font, cn);
+		hty := grid_y0 + (HDR_H - hdrfont.height) / 2;
+		if(col_act)
+			img.text((tx, hty), c_sel, (0, 0), hdrfont, cn);
+		else
+			img.text((tx, hty), c_muted, (0, 0), hdrfont, cn);
 		x += cw;
 	}
-	img.draw(Rect((0, rows_y0 - 1), (grid_x1, rows_y0)), c_grid, nil, (0, 0));
+	img.draw(Rect((0, rows_y0 - 1), (grid_x1, rows_y0)), c_border, nil, (0, 0));
 
 	# Visible rows (without per-cell vertical lines)
 	y := rows_y0;
@@ -2089,21 +2520,56 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 
 	draw_scrollbars(img, sh, w, h, grid_y0, grid_y1, grid_x1, vis_rows);
 
-	# Sheet tabs at bottom
+	# Sheet tabs + live range aggregate / status hints at bottom
 	tab_y0 := h - TAB_H;
 	img.draw(Rect((0, tab_y0), (w, h)), c_tab, nil, (0, 0));
-	img.draw(Rect((0, tab_y0), (w, tab_y0 + 1)), c_grid, nil, (0, 0));
-	tx := 4;
+	img.draw(Rect((0, tab_y0), (w, tab_y0 + 1)), c_border, nil, (0, 0));
+	tx := 6;
 	for(si := 0; si < len b.sheets; si++){
 		sn := b.sheets[si].name;
-		tw := font.width(sn) + 18;
+		tw := hdrfont.width(sn) + 18;
 		tr := Rect((tx, tab_y0 + 2), (tx + tw, h - 1));
-		if(si == cur_sheet)
+		if(si == cur_sheet){
 			img.draw(tr, c_tabact, nil, (0, 0));
-		img.border(tr, 1, c_grid, (0, 0));
-		img.text((tx + 9, tab_y0 + 6), c_text, (0, 0), font, sn);
+			img.border(tr, 1, c_border, (0, 0));
+			img.draw(Rect((tr.min.x, tr.min.y), (tr.max.x, tr.min.y + 2)), c_sel, nil, (0, 0));
+			img.text((tx + 9, tab_y0 + (TAB_H - hdrfont.height) / 2 + 1), c_sel, (0, 0), hdrfont, sn);
+		}else{
+			img.border(tr, 1, c_grid, (0, 0));
+			img.text((tx + 9, tab_y0 + (TAB_H - smfont.height) / 2 + 1), c_muted, (0, 0), smfont, sn);
+		}
 		tx += tw + 3;
 	}
+	# "+" add-sheet button
+	r_addsheet = Rect((tx + 2, tab_y0 + 4), (tx + 26, h - 3));
+	img.draw(r_addsheet, c_tabact, nil, (0, 0));
+	img.border(r_addsheet, 1, c_border, (0, 0));
+	img.text((r_addsheet.min.x + 8, tab_y0 + (TAB_H - hdrfont.height) / 2 + 1), c_text, (0, 0), hdrfont, "+");
+
+	# Right-aligned live selection aggregate (Count / Sum / Avg) or shortcut hints
+	(ar0, ac0, ar1, ac1) := sel_bounds(sh);
+	stat_s := "Ctrl+F Find  Ctrl+Z Undo  Ctrl+S Save  Ctrl+Q Quit";
+	if(ar1 > ar0 || ac1 > ac0){
+		cnt := 0;
+		sum := 0.0;
+		for(rr := ar0; rr <= ar1 && rr < sh.nrows; rr++){
+			for(cc := ac0; cc <= ac1; cc++){
+				cl := getcell(b, cur_sheet, rr, cc);
+				if(cl != nil && cl.val.kind == VNUM){
+					cnt++;
+					sum += cl.val.num;
+				}
+			}
+		}
+		if(cnt > 0)
+			stat_s = sys->sprint("%s:%s  Count: %d  Sum: %.2f  Avg: %.2f",
+				celladdr(ar0, ac0), celladdr(ar1, ac1), cnt, sum, sum / real cnt);
+		else
+			stat_s = sys->sprint("%s:%s", celladdr(ar0, ac0), celladdr(ar1, ac1));
+	}
+	sw_s := smfont.width(stat_s);
+	if(r_addsheet.max.x + 16 < w - 10 - sw_s)
+		img.text((w - 10 - sw_s, tab_y0 + (TAB_H - smfont.height) / 2 + 1), c_muted, (0, 0), smfont, stat_s);
 
 	prev_sheet = cur_sheet;
 	prev_top_r = sh.top_r;
@@ -2424,7 +2890,7 @@ apply_s9_text(b: ref Book, text: string): (int, string)
 				if(b.sheets != nil)
 					ns[0:] = b.sheets;
 				for(k := len b.sheets; k <= idx; k++)
-					ns[k] = ref Sheet(sys->sprint("Sheet%d", k + 1), 1, 1, array[1] of array of ref Cell, 0, 0, 0, 0);
+					ns[k] = ref Sheet(sys->sprint("Sheet%d", k + 1), 1, 1, array[1] of array of ref Cell, nil, 0, 0, 0, 0);
 				b.sheets = ns;
 			}
 			b.sheets[idx].name = nm;
@@ -2508,8 +2974,156 @@ load_s9(path: string): (ref Book, string)
 	return (book, nil);
 }
 
+parse_csv_row(line: string): list of string
+{
+	fields: list of string;
+	cur := "";
+	inquotes := 0;
+	n := len line;
+	i := 0;
+	while(i < n){
+		c := line[i];
+		if(inquotes){
+			if(c == '"'){
+				if(i + 1 < n && line[i + 1] == '"'){
+					cur[len cur] = '"';
+					i += 2;
+					continue;
+				}
+				inquotes = 0;
+			}else{
+				cur[len cur] = c;
+			}
+		}else{
+			if(c == '"'){
+				inquotes = 1;
+			}else if(c == ','){
+				fields = cur :: fields;
+				cur = "";
+			}else if(c != '\r'){
+				cur[len cur] = c;
+			}
+		}
+		i++;
+	}
+	fields = cur :: fields;
+	rev: list of string;
+	for(l := fields; l != nil; l = tl l)
+		rev = hd l :: rev;
+	return rev;
+}
+
+load_csv(path: string): (ref Book, string)
+{
+	fd := sys->open(path, Sys->OREAD);
+	if(fd == nil)
+		return (nil, sys->sprint("cannot open %s: %r", path));
+	data := "";
+	buf := array[16384] of byte;
+	for(;;){
+		n := sys->read(fd, buf, len buf);
+		if(n <= 0) break;
+		data += string buf[0:n];
+	}
+	sname := base_of_path(path);
+	if(len sname >= 4 && tolower(sname[len sname - 4:]) == ".csv")
+		sname = sname[0:len sname - 4];
+	if(sname == "") sname = "Sheet1";
+
+	b := ref Book(path, array[1] of ref Sheet, nil);
+	b.sheets[0] = ref Sheet(sname, 50, 12, array[64] of array of ref Cell, nil, 0, 0, 0, 0);
+
+	r := 0;
+	start := 0;
+	n := len data;
+	for(i := 0; i <= n; i++){
+		if(i == n || data[i] == '\n'){
+			line := data[start:i];
+			if(len line > 0 && line[len line - 1] == '\r')
+				line = line[0:len line - 1];
+			start = i + 1;
+			if(i == n && len line == 0)
+				break;
+			fl := parse_csv_row(line);
+			c := 0;
+			for(l := fl; l != nil; l = tl l){
+				val := hd l;
+				if(len val > 0)
+					commit_cell(b, 0, r, c, val, 0);
+				c++;
+			}
+			r++;
+		}
+	}
+	recalc(b);
+	return (b, nil);
+}
+
+csv_escape(s: string): string
+{
+	need := 0;
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c == ',' || c == '"' || c == '\n' || c == '\r'){
+			need = 1;
+			break;
+		}
+	}
+	if(!need) return s;
+	out := "\"";
+	for(i = 0; i < len s; i++){
+		if(s[i] == '"') out += "\"\"";
+		else out[len out] = s[i];
+	}
+	return out + "\"";
+}
+
+save_csv(b: ref Book, sidx: int, path: string): string
+{
+	if(sidx < 0 || sidx >= len b.sheets)
+		return "invalid sheet";
+	sh := b.sheets[sidx];
+	fd := sys->create(path, Sys->OWRITE, 8r666);
+	if(fd == nil)
+		return sys->sprint("cannot create %s: %r", path);
+	# Find last non-empty row
+	maxr := -1;
+	for(r := 0; r < sh.nrows; r++){
+		row := sh.rows[r];
+		if(row == nil) continue;
+		for(c := 0; c < len row; c++){
+			if(row[c] != nil && len format_plain(row[c]) > 0)
+				maxr = r;
+		}
+	}
+	out := "";
+	for(r = 0; r <= maxr; r++){
+		row := sh.rows[r];
+		if(row != nil){
+			lastc := -1;
+			for(c := 0; c < len row; c++){
+				if(row[c] != nil && len format_plain(row[c]) > 0)
+					lastc = c;
+			}
+			for(c = 0; c <= lastc; c++){
+				if(c > 0) out += ",";
+				if(row[c] != nil)
+					out += csv_escape(format_plain(row[c]));
+			}
+		}
+		out += "\n";
+	}
+	raw := array of byte out;
+	if(sys->write(fd, raw, len raw) != len raw)
+		return sys->sprint("write error: %r");
+	return nil;
+}
+
 load_book(path: string): (ref Book, string)
 {
+	lp := tolower(path);
+	if(len lp >= 4 && lp[len lp - 4:] == ".csv")
+		return load_csv(path);
 	fd := sys->open(path, Sys->OREAD);
 	if(fd == nil)
 		return (nil, sys->sprint("cannot open %s: %r", path));
@@ -2519,6 +3133,179 @@ load_book(path: string): (ref Book, string)
 	if(n >= 2 && hdr[0] == byte 'P' && hdr[1] == byte 'K')
 		return load_ods(path);
 	return load_s9(path);
+}
+
+cell_raw_text(b: ref Book, sidx, r, c: int): string
+{
+	cl := getcell(b, sidx, r, c);
+	if(cl == nil)
+		return "";
+	return format_raw(cl);
+}
+
+push_undo(op: ref UndoOp)
+{
+	undo_stk = op :: undo_stk;
+	redo_stk = nil;
+}
+
+commit_cell_undo(b: ref Book, sidx, r, c: int, val: string, do_recalc: int)
+{
+	old := cell_raw_text(b, sidx, r, c);
+	commit_cell(b, sidx, r, c, val, do_recalc);
+	nw := cell_raw_text(b, sidx, r, c);
+	if(old != nw)
+		push_undo(ref UndoOp(sidx, r, c, old, nw));
+}
+
+do_undo(b: ref Book): int
+{
+	if(undo_stk == nil)
+		return -1;
+	op := hd undo_stk;
+	undo_stk = tl undo_stk;
+	redo_stk = op :: redo_stk;
+	commit_cell(b, op.sidx, op.r, op.c, op.old_raw, 1);
+	if(op.sidx >= 0 && op.sidx < len b.sheets){
+		b.sheets[op.sidx].cur_r = op.r;
+		b.sheets[op.sidx].cur_c = op.c;
+		sel_anc_r = op.r;
+		sel_anc_c = op.c;
+	}
+	bar_notice = "Undo " + celladdr(op.r, op.c);
+	return op.sidx;
+}
+
+do_redo(b: ref Book): int
+{
+	if(redo_stk == nil)
+		return -1;
+	op := hd redo_stk;
+	redo_stk = tl redo_stk;
+	undo_stk = op :: undo_stk;
+	commit_cell(b, op.sidx, op.r, op.c, op.new_raw, 1);
+	if(op.sidx >= 0 && op.sidx < len b.sheets){
+		b.sheets[op.sidx].cur_r = op.r;
+		b.sheets[op.sidx].cur_c = op.c;
+		sel_anc_r = op.r;
+		sel_anc_c = op.c;
+	}
+	bar_notice = "Redo " + celladdr(op.r, op.c);
+	return op.sidx;
+}
+
+copy_range_tsv(b: ref Book, sidx: int): string
+{
+	sh := b.sheets[sidx];
+	(r0, c0, r1, c1) := sel_bounds(sh);
+	out := "";
+	for(r := r0; r <= r1; r++){
+		if(r > r0) out += "\n";
+		for(c := c0; c <= c1; c++){
+			if(c > c0) out += "\t";
+			cl := getcell(b, sidx, r, c);
+			if(cl != nil)
+				out += format_plain(cl);
+		}
+	}
+	return out;
+}
+
+paste_range_tsv(b: ref Book, sidx: int, txt: string): int
+{
+	if(len txt == 0)
+		return 0;
+	sh := b.sheets[sidx];
+	r := sh.cur_r;
+	c0 := sh.cur_c;
+	n := len txt;
+	# Strip single trailing newline so copying a single row doesn't blank the row below
+	if(n > 0 && txt[n - 1] == '\n') n--;
+	if(n > 0 && txt[n - 1] == '\r') n--;
+	start := 0;
+	count := 0;
+	for(i := 0; i <= n; i++){
+		if(i == n || txt[i] == '\n'){
+			line := txt[start:i];
+			if(len line > 0 && line[len line - 1] == '\r')
+				line = line[0:len line - 1];
+			start = i + 1;
+			c := c0;
+			fstart := 0;
+			ln := len line;
+			for(j := 0; j <= ln; j++){
+				if(j == ln || line[j] == '\t'){
+					cellv := line[fstart:j];
+					commit_cell_undo(b, sidx, r, c, cellv, 0);
+					count++;
+					c++;
+					fstart = j + 1;
+				}
+			}
+			r++;
+		}
+	}
+	if(count > 0)
+		recalc(b);
+	return count;
+}
+
+find_next_cell(b: ref Book, sidx: int, query: string): int
+{
+	q := tolower(trim(query));
+	if(len q == 0)
+		return 0;
+	sh := b.sheets[sidx];
+	sr := sh.cur_r;
+	sc := sh.cur_c;
+	for(pass := 0; pass < 2; pass++){
+		rstart := sr;
+		if(pass == 1) rstart = 0;
+		rend := sh.nrows;
+		if(pass == 1) rend = sr + 1;
+		for(r := rstart; r < rend && r < sh.nrows; r++){
+			row := sh.rows[r];
+			if(row == nil) continue;
+			cstart := 0;
+			if(pass == 0 && r == sr) cstart = sc + 1;
+			for(c := cstart; c < len row; c++){
+				cl := row[c];
+				if(cl == nil) continue;
+				hay := tolower(cl.disp + " " + cl.formula);
+				if(contains_str(hay, q)){
+					sh.cur_r = r;
+					sh.cur_c = c;
+					sel_anc_r = r;
+					sel_anc_c = c;
+					return 1;
+				}
+			}
+		}
+	}
+	return 0;
+}
+
+contains_str(hay, needle: string): int
+{
+	hl := len hay;
+	nl := len needle;
+	if(nl == 0 || nl > hl) return 0;
+	for(i := 0; i <= hl - nl; i++){
+		if(hay[i:i+nl] == needle)
+			return 1;
+	}
+	return 0;
+}
+
+add_new_sheet(b: ref Book): int
+{
+	idx := len b.sheets;
+	sname := sys->sprint("Sheet%d", idx + 1);
+	na := array[idx + 1] of ref Sheet;
+	na[0:] = b.sheets;
+	na[idx] = ref Sheet(sname, 50, 12, array[64] of array of ref Cell, nil, 0, 0, 0, 0);
+	b.sheets = na;
+	return idx;
 }
 
 # ---------------------------------------------------------------------------
@@ -3547,7 +4334,7 @@ endswith(s, suf: string): int
 new_blank_book(): ref Book
 {
 	rows := array[50] of array of ref Cell;
-	sh := ref Sheet("Sheet1", 50, 12, rows, 0, 0, 0, 0);
+	sh := ref Sheet("Sheet1", 50, 12, rows, nil, 0, 0, 0, 0);
 	return ref Book(DEFAULT_DIR + "/untitled.s9", array[] of { sh }, nil);
 }
 
@@ -3656,21 +4443,68 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			# Built-in formula verification when no .ods file is present
 			apply_s9_text(book, "cell\t0!A1\tnum\t10\ncell\t0!A2\tnum\t25\ncell\t0!A3\tnum\t15\ncell\t0!B1\tfml\t=SUM(A1:A3)\ncell\t0!B2\tfml\t=MAX(A1:A3)\ncell\t0!B3\tfml\t=IF(B1>40;100;0)\n");
 			recalc(book);
+			commit_cell(book, 0, 0, 0, "10", 0);
+			commit_cell(book, 0, 1, 0, "25", 0);
+			commit_cell(book, 0, 2, 0, "15", 0);
+			commit_cell(book, 0, 0, 1, "=SUM(A1:A3)", 0);
+			commit_cell(book, 0, 1, 1, "=MAX(A1:A3)", 0);
+			commit_cell(book, 0, 2, 1, "=IF(B1>40,100,0)", 0);
+			commit_cell(book, 0, 3, 1, "=AVERAGE(A1:A3)", 0);
+			commit_cell(book, 0, 4, 1, "=MIN(A1:A3)", 0);
+			commit_cell(book, 0, 5, 1, "=COUNT(A1:A3)", 0);
+			commit_cell(book, 0, 6, 1, "=ROUND(ABS(-12.346),2)", 0);
+			commit_cell(book, 0, 7, 1, "=AND(1,OR(0,NOT(0)))", 0);
+			commit_cell(book, 0, 8, 1, "=ROUND(PMT(0.05/12,360,100000),2)", 0);
+			commit_cell(book, 0, 9, 1, "=ROUND(FV(0.06,10,0,-1000),2)", 0);
+			commit_cell(book, 0, 10, 1, "=ROUND(PV(0.06,10,0,-1790.85),2)", 0);
+			recalc(book);
 			c1 := getcell(book, 0, 0, 1);
 			c2 := getcell(book, 0, 1, 1);
 			c3 := getcell(book, 0, 2, 1);
-			if(c1 == nil || c1.val.num != 50.0 || c2 == nil || c2.val.num != 25.0 || c3 == nil || c3.val.num != 100.0){
+			c4 := getcell(book, 0, 3, 1);
+			c5 := getcell(book, 0, 4, 1);
+			c6 := getcell(book, 0, 5, 1);
+			c7 := getcell(book, 0, 6, 1);
+			c8 := getcell(book, 0, 7, 1);
+			c9 := getcell(book, 0, 8, 1);
+			c10 := getcell(book, 0, 9, 1);
+			c11 := getcell(book, 0, 10, 1);
+			ok := (c1 != nil && c1.val.num == 50.0) &&
+			      (c2 != nil && c2.val.num == 25.0) &&
+			      (c3 != nil && c3.val.num == 100.0) &&
+			      (c4 != nil && math->fabs(c4.val.num - (50.0/3.0)) < 1e-6) &&
+			      (c5 != nil && c5.val.num == 10.0) &&
+			      (c6 != nil && c6.val.num == 3.0) &&
+			      (c7 != nil && math->fabs(c7.val.num - 12.35) < 1e-6) &&
+			      (c8 != nil && c8.val.num == 1.0) &&
+			      (c9 != nil && math->fabs(c9.val.num - (-536.82)) < 0.02) &&
+			      (c10 != nil && math->fabs(c10.val.num - 1790.85) < 0.02) &&
+			      (c11 != nil && math->fabs(c11.val.num - 1000.0) < 0.05);
+			# Also verify CSV export + reload round-trip
+			csvp := "/tmp/sheet_selftest.csv";
+			cerr := save_csv(book, 0, csvp);
+			if(cerr != nil) ok = 0;
+			(cb, clerr) := load_csv(csvp);
+			if(clerr != nil || cb == nil) ok = 0;
+			else{
+				cc0 := getcell(cb, 0, 0, 0);
+				cc1 := getcell(cb, 0, 0, 1);
+				if(cc0 == nil || cc0.val.num != 10.0 || cc1 == nil || cc1.val.num != 50.0)
+					ok = 0;
+			}
+			sys->remove(csvp);
+			if(!ok){
 				sys->fprint(sys->fildes(2), "wm/sheet: blank-book self-test failed\n");
 				raise "fail:test";
 			}
-			sys->print("wm/sheet: self-test passed (blank workbook + SUM/MAX/IF verified)\n");
+			sys->print("wm/sheet: self-test passed (blank workbook + 11 formulas + CSV round-trip verified)\n");
 			return;
 		}
 		run_selftest(book);
 		return;
 	}
 
-	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	# Start on 'Inputs and quick look outputs' if present, else sheet 0
 	cur_sheet := findsheet(book, "Inputs and quick look outputs");
@@ -3794,14 +4628,61 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					redraw(win, book, cur_sheet, editing, editbuf, 0);
 				}
 			}else if(p.buttons & 1){
-				# Capture scrollbar drag on initial button press
+				# Capture scrollbar / column-divider / cell-range drag on initial button press
 				if(!(lastb & 1)){
-					if(my >= grid_y0 && my < grid_y1 && mx >= grid_x1)
+					if(dlg_mode == 0 && my >= grid_y0 && my < grid_y1 && mx >= grid_x1)
 						drag_mode = 1;
-					else if(my >= grid_y1 && my < tab_y0 && mx < grid_x1)
+					else if(dlg_mode == 0 && my >= grid_y1 && my < tab_y0 && mx < grid_x1)
 						drag_mode = 2;
-					else
+					else if(dlg_mode == 0 && my >= grid_y0 && my < grid_y0 + HDR_H && mx >= r.min.x + ROWH_W && mx < grid_x1){
+						# Check if within 5px of a column header right border
 						drag_mode = 0;
+						x := r.min.x + ROWH_W;
+						for(c := sh.left_c; c < sh.ncols + 5 && x < grid_x1; c++){
+							cw := colwidth(sh, c);
+							if(mx >= x + cw - 5 && mx <= x + cw + 5){
+								now := sys->millisec();
+								if(last_div_click_col == c && now - last_div_click_ms < 400){
+									autofit_col(sh, c);
+									last_div_click_col = -1;
+									redraw(win, book, cur_sheet, editing, editbuf, 1);
+								}else{
+									drag_mode = 3;
+									resize_col = c;
+									resize_start_x = mx;
+									resize_orig_w = cw;
+									last_div_click_col = c;
+									last_div_click_ms = now;
+								}
+								break;
+							}
+							x += cw;
+						}
+					}else if(dlg_mode == 0 && my >= grid_y0 + HDR_H && my < grid_y1 && mx >= r.min.x + ROWH_W && mx < grid_x1){
+						if(editing){
+							commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1);
+							editing = 0;
+						}
+						find_mode = 0;
+						ren_mode = 0;
+						nr := sh.top_r + (my - (grid_y0 + HDR_H)) / ROW_H;
+						x := r.min.x + ROWH_W;
+						nc := sh.left_c;
+						while(nc < sh.ncols + 5){
+							cw := colwidth(sh, nc);
+							if(mx < x + cw) break;
+							x += cw;
+							nc++;
+						}
+						if(nr >= 0) sh.cur_r = nr;
+						if(nc >= 0) sh.cur_c = nc;
+						sel_anc_r = sh.cur_r;
+						sel_anc_c = sh.cur_c;
+						drag_mode = 4;
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else{
+						drag_mode = 0;
+					}
 				}
 				# Coalesce drag pointer events to the latest position
 				released := 0;
@@ -3838,18 +4719,66 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						sh.left_c = frac;
 						redraw(win, book, cur_sheet, editing, editbuf, 0);
 					}
+				}else if(drag_mode == 3 && resize_col >= 0){
+					nw := resize_orig_w + (mx - resize_start_x);
+					set_colwidth(sh, resize_col, nw);
+					redraw(win, book, cur_sheet, editing, editbuf, 1);
+				}else if(drag_mode == 4){
+					nr := sh.top_r + (my - (grid_y0 + HDR_H)) / ROW_H;
+					if(nr < 0) nr = 0;
+					x := r.min.x + ROWH_W;
+					nc := sh.left_c;
+					while(nc < sh.ncols + 5){
+						cw := colwidth(sh, nc);
+						if(mx < x + cw) break;
+						x += cw;
+						nc++;
+					}
+					if(nc < 0) nc = 0;
+					if(nr != sh.cur_r || nc != sh.cur_c){
+						sh.cur_r = nr;
+						sh.cur_c = nc;
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}
 				}else if(!(lastb & 1)){
 					lx := mx - r.min.x;
 					ly := my - r.min.y;
-					# Check Sync 9P / Open / Save toolbar buttons first
-					if(ly < BAR_H && lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
-						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+					# Check Toolbar row (ly < TBAR_H) buttons first
+					if(ly < TBAR_H && lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 						dlg_mode = 0;
 						bar_notice = "Syncing from /mnt/networth & /mnt/spend...";
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
 						spawn sync_9p_worker(0, syncc);
-					}else if(ly < BAR_H && lx >= r_open.min.x && lx < r_open.max.x){
-						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+					}else if(ly < TBAR_H && lx >= r_csv.min.x && lx < r_csv.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+						if(dlg_mode == 3){
+							dlg_mode = 0;
+						}else{
+							dlg_mode = 3;
+							bar_notice = "";
+							dp := default_s9_path(book.filename);
+							dlg_buf = strip_s9(base_of_path(dp));
+							load_dlg_dir(dir_of_path(dp));
+						}
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(ly < TBAR_H && lx >= r_new.min.x && lx < r_new.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+						dlg_mode = 0;
+						find_mode = 0;
+						ren_mode = 0;
+						book = new_blank_book();
+						cur_sheet = 0;
+						sel_anc_r = 0;
+						sel_anc_c = 0;
+						undo_stk = nil;
+						redo_stk = nil;
+						win.settitle("Sheet - untitled.s9");
+						bar_notice = "New blank workbook";
+						emit_event(srv, "load\n");
+						redraw(win, book, cur_sheet, editing, editbuf, 1);
+					}else if(ly < TBAR_H && lx >= r_open.min.x && lx < r_open.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 						if(dlg_mode == 1){
 							dlg_mode = 0;
 						}else{
@@ -3860,8 +4789,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							load_dlg_dir(dir_of_path(dp));
 						}
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(ly < BAR_H && lx >= r_save.min.x && lx < r_save.max.x){
-						if(editing){ commit_edit(book, cur_sheet, editbuf); editing = 0; }
+					}else if(ly < TBAR_H && lx >= r_save.min.x && lx < r_save.max.x){
+						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 						if(dlg_mode == 2){
 							dlg_mode = 0;
 						}else{
@@ -3879,17 +4808,29 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						}else if(lx >= r_dlg_ok.min.x && lx < r_dlg_ok.max.x && ly >= r_dlg_ok.min.y && ly < r_dlg_ok.max.y){
 							p := resolve_dlg_path(dlg_dir, dlg_buf);
 							if(dlg_mode == 2 && len p > 0){
-								if(len p < 3 || p[len p - 3:] != ".s9") p += ".s9";
+								if(len p < 3 || tolower(p[len p - 3:]) != ".s9") p += ".s9";
 								serr := save_s9(book, p);
 								if(serr != nil) bar_notice = "Save error: " + serr;
 								else{ book.filename = p; win.settitle("Sheet - " + p); bar_notice = "Saved " + p; }
+							}else if(dlg_mode == 3 && len p > 0){
+								if(len p < 4 || tolower(p[len p - 4:]) != ".csv") p += ".csv";
+								cerr := save_csv(book, cur_sheet, p);
+								if(cerr != nil) bar_notice = "CSV error: " + cerr;
+								else bar_notice = "Exported " + p;
 							}else if(dlg_mode == 1 && len p > 0){
 								if(!is_sheet_file(p)){
-									bar_notice = "Open only supports .s9 files";
+									bar_notice = "Open supports .s9, .csv, .ods";
 								}else{
-									(nb, lerr) := load_s9(p);
+									(nb, lerr) := load_book(p);
 									if(lerr != nil) bar_notice = "Open error: " + lerr;
-									else{ book = nb; cur_sheet = 0; win.settitle("Sheet - " + p); bar_notice = "Opened " + p; emit_event(srv, "load\n"); }
+									else{
+										book = nb; cur_sheet = 0;
+										sel_anc_r = 0; sel_anc_c = 0;
+										undo_stk = nil; redo_stk = nil;
+										win.settitle("Sheet - " + p);
+										bar_notice = "Opened " + p;
+										emit_event(srv, "load\n");
+									}
 								}
 							}
 							dlg_mode = 0;
@@ -3910,15 +4851,17 @@ init(ctxt: ref Draw->Context, argv: list of string)
 									if(dlg_dir == "/") np = "/" + fe.name;
 									if(fe.is_dir){
 										load_dlg_dir(np);
-									}else if(dlg_mode == 2){
+									}else if(dlg_mode == 2 || dlg_mode == 3){
 										dlg_buf = strip_s9(fe.name);
 									}else{
-										(nb, lerr) := load_s9(np);
+										(nb, lerr) := load_book(np);
 										if(lerr != nil){
 											bar_notice = "Open error: " + lerr;
 										}else{
 											book = nb;
 											cur_sheet = 0;
+											sel_anc_r = 0; sel_anc_c = 0;
+											undo_stk = nil; redo_stk = nil;
 											win.settitle("Sheet - " + np);
 											bar_notice = "Opened " + np;
 											emit_event(srv, "load\n");
@@ -3929,45 +4872,49 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								redraw(win, book, cur_sheet, editing, editbuf, 1);
 							}
 						}
-					}else if(dlg_mode != 0 && ly >= BAR_H){
+					}else if(dlg_mode != 0 && ly >= TBAR_H){
 						dlg_mode = 0;
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
 					}else if(my >= tab_y0){
-						tx := r.min.x + 4;
-						for(si := 0; si < len book.sheets; si++){
-							tw := font.width(book.sheets[si].name) + 18;
-							if(mx >= tx && mx < tx + tw){
-								if(editing){
-									commit_edit(book, cur_sheet, editbuf);
-									editing = 0;
+						if(lx >= r_addsheet.min.x && lx < r_addsheet.max.x && ly >= r_addsheet.min.y && ly < r_addsheet.max.y){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							cur_sheet = add_new_sheet(book);
+							sel_anc_r = 0; sel_anc_c = 0;
+							bar_notice = "Added " + book.sheets[cur_sheet].name;
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else{
+							tx := r.min.x + 8;
+							for(si := 0; si < len book.sheets; si++){
+								tw := hdrfont.width(book.sheets[si].name) + 18;
+								if(mx >= tx && mx < tx + tw){
+									if(editing){
+										commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1);
+										editing = 0;
+									}
+									now := sys->millisec();
+									if(last_tab_click_idx == si && now - last_tab_click_ms < 400){
+										ren_mode = 1;
+										ren_sheet = si;
+										ren_buf = book.sheets[si].name;
+										last_tab_click_idx = -1;
+									}else{
+										last_tab_click_idx = si;
+										last_tab_click_ms = now;
+									}
+									cur_sheet = si;
+									sel_anc_r = book.sheets[si].cur_r;
+									sel_anc_c = book.sheets[si].cur_c;
+									redraw(win, book, cur_sheet, editing, editbuf, 1);
+									break;
 								}
-								cur_sheet = si;
-								redraw(win, book, cur_sheet, editing, editbuf, 1);
-								break;
+								tx += tw + 4;
 							}
-							tx += tw + 3;
 						}
-					}else if(my >= grid_y0 + HDR_H && mx >= r.min.x + ROWH_W){
-						if(editing){
-							commit_edit(book, cur_sheet, editbuf);
-							editing = 0;
-						}
-						nr := sh.top_r + (my - (grid_y0 + HDR_H)) / ROW_H;
-						x := r.min.x + ROWH_W;
-						nc := sh.left_c;
-						while(nc < sh.ncols + 5){
-							cw := colwidth(sh, nc);
-							if(mx < x + cw)
-								break;
-							x += cw;
-							nc++;
-						}
-						if(nr >= 0) sh.cur_r = nr;
-						if(nc >= 0) sh.cur_c = nc;
-						redraw(win, book, cur_sheet, editing, editbuf, 0);
-					}else if(my < grid_y0){
+					}else if(ly >= TBAR_H && ly < BAR_H){
 						if(!editing){
 							editing = 1;
+							find_mode = 0;
+							ren_mode = 0;
 							cl := getcell(book, cur_sheet, sh.cur_r, sh.cur_c);
 							if(cl != nil && len cl.formula > 0){
 								f := cl.formula;
@@ -3978,16 +4925,19 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								editbuf = cl.disp;
 							else
 								editbuf = "";
+							edit_cur = len editbuf;
 							redraw(win, book, cur_sheet, editing, editbuf, 0);
 						}
 					}
 				}
-				if(released)
+				if(released){
 					drag_mode = 0;
-				else
+					resize_col = -1;
+				}else
 					lastb = p.buttons;
 			}else{
 				drag_mode = 0;
+				resize_col = -1;
 				lastb = p.buttons;
 			}
 		}
@@ -4000,7 +4950,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				p := resolve_dlg_path(dlg_dir, dlg_buf);
 				if(dlg_mode == 2){
 					if(len p > 0){
-						if(len p < 3 || p[len p - 3:] != ".s9")
+						if(len p < 3 || tolower(p[len p - 3:]) != ".s9")
 							p += ".s9";
 						serr := save_s9(book, p);
 						if(serr != nil)
@@ -4011,17 +4961,27 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							bar_notice = "Saved " + p;
 						}
 					}
+				}else if(dlg_mode == 3){
+					if(len p > 0){
+						if(len p < 4 || tolower(p[len p - 4:]) != ".csv")
+							p += ".csv";
+						cerr := save_csv(book, cur_sheet, p);
+						if(cerr != nil) bar_notice = "CSV error: " + cerr;
+						else bar_notice = "Exported " + p;
+					}
 				}else if(dlg_mode == 1){
 					if(len p > 0){
 						if(!is_sheet_file(p)){
-							bar_notice = "Open only supports .s9 files";
+							bar_notice = "Open supports .s9, .csv, .ods";
 						}else{
-							(nb, lerr) := load_s9(p);
+							(nb, lerr) := load_book(p);
 							if(lerr != nil)
 								bar_notice = "Open error: " + lerr;
 							else{
 								book = nb;
 								cur_sheet = 0;
+								sel_anc_r = 0; sel_anc_c = 0;
+								undo_stk = nil; redo_stk = nil;
 								win.settitle("Sheet - " + p);
 								bar_notice = "Opened " + p;
 								emit_event(srv, "load\n");
@@ -4051,29 +5011,104 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					redraw(win, book, cur_sheet, editing, editbuf, 1);
 				}
 			}
-		}else if(editing){
-			force := 0;
+		}else if(find_mode){
 			case c {
 			'\n' or '\r' =>
-				commit_edit(book, cur_sheet, editbuf);
+				if(find_next_cell(book, cur_sheet, find_buf)){
+					ensure_visible(win, book.sheets[cur_sheet]);
+					bar_notice = "Found at " + celladdr(book.sheets[cur_sheet].cur_r, book.sheets[cur_sheet].cur_c);
+				}else{
+					bar_notice = "Not found: " + find_buf;
+				}
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			Keyboard->Esc =>
+				find_mode = 0;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			'\b' or 127 =>
+				if(len find_buf > 0)
+					find_buf = find_buf[0:len find_buf - 1];
+				redraw(win, book, cur_sheet, editing, editbuf, 0);
+			21 =>	# Ctrl+U
+				find_buf = "";
+				redraw(win, book, cur_sheet, editing, editbuf, 0);
+			* =>
+				if(c >= 32 && c < 127){
+					find_buf[len find_buf] = c;
+					redraw(win, book, cur_sheet, editing, editbuf, 0);
+				}
+			}
+		}else if(ren_mode){
+			case c {
+			'\n' or '\r' =>
+				nn := trim(ren_buf);
+				if(len nn > 0 && ren_sheet >= 0 && ren_sheet < len book.sheets){
+					book.sheets[ren_sheet].name = nn;
+					bar_notice = "Renamed sheet to " + nn;
+				}
+				ren_mode = 0;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			Keyboard->Esc =>
+				ren_mode = 0;
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			'\b' or 127 =>
+				if(len ren_buf > 0)
+					ren_buf = ren_buf[0:len ren_buf - 1];
+				redraw(win, book, cur_sheet, editing, editbuf, 0);
+			21 =>	# Ctrl+U
+				ren_buf = "";
+				redraw(win, book, cur_sheet, editing, editbuf, 0);
+			* =>
+				if(c >= 32 && c < 127){
+					ren_buf[len ren_buf] = c;
+					redraw(win, book, cur_sheet, editing, editbuf, 0);
+				}
+			}
+		}else if(editing){
+			force := 0;
+			if(edit_cur < 0) edit_cur = 0;
+			if(edit_cur > len editbuf) edit_cur = len editbuf;
+			case c {
+			'\n' or '\r' =>
+				commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1);
 				editing = 0;
 				sh.cur_r++;
+				sel_anc_r = sh.cur_r;
+				sel_anc_c = sh.cur_c;
 				ensure_visible(win, sh);
 				force = 1;
 			Keyboard->Esc =>
 				editing = 0;
+			Keyboard->Left =>
+				if(edit_cur > 0) edit_cur--;
+			Keyboard->Right =>
+				if(edit_cur < len editbuf) edit_cur++;
+			Keyboard->Home =>
+				edit_cur = 0;
+			Keyboard->End =>
+				edit_cur = len editbuf;
 			'\b' =>
-				if(len editbuf > 0)
-					editbuf = editbuf[0:len editbuf - 1];
+				if(edit_cur > 0){
+					editbuf = editbuf[0:edit_cur - 1] + editbuf[edit_cur:];
+					edit_cur--;
+				}
+			Keyboard->Del =>
+				if(edit_cur < len editbuf)
+					editbuf = editbuf[0:edit_cur] + editbuf[edit_cur + 1:];
 			Keyboard->APP | 'c' =>
 				wmclient->snarfput(editbuf);
 			Keyboard->APP | 'v' =>
 				sn := trim(wmclient->snarfget());
-				if(len sn > 0)
-					editbuf += sn;
+				if(len sn > 0){
+					editbuf = editbuf[0:edit_cur] + sn + editbuf[edit_cur:];
+					edit_cur += len sn;
+				}
 			* =>
-				if(c >= 32 && c < 127)
-					editbuf[len editbuf] = c;
+				if(c >= 32 && c < 127){
+					ch := "";
+					ch[0] = c;
+					editbuf = editbuf[0:edit_cur] + ch + editbuf[edit_cur:];
+					edit_cur++;
+				}
 			}
 			redraw(win, book, cur_sheet, editing, editbuf, force);
 		}else{
@@ -4083,7 +5118,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		KbdLoop:
 			for(;;){
 				case c {
-				15 =>	# Ctrl+O -> Open (.s9/.ods)
+				6 =>	# Ctrl+F -> Find
+					find_mode = 1;
+					force = 0;
+					break KbdLoop;
+				15 =>	# Ctrl+O -> Open (.s9/.csv/.ods)
 					dlg_mode = 1;
 					dp := default_s9_path(book.filename);
 					dlg_buf = base_of_path(dp);
@@ -4101,27 +5140,50 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					load_dlg_dir(dir_of_path(dp));
 					force = 1;
 					break KbdLoop;
+				25 =>	# Ctrl+Y -> Redo
+					ns := do_redo(book);
+					if(ns >= 0 && ns < len book.sheets){
+						cur_sheet = ns;
+						ensure_visible(win, book.sheets[cur_sheet]);
+						force = 1;
+					}
+					break KbdLoop;
+				26 =>	# Ctrl+Z -> Undo
+					ns := do_undo(book);
+					if(ns >= 0 && ns < len book.sheets){
+						cur_sheet = ns;
+						ensure_visible(win, book.sheets[cur_sheet]);
+						force = 1;
+					}
+					break KbdLoop;
 				Keyboard->Up =>
 					if(sh.cur_r > 0) sh.cur_r--;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Down =>
 					sh.cur_r++;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Left =>
 					if(sh.cur_c > 0) sh.cur_c--;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Right or '\t' =>
 					sh.cur_c++;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Pgup =>
 					sh.cur_r -= 15;
 					if(sh.cur_r < 0) sh.cur_r = 0;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Pgdown =>
 					sh.cur_r += 15;
+					sel_anc_r = sh.cur_r; sel_anc_c = sh.cur_c;
 					ensure_visible(win, sh);
 				Keyboard->Home =>
 					sh.cur_r = 0; sh.cur_c = 0; sh.top_r = 0; sh.left_c = 0;
+					sel_anc_r = 0; sel_anc_c = 0;
 				'\n' or '\r' =>
 					editing = 1;
 					cl := getcell(book, cur_sheet, sh.cur_r, sh.cur_c);
@@ -4134,20 +5196,24 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						editbuf = cl.disp;
 					else
 						editbuf = "";
+					edit_cur = len editbuf;
 					break KbdLoop;
 				Keyboard->Del or '\b' =>
-					commit_edit(book, cur_sheet, "");
+					(r0, c0, r1, c1) := sel_bounds(sh);
+					for(rr := r0; rr <= r1; rr++)
+						for(cc := c0; cc <= c1; cc++)
+							commit_cell_undo(book, cur_sheet, rr, cc, "", 0);
+					recalc(book);
 					force = 1;
 					break KbdLoop;
 				Keyboard->APP | 'c' =>
-					cl := getcell(book, cur_sheet, sh.cur_r, sh.cur_c);
-					if(cl != nil)
-						wmclient->snarfput(format_plain(cl));
+					wmclient->snarfput(copy_range_tsv(book, cur_sheet));
+					bar_notice = "Copied selection";
 					break KbdLoop;
 				Keyboard->APP | 'v' =>
-					sn := trim(wmclient->snarfget());
-					if(len sn > 0){
-						commit_edit(book, cur_sheet, sn);
+					sn := wmclient->snarfget();
+					if(paste_range_tsv(book, cur_sheet, sn) > 0){
+						bar_notice = "Pasted";
 						force = 1;
 					}
 					break KbdLoop;
@@ -4156,6 +5222,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						editing = 1;
 						editbuf = "";
 						editbuf[0] = c;
+						edit_cur = 1;
 					}
 					break KbdLoop;
 				}
