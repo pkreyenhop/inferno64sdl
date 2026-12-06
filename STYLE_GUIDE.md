@@ -216,7 +216,7 @@ Every `wm` app should support the applicable subset of these bindings and displa
 When building a Tk-based app (like `wm/fire`):
 - Rely on `libtk/colrs.c` defaults (`#f4f4f5` chrome, `#09090b` text, `#2563eb` accent) and explicitly style content frames/canvases `-bg #ffffff`.
 - Use `-font /fonts/vera/vera/vera.14.font` for controls/labels and `verabd.14.font` / `verabd.16.font` for section headers.
-- Prefer `-bd 1 -relief solid` or `-relief flat` over legacy `raised`/`sunken` 2 px borders.
+- Prefer `-bd 1 -relief raised` (buttons) / `-bd 1 -relief groove` (cards) / `-relief flat` (labels) — Inferno Tk does **not** support `-relief solid`, and `libtk` already renders `-bd 1` as crisp 1 px hairline borders.
 - Add `4–8 px` `-padx`/`-pady` breathing room around packed widgets and frames.
 
 ---

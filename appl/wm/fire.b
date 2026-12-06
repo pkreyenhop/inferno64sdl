@@ -406,7 +406,7 @@ tkcfg := array[] of {
 	"frame .hdr -bg #f8fafc -bd 8",
 	"label .hdr.t -text {FIRE Scenario Explorer} -bg #f8fafc -fg #09090b -font " + FONT_BIG,
 	"pack .hdr.t -side left -padx 8",
-	"button .hdr.conn -text {Connect} -bg #2563eb -fg #ffffff -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd connect}",
+	"button .hdr.conn -text {Connect} -bg #2563eb -fg #ffffff -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd connect}",
 	"pack .hdr.conn -side right -padx 6",
 	"pack .hdr -fill x",
 
@@ -416,12 +416,12 @@ tkcfg := array[] of {
 	# Presets bar
 	"frame .pre -bg #f4f4f5 -bd 6",
 	"label .pre.l -text {Presets:} -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
-	"button .pre.b1 -text {Base} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_base}",
-	"button .pre.b2 -text {Conservative} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_cons}",
-	"button .pre.b3 -text {High Infl} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_infl}",
-	"button .pre.b4 -text {Fat FIRE} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_fat}",
-	"button .pre.b5 -text {Lean FIRE} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_lean}",
-	"button .pre.rst -text {Reset} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd reset}",
+	"button .pre.b1 -text {Base} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_base}",
+	"button .pre.b2 -text {Conservative} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_cons}",
+	"button .pre.b3 -text {High Infl} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_infl}",
+	"button .pre.b4 -text {Fat FIRE} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_fat}",
+	"button .pre.b5 -text {Lean FIRE} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_lean}",
+	"button .pre.rst -text {Reset} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd reset}",
 	"pack .pre.l .pre.b1 .pre.b2 .pre.b3 .pre.b4 .pre.b5 .pre.rst -side left -padx 4 -pady 2",
 	"pack .pre -fill x",
 
@@ -459,7 +459,7 @@ tkcfg := array[] of {
 	"pack .in -fill x",
 
 	# Live outputs card
-	"frame .out -bg #f4f4f5 -bd 1 -relief solid",
+	"frame .out -bg #f4f4f5 -bd 1 -relief groove",
 	"frame .out.rg -bg #f4f4f5",
 	"label .out.rg.l -text {Real Stock Market Growth:} -width 240 -anchor w -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
 	"label .out.rg.v -text {-} -width 160 -anchor w -bg #f4f4f5 -fg #2563eb -font " + FONT_UI,
@@ -484,9 +484,9 @@ tkcfg := array[] of {
 	# Sweep buttons + output table
 	"frame .swb -bg #f4f4f5 -bd 6",
 	"label .swb.l -text {Sensitivity Sweep:} -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
-	"button .swb.sp -text {Sweep Spending} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_spend}",
-	"button .swb.gr -text {Sweep Growth} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_growth}",
-	"button .swb.wr -text {Sweep Withdrawal} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_wr}",
+	"button .swb.sp -text {Sweep Spending} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_spend}",
+	"button .swb.gr -text {Sweep Growth} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_growth}",
+	"button .swb.wr -text {Sweep Withdrawal} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_wr}",
 	"pack .swb.l .swb.sp .swb.gr .swb.wr -side left -padx 5 -pady 2",
 	"pack .swb -fill x",
 
