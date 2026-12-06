@@ -243,14 +243,14 @@ Supported cell types in `.s9`: `num`, `pct`, `str`, `fml`, and `empty` (to clear
 MacOSX/arm64/bin/limbo -I module -g -o dis/wm/sheet.dis appl/wm/sheet.b
 ```
 
-### Formula Self-Test (`-t`)
-Running `wm/sheet -t [file.ods]` evaluates every formula cell from scratch and compares its computed result against the cached `office:value` stored in the `.ods` file:
+### Formula & Round-Trip Self-Test (`-t`)
+Running `wm/sheet -t [file.ods|file.csv|file.s9]` evaluates every formula cell from scratch, compares computed results against cached ODS values, and runs full **ODS (2x)**, **CSV**, and **S9** export/re-import round-trip verification (when no default file exists in `/usr/inferno`, it verifies a blank workbook with 11 formula types + CSV/ODS round-trips):
 
 ```sh
 ./start-inferno.sh --shell /dis/sh.dis -c "wm/sheet -t; echo halt > /dev/sysctl"
 ```
 
-On the reference 5-sheet financial planning workbook, this verifies **1,157 numeric formulas with 0 mismatches**.
+On the reference 5-sheet financial planning workbook, this verifies **1,157 numeric formulas (0 mismatches)** plus **1,576 cells across 5 sheets (0 mismatches)** in both 2x ODS and S9 round-trips and 26 cells (0 mismatches) in CSV round-trip.
 
 ---
 
@@ -271,6 +271,6 @@ On the reference 5-sheet financial planning workbook, this verifies **1,157 nume
 ---
 
 ## Scope & Limitations
-- **Persistence**: Saves and loads native plain-text `.s9` workbooks via `/mnt/sheet/ctl` (`save`/`load`) and CLI; `.ods` write-back is not implemented.
-- **Focused function set**: Only the OpenFormula functions listed above are implemented (unknown functions return `#NAME?`).
-- **Minimal styling**: Uses clean uniform typography, grid lines, and column widths tuned for readability rather than full ODF style/chart rendering.
+- **Persistence**: Saves and opens native plain-text `.s9` workbooks; **Import** and **Export** support `.ods` (full multi-sheet ODF 1.2 ZIP archives with formulas, cached values, and named ranges) and `.csv` (active sheet).
+- **Focused function set**: Supports the OpenFormula functions listed above (`SUM`, `AVERAGE`/`AVG`, `MIN`, `MAX`, `COUNT`, `ABS`, `ROUND`, `IF`, `AND`, `OR`, `NOT`, `TRUE`, `FALSE`, `ISBLANK`, `IFNA`, `PMT`, `FV`, `PV`, `MATCH`, `INDEX`; unknown functions return `#NAME?`).
+- **Clean typography**: Uses Neutral Modern Light styling, content-aware automatic column sizing (with drag-resize and double-click auto-fit), and strips unsupported emoji/symbol glyphs from displayed text rather than full ODF style/chart rendering.

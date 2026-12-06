@@ -13,25 +13,51 @@ sheet \- native Limbo ODS/.s9 spreadsheet with 9P/Styx filesystem
 ] [
 .I file.ods
 |
+.I file.csv
+|
 .I file.s9
 ]
 .SH DESCRIPTION
 .I Sheet
-is a native Limbo OpenDocument Spreadsheet
-.RB ( .ods )
-and plain-text
+is a native Limbo spreadsheet application supporting plain-text
 .B .s9
-workbook viewer and formula evaluator.
-It supports multi-sheet tabs, named ranges, formula evaluation
+workbooks (Open/Save) as well as OpenDocument Spreadsheet
+.RB ( .ods )
+and
+.B .csv
+files (Import/Export).
+When launched without an existing default workbook, it starts cleanly with a blank
+.B Sheet1
+workbook.
+It supports multi-sheet tabs (add/rename), named ranges, formula evaluation
 .RB ( SUM ,
+.BR AVERAGE ,
+.BR MIN ,
 .BR MAX ,
+.BR COUNT ,
+.BR ABS ,
+.BR ROUND ,
 .BR IF ,
+.BR AND ,
+.BR OR ,
+.BR NOT ,
 .BR ISBLANK ,
 .BR TRUE ,
+.BR FALSE ,
+.BR IFNA ,
+.BR PMT ,
+.BR FV ,
+.BR PV ,
 .BR MATCH ,
-.BR INDEX ,
-.BR IFNA ),
-interactive editing, incremental scroll blitting, and automatic 9P sync with
+.BR INDEX ),
+interactive editing with formula-bar cursor navigation, range selection with live
+.BR Count/Sum/Avg ,
+TSV clipboard copy/paste, Undo/Redo
+.RB ( Ctrl+Z / Ctrl+Y ),
+inline Find
+.RB ( Ctrl+F ),
+content-aware automatic column sizing (drag-resize & double-click auto-fit),
+incremental scroll blitting, and automatic 9P sync with
 .IR wm-networth (1),
 .IR wm-property (1),
 and
@@ -52,7 +78,7 @@ Options:
 Run in headless 9P server mode without a GUI window.
 .TP
 .B -t
-Evaluate every formula from scratch and verify against cached ODS values.
+Evaluate every formula from scratch, verify against cached ODS values, and run ODS/CSV/S9 export and re-import round-trip tests.
 .TP
 .B -m \fImountpt\fP
 Mount the synthetic filesystem at
