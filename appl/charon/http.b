@@ -565,6 +565,8 @@ getdata(nc: ref Netconn, bs: ref ByteSource): int
 		closeconn(nc);
 		if(n < 0)
 			bs.err = sys->sprint("%r");
+	}else if((nc.tstate&THTTP_1_0) && bs.hdr != nil && bs.hdr.length >= 0 && bs.edata + n >= bs.hdr.length){
+		closeconn(nc);
 	}
 #else
 #sys->write(sys->fildes(1), buf[:n], n);

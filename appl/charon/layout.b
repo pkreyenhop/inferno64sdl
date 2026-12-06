@@ -274,6 +274,7 @@ layout(f: ref Frame, bsmain: ref ByteSource, linkclick: int) : array of byte
 	l := Lay.new(f.cr.dx(), Aleft, f.marginw, di.background);
 	f.layout = l;
 	anyanim := 0;
+	need_relayout := 0;
 	if(hdr.mtype == CU->TextHtml || hdr.mtype == CU->TextPlain || hdr.mtype == CU->TextGemini) {
 		itsrc := ItemSource.new(bsmain, f, hdr.mtype);
 		sources = Sources.new(ref Source.Shtml(bsmain, 0, itsrc));
@@ -412,7 +413,7 @@ layout(f: ref Frame, bsmain: ref ByteSource, linkclick: int) : array of byte
 							}
 						}
 						if(s.ci.mims[0] == mim)
-							haveimage(f, s.ci, s.itl);
+							need_relayout |= haveimage(f, s.ci, s.itl);
 						if(bs.eof && bs.lim == bs.edata)
 							(CU->imcache).add(s.ci);
 					}
@@ -428,6 +429,12 @@ layout(f: ref Frame, bsmain: ref ByteSource, linkclick: int) : array of byte
 			src.bs = nil;
 			sources.done(src);
 		}
+	}
+	if(need_relayout){
+		relayout(f, f.layout, f.layout.targetwidth, f.layout.just);
+		fixframegeom(f);
+		f.dirty(f.totalr);
+		drawall(f);
 	}
 	if(anyanim && (CU->config).imagelvl > CU->ImgNoAnim)
 		spawn animproc(f);
@@ -581,7 +588,7 @@ fixframegeom(f: ref Frame)
 # The items its within f are Iimage items,
 # and its image, ci, now has at least a ci.mims[0], which may be partially
 # or fully filled.
-haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item)
+haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item): int
 {
 	if(dbgev)
 		CU->event("HAVEIMAGE", 0);
@@ -592,6 +599,7 @@ haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item)
 	im.repl = 1;
 	im.clipr = Rect((-16rFFFFFFF, -16r3FFFFFFF), (16r3FFFFFFF, 16r3FFFFFFF));
 	dorelayout := 0;
+	visible := 0;
 	for( ; itl != nil; itl = tl itl) {
 		it := hd itl;
 		pick i := it {
@@ -613,6 +621,8 @@ haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item)
 						f.layout.flags |= Lchanged;
 						markchanges(loc);
 						dorelayout = 1;
+						if(loc.pos.y <= f.viewr.max.y + 400)
+							visible = 1;
 						# Floats are assumed to be premeasured, so if there
 						# are any floats in the loc list, remeasure them
 						for(k := loc.n-1; k > 0; k--) {
@@ -630,6 +640,8 @@ haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item)
 							}
 						}
 					}
+				}else{
+					visible = 1;
 				}
 			}
 			if(dbg > 1) {
@@ -639,13 +651,20 @@ haveimage(f: ref Frame, ci: ref CImage, itl: list of ref Item)
 		}
 	}
 	if(dorelayout) {
-		relayout(f, f.layout, f.layout.targetwidth, f.layout.just);
-		fixframegeom(f);
+		if(visible){
+			relayout(f, f.layout, f.layout.targetwidth, f.layout.just);
+			fixframegeom(f);
+			f.dirty(f.totalr);
+			drawall(f);
+			dorelayout = 0;
+		}
+	}else if(visible){
+		f.dirty(f.totalr);
+		drawall(f);
 	}
-	f.dirty(f.totalr);
-	drawall(f);
 	if(dbgev)
 		CU->event("HAVEIMAGE_END", 0);
+	return dorelayout;
 }
 # For first layout of subelements, such as table cells.
 # After this, content items will be dispersed throughout resulting lay.
