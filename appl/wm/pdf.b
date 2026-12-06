@@ -271,8 +271,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))

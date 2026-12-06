@@ -171,6 +171,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
 			kill_child();
+			win.wmctl("exit");
 			exit;
 		}
 		oldimg := win.image;

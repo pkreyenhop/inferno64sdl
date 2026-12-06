@@ -1644,8 +1644,10 @@ handle_wheel(win: ref Window, screen_pt: Point, dir: int)
 
 handle_key(win: ref Window, k: int)
 {
-	if(k == 17)
+	if(k == 17){
+		win.wmctl("exit");
 		exit;
+	}
 
 	if(store_focus){
 		if(k == Keyboard->Esc){
@@ -1714,6 +1716,7 @@ handle_key(win: ref Window, k: int)
 		wrap_w = 0;
 		redraw(win);
 	'q' or 'Q' or 17 =>
+		win.wmctl("exit");
 		exit;
 	}
 }
