@@ -23,7 +23,13 @@ watches
 .B /mnt/sheet/event
 to stay automatically synchronized whenever
 .I sheet
-recalculates or syncs 9P peers, and exposes its own synthetic filesystem at
+recalculates, switches scenarios (via the
+.I sheet
+Scenario Manager,
+.BR Ctrl+] ,
+or
+.BR "/mnt/sheet/ctl" ),
+or syncs 9P peers, and exposes its own synthetic filesystem at
 .BR /mnt/fire .
 .PP
 The

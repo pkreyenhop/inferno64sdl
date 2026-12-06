@@ -85,6 +85,146 @@ Mount the synthetic filesystem at
 .I mountpt
 instead of
 .BR /mnt/sheet .
+.SH SCENARIOS
+.I Sheet
+provides a Lotus Improv / Quantrix-style
+.B Scenario
+dimension that lets you model alternative plans (such as selling one property
+before another, working an extra year, or stopping earned income now) on top of
+a single shared set of formulas without duplicating sheets.
+.SS "How Scenarios Work"
+.IP \(bu 3
+.B Base (Scenario 0)
+holds the canonical workbook structure, labels, and all
+.BR formulas .
+.IP \(bu 3
+Each additional scenario
+.RB ( 1..N )
+stores only a sparse list of input cell overrides
+.RB ( sheet ,
+.BR row ,
+.BR col
+\(-> value).
+.IP \(bu 3
+Switching scenarios restores any previous Base values, applies the target
+scenario's overrides, and recalculates the entire workbook immediately.
+.IP \(bu 3
+Editing a
+.B value
+(number, percentage, string, or blank) while a non-Base scenario is active
+records an override for that scenario only.
+Overridden cells are highlighted in the grid with a soft amber tint and an amber
+top-right corner marker so differences from Base are always visible.
+.IP \(bu 3
+Editing a
+.B formula
+(starting with
+.BR = )
+always updates the shared
+.B Base
+formula and removes any cell override, ensuring formulas never drift between
+scenarios.
+.IP \(bu 3
+Pressing
+.B Ctrl+R
+reverts the currently selected cell or range back to its Base value by removing
+the active scenario's override.
+.SS "Managing Scenarios in the GUI"
+Click the
+.B "Scen: Base"
+pill in the top toolbar or press
+.B Ctrl+P
+to open the
+.BR "Scenario Manager" :
+.TP
+.B "Click a scenario"
+Immediately switches to that scenario and recalculates the workbook.
+.TP
+.B "+ New"
+Creates a new empty scenario branched from Base; type a name and press
+.BR Enter .
+.TP
+.B Clone
+Creates a new scenario initialized with a copy of the currently active
+scenario's overrides (useful for testing small variations of an existing plan).
+.TP
+.B Rename
+Renames the active non-Base scenario.
+.TP
+.B Delete
+Deletes the active non-Base scenario (switches back to Base first).
+.TP
+.B Compare
+Opens the side-by-side
+.BR "Scenario Comparison Matrix" .
+.PP
+Outside the modal, press
+.B Ctrl+]
+at any time to cycle through all scenarios in order and watch numbers (and
+.IR wm-fire (1)
+if running) update live.
+.SS "Side-by-Side Comparison Matrix"
+When a workbook has two or more scenarios, a
+.B Compare
+pill appears in the toolbar (or click
+.B Compare
+in the Scenario Manager).
+.I Sheet
+evaluates every scenario in one pass and displays a full-pane matrix:
+.IP \(bu 3
+.B Columns:
+.B Base
+followed by each scenario.
+.IP \(bu 3
+.B "INPUTS (SCENARIO OVERRIDES):"
+every cell overridden in at least one scenario, labeled by its named range or
+adjacent row label.
+.IP \(bu 3
+.B "KEY OUTPUTS & NAMED RANGES:"
+all Quick Look Outputs and workbook Named Ranges evaluated under each scenario.
+.PP
+Values that differ from Base are highlighted in blue.
+Click any scenario column header to activate that scenario and return to the
+grid; press
+.B Esc
+or click
+.B Grid
+to return without switching.
+.SS "Persistence (.s9 Format)"
+Native
+.B .s9
+workbooks preserve Base and all scenarios cleanly, even when saved while viewing
+a non-Base scenario.
+Each scenario and its sparse overrides are stored as tab-separated records:
+.EX
+scenario	1	Sell WLG First
+override	1	2!K5	0
+override	1	2!E5	850000
+scenario	2	Sell Dunedin First
+override	2	2!M5	0
+override	2	2!E5	420000
+.EE
+Exporting to
+.B .ods
+or
+.B .csv
+writes the currently active scenario's evaluated state.
+.SS "Shell & 9P Integration"
+Scenarios can be inspected and switched from the shell or scripts via
+.BR /mnt/sheet :
+.EX
+cat /mnt/sheet/scenarios
+echo 'scenario Sell WLG First' > /mnt/sheet/ctl
+cat /mnt/sheet/sheets/1/val/C20
+echo 'scenario 0' > /mnt/sheet/ctl
+.EE
+Switching scenarios emits
+.B recalc
+on
+.BR /mnt/sheet/event ,
+so a connected
+.IR wm-fire (1)
+window refreshes automatically.
 .SH FILES
 .TF /mnt/sheet/names/*
 .TP
@@ -99,7 +239,11 @@ Control file
 .BR "load \fIpath\fP" ).
 .TP
 .B /mnt/sheet/scenarios
-Lists workbook scenarios (`idx`, active `*`, override count, name).
+Lists workbook scenarios
+.RB ( idx ,
+active
+.BR * ,
+override count, name).
 .TP
 .B /mnt/sheet/event
 Blocking change-notification stream watched by
