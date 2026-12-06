@@ -1467,6 +1467,77 @@ format_int_commas(n: big): string
 	return out;
 }
 
+is_vera_glyph(c: int): int
+{
+	if(c >= 16r0020 && c <= 16r007e) return 1;
+	if(c >= 16r00a0 && c <= 16r00ff) return 1;
+	if(c == 16r0106 || c == 16r0107 || c == 16r010c || c == 16r010d ||
+	   c == 16r0111 || c == 16r011e || c == 16r011f || c == 16r0130 ||
+	   c == 16r0131 || c == 16r0141 || c == 16r0142 || c == 16r0152 ||
+	   c == 16r0153 || (c >= 16r015e && c <= 16r0161) || c == 16r0178 ||
+	   c == 16r017d || c == 16r017e || c == 16r0192 || c == 16r02c6 ||
+	   c == 16r02c7 || (c >= 16r02d8 && c <= 16r02dd) || c == 16r03a9 ||
+	   c == 16r03c0)
+		return 1;
+	if(c == 16r2013 || c == 16r2014 || (c >= 16r2018 && c <= 16r201a) ||
+	   (c >= 16r201c && c <= 16r201e) || (c >= 16r2020 && c <= 16r2022) ||
+	   c == 16r2026 || c == 16r2030 || c == 16r2039 || c == 16r203a ||
+	   c == 16r20ac || c == 16r2122)
+		return 1;
+	if(c == 16r2202 || c == 16r2206 || c == 16r220f || c == 16r2211 ||
+	   c == 16r2212 || c == 16r2215 || c == 16r2219 || c == 16r221a ||
+	   c == 16r221e || c == 16r222b || c == 16r2248 || c == 16r2260 ||
+	   c == 16r2264 || c == 16r2265 || c == 16r25ca ||
+	   c == 16rfb01 || c == 16rfb02)
+		return 1;
+	return 0;
+}
+
+clean_glyphs(s: string): string
+{
+	n := len s;
+	if(n == 0)
+		return s;
+	# Fast path: check if all chars are already clean ASCII
+	dirty := 0;
+	for(i := 0; i < n; i++){
+		c := s[i];
+		if(c < 16r0020 || c > 16r007e){
+			if(!is_vera_glyph(c)){
+				dirty = 1;
+				break;
+			}
+		}
+	}
+	if(!dirty)
+		return s;
+
+	orig_lead_sp := (s[0] == ' ');
+	out := "";
+	for(i = 0; i < n; i++){
+		c := s[i];
+		if(c == '\t' || c == '\n' || c == '\r'){
+			out[len out] = ' ';
+		}else if(c == 16r2192){
+			out += "->";
+		}else if(c == 16r2190){
+			out += "<-";
+		}else if(is_vera_glyph(c)){
+			out[len out] = c;
+		}
+		# Drop unsupported glyphs (emoji/UTFerror 0xFFFD, variation selectors, ZWJ, etc.)
+	}
+	# If stripping leading emoji left leading spaces, trim them
+	if(!orig_lead_sp){
+		k := 0;
+		while(k < len out && out[k] == ' ')
+			k++;
+		if(k > 0)
+			out = out[k:];
+	}
+	return out;
+}
+
 format_cell(cell: ref Cell): string
 {
 	if(cell == nil)
@@ -1476,7 +1547,7 @@ format_cell(cell: ref Cell): string
 	VEMPTY =>
 		return "";
 	VSTR =>
-		return v.s;
+		return clean_glyphs(v.s);
 	VNA =>
 		return "#N/A";
 	VERR =>
@@ -2304,7 +2375,7 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	}else{
 		if(cell != nil){
 			if(len cell.formula > 0)
-				bartext = cell.formula;
+				bartext = clean_glyphs(cell.formula);
 			else
 				bartext = cell.disp;
 		}
