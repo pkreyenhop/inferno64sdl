@@ -1657,9 +1657,10 @@ UndoOp: adt {
 	sidx, r, c: int;
 	old_raw, new_raw: string;
 };
-r_new, r_import, r_open, r_save, r_csv, r_syncspend, r_addsheet: Rect;
-r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list: Rect;
-dlg_mode := 0;		# 0=none, 1=open (.s9), 2=save (.s9), 3=export (.csv), 4=import (.ods/.csv)
+r_new, r_import, r_open, r_save, r_export, r_syncspend, r_addsheet: Rect;
+r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list, r_dlg_ods, r_dlg_csv: Rect;
+dlg_mode := 0;		# 0=none, 1=open (.s9), 2=save (.s9), 3=export (.ods/.csv), 4=import (.ods/.csv)
+export_fmt := 0;	# 0=.ods, 1=.csv
 dlg_buf := "";
 dlg_dir := "/usr/inferno";
 dlg_ents: array of ref FileEnt;
@@ -2168,10 +2169,8 @@ is_csv_file(name: string): int
 
 dlg_match_file(name: string): int
 {
-	if(dlg_mode == 4)
+	if(dlg_mode == 4 || dlg_mode == 3)
 		return is_import_file(name);
-	if(dlg_mode == 3)
-		return is_csv_file(name);
 	return is_s9_file(name);
 }
 
@@ -2236,12 +2235,20 @@ base_of_path(p: string): string
 	return p;
 }
 
+strip_ext(name: string): string
+{
+	ln := tolower(name);
+	n := len ln;
+	if(n >= 3 && ln[n-3:] == ".s9")
+		return name[0:n-3];
+	if(n >= 4 && (ln[n-4:] == ".ods" || ln[n-4:] == ".csv"))
+		return name[0:n-4];
+	return name;
+}
+
 strip_s9(name: string): string
 {
-	n := len name;
-	if(n >= 3 && (name[n-3:] == ".s9" || name[n-3:] == ".S9"))
-		return name[0:n-3];
-	return name;
+	return strip_ext(name);
 }
 
 resolve_dlg_path(dir, name: string): string
@@ -2282,7 +2289,7 @@ draw_open_picker(img: ref Image, w, h: int)
 	if(dlg_mode == 2)
 		title = "Save Workbook As (.s9)";
 	else if(dlg_mode == 3)
-		title = "Export Active Sheet as CSV (.csv)";
+		title = "Export Workbook (.ods / .csv)";
 	else if(dlg_mode == 4)
 		title = "Import Workbook (.ods / .csv)";
 	img.text((px + 12, py + 10), c_tabact, (0, 0), uifont, title);
@@ -2333,9 +2340,11 @@ draw_open_picker(img: ref Image, w, h: int)
 		in_x1 -= ext_w;
 		img.text((in_x1 + 6, ly1 + 12), c_text, (0, 0), uifont, ".s9");
 	}else if(dlg_mode == 3){
-		ext_w := uifont.width(".csv") + 8;
-		in_x1 -= ext_w;
-		img.text((in_x1 + 6, ly1 + 12), c_text, (0, 0), uifont, ".csv");
+		csv_w := hdrfont.width(".csv") + 18;
+		ods_w := hdrfont.width(".ods") + 18;
+		r_dlg_csv = draw_bar_btn(img, in_x1 - csv_w, ly1 + 9, ".csv", export_fmt == 1);
+		r_dlg_ods = draw_bar_btn(img, r_dlg_csv.min.x - 4 - ods_w, ly1 + 9, ".ods", export_fmt == 0);
+		in_x1 = r_dlg_ods.min.x - 8;
 	}
 	in_r := Rect((in_x, ly1 + 7), (in_x1, ly1 + 35));
 	img.draw(in_r, c_tabact, nil, (0, 0));
@@ -2374,17 +2383,17 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	sw := hdrfont.width("Save") + 18;
 	ow := hdrfont.width("Open") + 18;
 	iw := hdrfont.width("Import") + 18;
+	ew := hdrfont.width("Export") + 18;
 	nw := hdrfont.width("New") + 18;
-	cw := hdrfont.width("CSV") + 18;
 	spw := hdrfont.width("Sync 9P") + 18;
 	save_st := 2;
 	if(dlg_mode == 2) save_st = 1;
 	r_save      = draw_bar_btn(img, w - 8 - sw, by, "Save", save_st);
 	r_open      = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
-	r_import    = draw_bar_btn(img, r_open.min.x - 6 - iw, by, "Import", dlg_mode == 4);
+	r_export    = draw_bar_btn(img, r_open.min.x - 6 - ew, by, "Export", dlg_mode == 3);
+	r_import    = draw_bar_btn(img, r_export.min.x - 6 - iw, by, "Import", dlg_mode == 4);
 	r_new       = draw_bar_btn(img, r_import.min.x - 6 - nw, by, "New", 0);
-	r_csv       = draw_bar_btn(img, r_new.min.x - 6 - cw, by, "CSV", dlg_mode == 3);
-	r_syncspend = draw_bar_btn(img, r_csv.min.x - 6 - spw, by, "Sync 9P", 0);
+	r_syncspend = draw_bar_btn(img, r_new.min.x - 6 - spw, by, "Sync 9P", 0);
 
 	title := base_of_path(b.filename);
 	if(title == "") title = "untitled.s9";
@@ -2437,7 +2446,8 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	}else if(dlg_mode == 2){
 		bartext = "Save (.s9): " + dlg_buf + "|.s9";
 	}else if(dlg_mode == 3){
-		bartext = "Export (.csv): " + dlg_buf + "|.csv";
+		if(export_fmt == 1) bartext = "Export (.csv): " + dlg_buf + "|.csv";
+		else bartext = "Export (.ods): " + dlg_buf + "|.ods";
 	}else if(dlg_mode == 4){
 		bartext = "Import (.ods/.csv): " + dlg_buf + "|";
 	}else if(editing){
@@ -3259,6 +3269,249 @@ save_csv(b: ref Book, sidx: int, path: string): string
 	}
 	raw := array of byte out;
 	if(sys->write(fd, raw, len raw) != len raw)
+		return sys->sprint("write error: %r");
+	return nil;
+}
+
+xml_esc(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		case c {
+		'&' => out += "&amp;";
+		'<' => out += "&lt;";
+		'>' => out += "&gt;";
+		'"' => out += "&quot;";
+		'\'' => out += "&apos;";
+		* => out[len out] = c;
+		}
+	}
+	return out;
+}
+
+crc32_bytes(data: array of byte): int
+{
+	crc := int 16rffffffff;
+	poly := int 16redb88320;
+	for(i := 0; i < len data; i++){
+		crc ^= int data[i];
+		for(b := 0; b < 8; b++){
+			if(crc & 1)
+				crc = ((crc >> 1) & 16r7fffffff) ^ poly;
+			else
+				crc = (crc >> 1) & 16r7fffffff;
+		}
+	}
+	return ~crc;
+}
+
+zip_put16(buf: array of byte, off, v: int)
+{
+	buf[off]   = byte (v & 16rff);
+	buf[off+1] = byte ((v >> 8) & 16rff);
+}
+
+zip_put32(buf: array of byte, off, v: int)
+{
+	buf[off]   = byte (v & 16rff);
+	buf[off+1] = byte ((v >> 8) & 16rff);
+	buf[off+2] = byte ((v >> 16) & 16rff);
+	buf[off+3] = byte ((v >> 24) & 16rff);
+}
+
+ods_content_xml(b: ref Book): string
+{
+	out := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
+	out += "<office:document-content xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" ";
+	out += "xmlns:table=\"urn:oasis:names:tc:opendocument:xmlns:table:1.0\" ";
+	out += "xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" ";
+	out += "xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\" office:version=\"1.2\">\n";
+	out += "<office:body><office:spreadsheet>\n";
+
+	for(si := 0; si < len b.sheets; si++){
+		sh := b.sheets[si];
+		out += "<table:table table:name=\"" + xml_esc(sh.name) + "\">\n";
+		maxr := -1;
+		for(r := 0; r < sh.nrows && r < len sh.rows; r++){
+			row := sh.rows[r];
+			if(row == nil) continue;
+			for(c := 0; c < len row; c++){
+				cl := row[c];
+				if(cl != nil && (len cl.formula > 0 || len cl.disp > 0 || cl.vtype != ""))
+					maxr = r;
+			}
+		}
+		for(r = 0; r <= maxr; r++){
+			out += "<table:table-row>";
+			row := sh.rows[r];
+			if(row != nil){
+				lastc := -1;
+				for(c := 0; c < len row; c++){
+					cl := row[c];
+					if(cl != nil && (len cl.formula > 0 || len cl.disp > 0 || cl.vtype != ""))
+						lastc = c;
+				}
+				empty_run := 0;
+				for(c = 0; c <= lastc; c++){
+					cl := row[c];
+					isempty := (cl == nil || (len cl.formula == 0 && len cl.disp == 0 && cl.vtype == ""));
+					if(isempty){
+						empty_run++;
+						continue;
+					}
+					if(empty_run > 0){
+						if(empty_run == 1) out += "<table:table-cell/>";
+						else out += sys->sprint("<table:table-cell table:number-columns-repeated=\"%d\"/>", empty_run);
+						empty_run = 0;
+					}
+					attrs := "";
+					if(len cl.formula > 0){
+						f := cl.formula;
+						if(len f >= 4 && f[0:4] == "of:=")
+							attrs += " table:formula=\"" + xml_esc(f) + "\"";
+						else if(len f >= 1 && f[0] == '=')
+							attrs += " table:formula=\"of:=" + xml_esc(f[1:]) + "\"";
+						else
+							attrs += " table:formula=\"of:=" + xml_esc(f) + "\"";
+					}
+					if(cl.vtype == "percentage"){
+						nv := cl.raw_num;
+						if(len cl.formula > 0 && cl.val.kind == VNUM) nv = cl.val.num;
+						attrs += sys->sprint(" office:value-type=\"percentage\" office:value=\"%.15g\"", nv);
+					}else if(cl.vtype == "float" || cl.val.kind == VNUM){
+						nv := cl.raw_num;
+						if(len cl.formula > 0 && cl.val.kind == VNUM) nv = cl.val.num;
+						attrs += sys->sprint(" office:value-type=\"float\" office:value=\"%.15g\"", nv);
+					}else{
+						attrs += " office:value-type=\"string\"";
+					}
+					txt := format_plain(cl);
+					out += "<table:table-cell" + attrs + "><text:p>" + xml_esc(txt) + "</text:p></table:table-cell>";
+				}
+			}
+			out += "</table:table-row>\n";
+		}
+		out += "</table:table>\n";
+	}
+
+	if(b.names != nil){
+		out += "<table:named-expressions>\n";
+		for(nl := b.names; nl != nil; nl = tl nl){
+			nr := hd nl;
+			if(nr.sheetidx >= 0 && nr.sheetidx < len b.sheets){
+				sn := b.sheets[nr.sheetidx].name;
+				addr := sys->sprint("$'%s'.$%s$%d", sn, colname(nr.col), nr.row + 1);
+				out += "<table:named-range table:name=\"" + xml_esc(nr.name) + "\" table:cell-range-address=\"" + xml_esc(addr) + "\"/>\n";
+			}
+		}
+		out += "</table:named-expressions>\n";
+	}
+
+	out += "</office:spreadsheet></office:body>\n</office:document-content>\n";
+	return out;
+}
+
+save_ods(b: ref Book, path: string): string
+{
+	fd := sys->create(path, Sys->OWRITE, 8r666);
+	if(fd == nil)
+		return sys->sprint("cannot create %s: %r", path);
+
+	names := array[] of {
+		"mimetype",
+		"META-INF/manifest.xml",
+		"styles.xml",
+		"content.xml"
+	};
+	manifest := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+		"<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" manifest:version=\"1.2\">\n" +
+		"  <manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"application/vnd.oasis.opendocument.spreadsheet\"/>\n" +
+		"  <manifest:file-entry manifest:full-path=\"content.xml\" manifest:media-type=\"text/xml\"/>\n" +
+		"  <manifest:file-entry manifest:full-path=\"styles.xml\" manifest:media-type=\"text/xml\"/>\n" +
+		"</manifest:manifest>\n";
+	styles := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+		"<office:document-styles xmlns:office=\"urn:oasis:names:tc:opendocument:xmlns:office:1.0\" office:version=\"1.2\"/>\n";
+	payloads := array[] of {
+		array of byte "application/vnd.oasis.opendocument.spreadsheet",
+		array of byte manifest,
+		array of byte styles,
+		array of byte ods_content_xml(b)
+	};
+
+	nfiles := len names;
+	offsets := array[nfiles] of int;
+	crcs := array[nfiles] of int;
+	off := 0;
+
+	# Write local file headers + stored payloads
+	for(i := 0; i < nfiles; i++){
+		nb := array of byte names[i];
+		db := payloads[i];
+		crc := crc32_bytes(db);
+		offsets[i] = off;
+		crcs[i] = crc;
+		lh := array[30 + len nb] of byte;
+		zip_put32(lh, 0, int 16r04034b50);	# Local file header signature
+		zip_put16(lh, 4, 20);			# Version needed
+		zip_put16(lh, 6, 0);			# Flags
+		zip_put16(lh, 8, 0);			# Method: stored (0)
+		zip_put16(lh, 10, 0);			# Mod time
+		zip_put16(lh, 12, 0);			# Mod date
+		zip_put32(lh, 14, crc);			# CRC-32
+		zip_put32(lh, 18, len db);		# Compressed size
+		zip_put32(lh, 22, len db);		# Uncompressed size
+		zip_put16(lh, 26, len nb);		# Filename length
+		zip_put16(lh, 28, 0);			# Extra length
+		lh[30:] = nb;
+		if(sys->write(fd, lh, len lh) != len lh)
+			return sys->sprint("write error: %r");
+		if(len db > 0 && sys->write(fd, db, len db) != len db)
+			return sys->sprint("write error: %r");
+		off += len lh + len db;
+	}
+
+	# Write Central Directory
+	cd_start := off;
+	cd_size := 0;
+	for(i = 0; i < nfiles; i++){
+		nb := array of byte names[i];
+		db := payloads[i];
+		ch := array[46 + len nb] of byte;
+		zip_put32(ch, 0, int 16r02014b50);	# Central dir header signature
+		zip_put16(ch, 4, 20);			# Version made by
+		zip_put16(ch, 6, 20);			# Version needed
+		zip_put16(ch, 8, 0);			# Flags
+		zip_put16(ch, 10, 0);			# Method: stored
+		zip_put16(ch, 12, 0);			# Mod time
+		zip_put16(ch, 14, 0);			# Mod date
+		zip_put32(ch, 16, crcs[i]);		# CRC-32
+		zip_put32(ch, 20, len db);		# Compressed size
+		zip_put32(ch, 24, len db);		# Uncompressed size
+		zip_put16(ch, 28, len nb);		# Filename length
+		zip_put16(ch, 30, 0);			# Extra length
+		zip_put16(ch, 32, 0);			# Comment length
+		zip_put16(ch, 34, 0);			# Disk number
+		zip_put16(ch, 36, 0);			# Internal attrs
+		zip_put32(ch, 38, 0);			# External attrs
+		zip_put32(ch, 42, offsets[i]);		# Local header offset
+		ch[46:] = nb;
+		if(sys->write(fd, ch, len ch) != len ch)
+			return sys->sprint("write error: %r");
+		cd_size += len ch;
+	}
+
+	# Write End of Central Directory (EOCD)
+	eocd := array[22] of byte;
+	zip_put32(eocd, 0, int 16r06054b50);		# EOCD signature
+	zip_put16(eocd, 4, 0);				# Disk number
+	zip_put16(eocd, 6, 0);				# CD start disk
+	zip_put16(eocd, 8, nfiles);			# Entries on disk
+	zip_put16(eocd, 10, nfiles);			# Total entries
+	zip_put32(eocd, 12, cd_size);			# CD size
+	zip_put32(eocd, 16, cd_start);			# CD offset
+	zip_put16(eocd, 20, 0);				# Comment length
+	if(sys->write(fd, eocd, len eocd) != len eocd)
 		return sys->sprint("write error: %r");
 	return nil;
 }
@@ -4624,7 +4877,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			      (c9 != nil && math->fabs(c9.val.num - (-536.82)) < 0.02) &&
 			      (c10 != nil && math->fabs(c10.val.num - 1790.85) < 0.02) &&
 			      (c11 != nil && math->fabs(c11.val.num - 1000.0) < 0.05);
-			# Also verify CSV export + reload round-trip
+			# Also verify CSV and ODS export + reload round-trips
 			csvp := "/tmp/sheet_selftest.csv";
 			cerr := save_csv(book, 0, csvp);
 			if(cerr != nil) ok = 0;
@@ -4637,11 +4890,26 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					ok = 0;
 			}
 			sys->remove(csvp);
+			odsp := "/tmp/sheet_selftest.ods";
+			oerr := save_ods(book, odsp);
+			if(oerr != nil) ok = 0;
+			(ob, olerr) := load_ods(odsp);
+			if(olerr != nil || ob == nil) ok = 0;
+			else{
+				recalc(ob);
+				oc0 := getcell(ob, 0, 0, 0);
+				oc1 := getcell(ob, 0, 0, 1);
+				oc9 := getcell(ob, 0, 8, 1);
+				if(oc0 == nil || oc0.val.num != 10.0 || oc1 == nil || oc1.val.num != 50.0 ||
+				   oc9 == nil || math->fabs(oc9.val.num - (-536.82)) >= 0.02)
+					ok = 0;
+			}
+			sys->remove(odsp);
 			if(!ok){
 				sys->fprint(sys->fildes(2), "wm/sheet: blank-book self-test failed\n");
 				raise "fail:test";
 			}
-			sys->print("wm/sheet: self-test passed (blank workbook + 11 formulas + CSV round-trip verified)\n");
+			sys->print("wm/sheet: self-test passed (blank workbook + 11 formulas + CSV/ODS round-trip verified)\n");
 			return;
 		}
 		run_selftest(book);
@@ -4894,7 +5162,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						bar_notice = "Syncing from /mnt/networth & /mnt/spend...";
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
 						spawn sync_9p_worker(0, syncc);
-					}else if(ly < TBAR_H && lx >= r_csv.min.x && lx < r_csv.max.x){
+					}else if(ly < TBAR_H && lx >= r_export.min.x && lx < r_export.max.x){
 						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 						if(dlg_mode == 3){
 							dlg_mode = 0;
@@ -4958,7 +5226,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						}
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
 					}else if(dlg_mode != 0 && lx >= r_dlg_box.min.x && lx < r_dlg_box.max.x && ly >= r_dlg_box.min.y && ly < r_dlg_box.max.y){
-						if(lx >= r_dlg_cancel.min.x && lx < r_dlg_cancel.max.x && ly >= r_dlg_cancel.min.y && ly < r_dlg_cancel.max.y){
+						if(dlg_mode == 3 && lx >= r_dlg_ods.min.x && lx < r_dlg_ods.max.x && ly >= r_dlg_ods.min.y && ly < r_dlg_ods.max.y){
+							export_fmt = 0;
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(dlg_mode == 3 && lx >= r_dlg_csv.min.x && lx < r_dlg_csv.max.x && ly >= r_dlg_csv.min.y && ly < r_dlg_csv.max.y){
+							export_fmt = 1;
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_dlg_cancel.min.x && lx < r_dlg_cancel.max.x && ly >= r_dlg_cancel.min.y && ly < r_dlg_cancel.max.y){
 							dlg_mode = 0;
 							redraw(win, book, cur_sheet, editing, editbuf, 1);
 						}else if(lx >= r_dlg_ok.min.x && lx < r_dlg_ok.max.x && ly >= r_dlg_ok.min.y && ly < r_dlg_ok.max.y){
@@ -4969,10 +5243,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 								if(serr != nil) bar_notice = "Save error: " + serr;
 								else{ book.filename = p; win.settitle("Sheet - " + p); bar_notice = "Saved " + p; }
 							}else if(dlg_mode == 3 && len p > 0){
-								if(len p < 4 || tolower(p[len p - 4:]) != ".csv") p += ".csv";
-								cerr := save_csv(book, cur_sheet, p);
-								if(cerr != nil) bar_notice = "CSV error: " + cerr;
-								else bar_notice = "Exported " + p;
+								lp := tolower(p);
+								as_csv := (export_fmt == 1);
+								if(len lp >= 4 && lp[len lp - 4:] == ".csv") as_csv = 1;
+								else if(len lp >= 4 && lp[len lp - 4:] == ".ods") as_csv = 0;
+								if(as_csv){
+									if(len lp < 4 || lp[len lp - 4:] != ".csv") p += ".csv";
+									cerr := save_csv(book, cur_sheet, p);
+									if(cerr != nil) bar_notice = "Export error: " + cerr;
+									else bar_notice = "Exported " + p;
+								}else{
+									if(len lp < 4 || lp[len lp - 4:] != ".ods") p += ".ods";
+									oerr := save_ods(book, p);
+									if(oerr != nil) bar_notice = "Export error: " + oerr;
+									else bar_notice = "Exported " + p;
+								}
 							}else if(dlg_mode == 1 && len p > 0){
 								if(!is_s9_file(p)){
 									bar_notice = "Open supports .s9 files (use Import for .ods/.csv)";
@@ -5024,6 +5309,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 										load_dlg_dir(np);
 									}else if(dlg_mode == 2 || dlg_mode == 3){
 										dlg_buf = strip_s9(fe.name);
+										if(dlg_mode == 3){
+											if(is_csv_file(fe.name)) export_fmt = 1;
+											else export_fmt = 0;
+										}
 									}else{
 										(nb, lerr) := load_book(np);
 										if(lerr != nil){
@@ -5136,11 +5425,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					}
 				}else if(dlg_mode == 3){
 					if(len p > 0){
-						if(len p < 4 || tolower(p[len p - 4:]) != ".csv")
-							p += ".csv";
-						cerr := save_csv(book, cur_sheet, p);
-						if(cerr != nil) bar_notice = "CSV error: " + cerr;
-						else bar_notice = "Exported " + p;
+						lp := tolower(p);
+						as_csv := (export_fmt == 1);
+						if(len lp >= 4 && lp[len lp - 4:] == ".csv") as_csv = 1;
+						else if(len lp >= 4 && lp[len lp - 4:] == ".ods") as_csv = 0;
+						if(as_csv){
+							if(len lp < 4 || lp[len lp - 4:] != ".csv") p += ".csv";
+							cerr := save_csv(book, cur_sheet, p);
+							if(cerr != nil) bar_notice = "Export error: " + cerr;
+							else bar_notice = "Exported " + p;
+						}else{
+							if(len lp < 4 || lp[len lp - 4:] != ".ods") p += ".ods";
+							oerr := save_ods(book, p);
+							if(oerr != nil) bar_notice = "Export error: " + oerr;
+							else bar_notice = "Exported " + p;
+						}
 					}
 				}else if(dlg_mode == 1){
 					if(len p > 0){

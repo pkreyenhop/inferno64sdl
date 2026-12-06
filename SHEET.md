@@ -44,7 +44,7 @@ wm/sheet -t [file.ods]              # Headless CLI formula verification
 | **Copy / paste (TSV)** | `Cmd/Alt+C` copies the selected range as TSV to `/dev/snarf`; `Cmd/Alt+V` pastes TSV starting at the active cell |
 | **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` |
 | **Find in sheet** | `Ctrl+F` opens the inline find bar (`Enter` jumps to next match, `Esc` closes) |
-| **New / Open / Import / Save / CSV** | Top toolbar buttons: **New** (blank workbook), **Open** (`Ctrl+O`, native `.s9`), **Import** (`.ods` / `.csv`), **Save** (`Ctrl+S`, native `.s9`), and **CSV** (exports active sheet as `.csv`) |
+| **New / Import / Export / Open / Save** | Top toolbar buttons: **New** (blank workbook), **Import** (`.ods` / `.csv`), **Export** (`.ods` full workbook or `.csv` active sheet), **Open** (`Ctrl+O`, native `.s9`), and **Save** (`Ctrl+S`, native `.s9`) |
 | **Sync Finance 9P peers** | Click **Sync 9P** in the top bar (also runs automatically on startup; pulls `/mnt/networth` `Playground!E4:G4`, `/mnt/property` `Playground!K5`, and `/mnt/spend` `annual_spend` + `Spending` tab) |
 
 ### Input Value Parsing on Edit
