@@ -171,6 +171,7 @@ SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 MacOSX/arm64/bin/emu \
 | String concatenation | `"$a/$b"` | `$a^/^$b` |
 
 ### Related Docs
+- [STYLE_GUIDE.md](STYLE_GUIDE.md) — Neutral Modern Light color palette, Vera typography, layout grid, components, and usability standards for `wm` apps.
 - [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved loopback ports, and the Six Golden Rules for Finance apps.
 - [SHEET.md](SHEET.md) — `wm/sheet` formula engine and `/mnt/sheet` 9P protocol.
 - [APPS.md](APPS.md) — Catalog of all included applications and `!App` bundles.

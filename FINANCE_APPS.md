@@ -113,7 +113,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 ## 3. Step-by-Step Checklist for Adding a New Finance App
 
 1. **Create the Limbo source** at `appl/wm/<app>.b`:
-   - Follow Rules 1–6 above.
+   - Follow Rules 1–6 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
    - Support `-t` CLI self-test (`wm/<app> -t`) to verify math, serialization, and parsing headlessly.
    - Pick the next unused loopback port range (`19960–19969`, etc.) and `/tmp/<app>.addr`.
 2. **Register in `appl/wm/mkfile`**:
