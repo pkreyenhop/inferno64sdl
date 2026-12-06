@@ -30,7 +30,7 @@ Inferno represents services, devices, network interfaces, and application state 
   - **Automatic session persistence (`/usr/inferno/lib/wmsession`)**: automatically remembers open apps, exact window positions/sizes, and z-order across **Restart** and **Exit / reopen**.
 - **Pre-configured desktop (`lib/wmsetup`)**:
   - Restores your last session from `/usr/inferno/lib/wmsession` (or opens **Acme** and **Shell** on first boot)
-  - **Charon** browser (with TLS 1.3, HTML 4.01, and Gemini protocol support)
+  - **Charon** browser (Neutral Modern Light UI, Bitstream Vera `12–20 pt` page fonts, TLS 1.3, Gemini, Smart Omnibox with auto-HTTPS & DuckDuckGo Lite search, one-click Reader Mode, native **GitHub** & **Wikipedia** renderers, Bookmarks, HTML5 `#id` section jumping, `Ctrl+F` find-in-page, hover URL preview, and `/mnt/charon` 9P control reused by `wm/hn` & `wm/reddit`)
   - **Workspace Browser (`wm/browser` / `Apps/!Files`)**, **Filer**, **Brutus** markdown editor, **Pinboard**, and RISC OS-style `!App` bundles in `Apps/`
   - **Restart** and **Exit** options in the starter menu for in-place restarts and clean shutdown (`echo halt > /dev/sysctl`)
 
@@ -149,6 +149,7 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
+| `appl/charon/{gui,layout,http,github,wiki,lex,build,charon}.b` | Modernized Charon browser (Vera typography, Smart Omnibox, Reader Mode, native GitHub & Wikipedia renderers, HTML5 `#id` jumps, `Ctrl+F`, `/mnt/charon` 9P control) |
 | `appl/wm/browser.b`, `Apps/!Files/` | NeXTSTEP Miller-columns Workspace Browser (`wm/browser`) with Shelf, Inspector, and live preview |
 | `appl/wm/bsh.b`, `Apps/!Bsh/` | Native GUI shell (`wm/bsh`) with `Up`/`Down` history, child REPL history, and `Tab` completion |
 | `appl/wm/led.b`, `Apps/!Led/` | Lightweight Zed-inspired Limbo IDE (`wm/led`) with syntax highlighting, file tree, and compiler |

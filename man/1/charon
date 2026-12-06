@@ -380,6 +380,71 @@ The default start page.
 .TP
 .B /services/webget/help.html
 The default help page.
+.TP
+.B /usr/inferno/lib/bookmarks.html
+Saved bookmarks written by the toolbar
+.B Save
+button and opened via
+.BR Marks .
+.TP
+.B /mnt/charon/{url,ctl}
+Synthetic 9P/Styx control filesystem exposed over loopback TCP
+.RB ( 19960\-19969 ,
+address published in
+.BR /tmp/charon.addr ).
+Writing
+.B "go \fIurl\fP"
+(or a bare URL),
+.BR reload ,
+.BR back ,
+.BR fwd ,
+or
+.B home
+to
+.B ctl
+controls the running window; reading
+.B url
+returns the current URL.
+.SH "INFERNO64SDL ENHANCEMENTS"
+.I Charon
+in
+.B inferno64sdl
+adds Neutral Modern Light toolbar/status styling, Bitstream Vera
+(12\-20 pt) page typography, a Smart Omnibox (auto-prepending
+.B https://
+for bare domains and searching DuckDuckGo Lite for queries), one-click
+.B Reader
+mode (via
+.IR httpget (2)),
+native transport-level renderers for
+.B github.com
+(repos, trees, blobs, issues, user profiles) and
+.B *.wikipedia.org
+(clean articles, TOC, search), HTML5 block/
+.B id=
+fragment support, deferred off-screen image relayouts, and
+.B -t
+CLI self-test.
+.PP
+Keyboard shortcuts:
+.B Ctrl-L
+focus URL bar,
+.B Ctrl-F
+find in page,
+.B Ctrl-R
+reload,
+.B Ctrl-Q
+quit,
+.B Cmd/Alt+C/V
+copy/paste URL,
+.BR Space / Backspace
+(or
+.BR j / k / g / G )
+scroll,
+.BR [ / ]
+or
+.B Alt+Left/Right
+Back/Forward.
 .SH SOURCE
 .TF /appl/lib/ecmascript/
 .TP

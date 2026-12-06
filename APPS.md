@@ -71,7 +71,7 @@ All built-in `wm/*` applications below share the Neutral Modern Light UI theme (
 | **Acme** | `Apps/!Acme` | `acme` | Plan 9 / Inferno programmer's editor & shell environment with mouse chording, host clipboard (`Cmd/Alt+C` / `Cmd/Alt+V`), and automatic `/mnt/sheet` mounting. |
 | **Edit** | `Apps/!Edit` | `wm/edit` | Lightweight GUI text editor. |
 | **Vixen** | `Apps/!Vixen` | `wm/vixen` | Vi-style modal text editor inside `wm`. |
-| **Charon** | `Apps/!Web` | `charon` | Native Limbo web browser with TLS 1.3, HTML 4.01, and Gemini protocol support. |
+| **Charon** | `Apps/!Web` | `charon` | Native Limbo Web & Gemini browser with Neutral Modern Light UI, Bitstream Vera `12–20 pt` page fonts, TLS 1.3, Smart Omnibox (auto-HTTPS + DuckDuckGo Lite search), one-click **Reader Mode**, native **GitHub** & **Wikipedia** renderers, Bookmarks (`/usr/inferno/lib/bookmarks.html`), HTML5 `#id` section jumps, `Ctrl+F` find-in-page, hover URL preview, deferred off-screen image relayouts, and `/mnt/charon` 9P control (`19960–19969`, `/tmp/charon.addr`) reused by `wm/hn` and `wm/reddit`. |
 | **Filer** | `Apps/!Filer` | `wm/dir` / `wm/filer` | Classic Inferno graphical file & directory browser with `!App` bundle launching. |
 | **Manual** | `Apps/!Manual` | `wm/man` | Graphical Inferno manual page browser. |
 | **Mail** | `Apps/!Mail` | `wm/readmail` | Inferno email reader. |
