@@ -4,10 +4,12 @@ include "common.m";
 include "transport.m";
 include "date.m";
 include "github.m";
+include "wiki.m";
 
 #D: Date;
 tls: Tls;
 gh: CharonGithub;
+wk: CharonWiki;
 
 # local copies from CU
 sys: Sys;
@@ -32,7 +34,7 @@ BLOCKSIZE:	con 1460;
 # MAXREDIR:	con 10;
 
 # tstate bits
-THTTP_1_0, TPersist, TProxy, TSSL, TGitHub: con (1<<iota);
+THTTP_1_0, TPersist, TProxy, TSSL, TGitHub, TWiki: con (1<<iota);
 
 # Header fields (in order: general, request, response, entity)
 HCacheControl, HConnection, HDate, HPragma, HTransferEncoding,
@@ -245,6 +247,17 @@ connect(nc: ref Netconn, bs: ref ByteSource)
 			nc.state = CU->NCgethdr;
 			return;
 		}
+		if(wk == nil){
+			wk = load CharonWiki CharonWiki->PATH;
+			if(wk != nil)
+				wk->init();
+		}
+		if(wk != nil && wk->is_wiki_page(nc.host, bs.req.url.path, bs.req.url.query)){
+			nc.tstate |= TWiki;
+			nc.connected = 1;
+			nc.state = CU->NCgethdr;
+			return;
+		}
 	}
 	dialhost := nc.host;
 	dialport := string nc.port;
@@ -370,7 +383,7 @@ activefd(nc: ref Netconn) : ref Sys->FD
 
 writereq(nc: ref Netconn, bs: ref ByteSource)
 {
-	if(nc.tstate & TGitHub)
+	if(nc.tstate & (TGitHub | TWiki))
 		return;
 	#
 	# Prepare the request
@@ -445,10 +458,15 @@ writereq(nc: ref Netconn, bs: ref ByteSource)
 
 gethdr(nc: ref Netconn, bs: ref ByteSource)
 {
-	if(nc.tstate & TGitHub){
-		(body, gerr) := gh->render(bs.req.url.path);
+	if(nc.tstate & (TGitHub | TWiki)){
+		body: array of byte;
+		gerr: string;
+		if(nc.tstate & TGitHub)
+			(body, gerr) = gh->render(bs.req.url.path);
+		else
+			(body, gerr) = wk->render(nc.host, bs.req.url.path, bs.req.url.query);
 		if(gerr != nil || body == nil){
-			if(gerr == nil) gerr = "GitHub render failed";
+			if(gerr == nil) gerr = "render failed";
 			bs.err = gerr;
 			closeconn(nc);
 			return;
@@ -535,7 +553,7 @@ getdata(nc: ref Netconn, bs: ref ByteSource): int
 		nc.tbuf = nc.tbuf[n:];
 		return n;
 	}
-	if(nc.tstate & TGitHub){
+	if(nc.tstate & (TGitHub | TWiki)){
 		closeconn(nc);
 		return 0;
 	}

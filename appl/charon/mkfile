@@ -18,6 +18,7 @@ TARG=\
 	layout.dis\
 	lex.dis\
 	url.dis\
+	wiki.dis\
 
 ICONS=\
 	bookmark.bit\
@@ -60,6 +61,7 @@ MODULES=\
 	rgb.inc\
 	ycbcr.inc\
 	url.m\
+	wiki.m\
 
 SYSMODULES=\
 	bufio.m\
