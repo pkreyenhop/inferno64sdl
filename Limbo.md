@@ -102,6 +102,11 @@ start_daemon(done: chan of int)
 ### Cleanly unblock `sys->listen()` before exiting (prevents `panic: cclose`)
 On macOS `emu`, killing a process via `killgrp` while it is blocked in `sys->listen(ac)` triggers `panic: cclose`. Always self-dial your own bound TCP address and wait for the listener proc to return before calling `win.wmctl("exit")`. See [FINANCE_APPS.md](FINANCE_APPS.md) Rule 3 for the exact shutdown pattern.
 
+### Never send `Tmsg.Clunk` / `Tmsg.Flush` from `styx_loop` to the main GUI goroutine (prevents close deadlocks)
+When an app exposes a 9P/Styx filesystem with a blocking `event` file:
+1. Always store `(srv: ref Styxserver, msg: ref Tmsg.Read)` per waiter and reply on **`w.srv`** (never on the local pipe `srv`, or TCP client replies will collide on `#|/data1` with `mnt: mismatch ... T120 R117`).
+2. Handle `Read`, `Flush`, `Clunk`, `Drop` (EOF), and `Emit` in a **dedicated `ev_loop` goroutine** separate from the main GUI goroutine. If `styx_loop` sends `Clunk`/`Flush` synchronously to the main goroutine's `reqc`, calling `sys->unmount()` on close will deadlock waiting for `Rclunk`. See [FINANCE_APPS.md](FINANCE_APPS.md) Rule 7.
+
 ---
 
 ## 3. GUI (`Draw` / `Wmclient` / `Tk`) Tips
@@ -127,6 +132,9 @@ Allocate an off-screen `bufimg := display.newimage(Rect((0,0), (w,h)), win.image
 
 ### Coalesce rapid wheel & drag events
 Mouse-wheel bursts and slider drags can queue dozens of pointer events. Drain consecutive events of the same type inside the handler and redraw **once** at the end.
+
+### Inferno Tk `-relief` values (no `solid`!)
+Inferno Tk only accepts `raised`, `sunken`, `flat`, `ridge`, and `groove` for `-relief`. Passing `-relief solid` (valid in Tcl/Tk on Linux/macOS) fails in Inferno Tk with `!bad value`, preventing the widget from being created and causing subsequent `pack` commands to fail with `!bad window path`. Use `-bd 1 -relief raised` for buttons and `-bd 1 -relief groove` for frames.
 
 ---
 
@@ -172,6 +180,6 @@ SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 MacOSX/arm64/bin/emu \
 
 ### Related Docs
 - [STYLE_GUIDE.md](STYLE_GUIDE.md) — Neutral Modern Light color palette, Vera typography, layout grid, components, and usability standards for `wm` apps.
-- [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved loopback ports, and the Six Golden Rules for Finance apps.
+- [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved loopback ports, and the Seven Golden Rules for Finance apps.
 - [SHEET.md](SHEET.md) — `wm/sheet` formula engine and `/mnt/sheet` 9P protocol.
 - [APPS.md](APPS.md) — Catalog of all included applications and `!App` bundles.

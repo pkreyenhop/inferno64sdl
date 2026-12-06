@@ -240,5 +240,5 @@ Before adding a new `wm` app to `lib/wmsetup` and `Apps/`:
 
 ### Related Guides
 - [Limbo.md](Limbo.md) — Limbo language snags, `pctl`/`wmclient` gotchas, `Httpget`, and Inferno `sh` tips.
-- [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved ports, and the Six Golden Rules.
+- [FINANCE_APPS.md](FINANCE_APPS.md) — 9P/Styx mesh architecture, reserved ports, and the Seven Golden Rules.
 - [APPS.md](APPS.md) — Complete catalog of applications and `!App` bundle structure.

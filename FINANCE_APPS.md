@@ -37,9 +37,9 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 ---
 
-## 2. The Six Golden Rules (Preventing Crashes & Hangs)
+## 2. The Seven Golden Rules (Preventing Crashes & Hangs)
 
-Every crash or hang we encountered while building the Finance suite came from violating one of these six Inferno64 rules. Follow all six in every new app:
+Every crash or hang we encountered while building the Finance suite came from violating one of these seven Inferno64 rules. Follow all seven in every new app:
 
 ### Rule 1 — Always call `sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil)` in `init()`
 - **`NEWPGRP`** gives the app its own process group. Without it, `win.wmctl("exit")` (`killgrp`) kills the launching shell (`bsh` / `wm/sh`) and leaves orphan white windows.
@@ -108,12 +108,17 @@ Every crash or hang we encountered while building the Finance suite came from vi
       ly := p.xy.y - win.image.r.min.y;
   ```
 
+### Rule 7 — Manage blocking `/mnt/<app>/event` waiters in a dedicated `ev_loop` goroutine (prevents `mnt: mismatch` and close deadlocks)
+- **Per-client `Styxserver` routing**: A Finance app runs one `styx_loop` for the local pipe (`#|/data1`) and one `styx_loop` per loopback TCP client (`tsrv`). Always store `(srv: ref Styxserver, msg: ref Tmsg.Read)` for every blocked `event` reader and reply on **`w.srv`**, never on the local pipe `srv`. Replying to a TCP client's tag on the local pipe triggers `mnt: mismatch from #|/data1 ... T120 R117` and `[Styxservers] Broken: "write on closed pipe"`.
+- **Never send `Tmsg.Clunk` / `Tmsg.Flush` synchronously to the main GUI goroutine**: On close, the main goroutine leaves its `alt` loop and calls `sys->unmount(nil, mountpt)`, which sends `Tclunk` on the local pipe and blocks until `Rclunk` returns. If `styx_loop` tries to send `Clunk`/`Flush` to `reqc` (read only by the main goroutine), the app **deadlocks permanently on close**.
+- **Pattern** (see `ev_loop` in `appl/wm/sheet.b` and `fire_ev_loop` in `appl/wm/fire.b`): Spawn a tiny dedicated `ev_loop` goroutine that owns `waiters` and `queue` and handles `Read`, `Flush`, `Clunk`, `Drop` (EOF), `Emit`, and `Close`. Because `ev_loop` never calls `sys->unmount()` or UI code, `styx_loop` can always clear flushed/clunked waiters without ever deadlocking with shutdown.
+
 ---
 
 ## 3. Step-by-Step Checklist for Adding a New Finance App
 
 1. **Create the Limbo source** at `appl/wm/<app>.b`:
-   - Follow Rules 1–6 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
+   - Follow Rules 1–7 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
    - Support `-t` CLI self-test (`wm/<app> -t`) to verify math, serialization, and parsing headlessly.
    - Pick the next unused loopback port range (`19960–19969`, etc.) and `/tmp/<app>.addr`.
 2. **Register in `appl/wm/mkfile`**:
