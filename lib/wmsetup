@@ -88,8 +88,8 @@ menu Reddit			{wmapp /Apps/!Reddit}
 menu PDF			{wmapp /Apps/!Pdf}
 menu EPUB			{wmapp /Apps/!EPub}
 menu Manual			{wmapp /Apps/!Manual}
-menu Apps			{wmrun wm/filer /Apps}
-menu Files			{if {ftest -d $home} {wmapp /Apps/!Filer $home} {wmapp /Apps/!Filer /}}
+menu Apps			{wmapp /Apps/!Files /Apps}
+menu Files			{if {ftest -d $home} {wmapp /Apps/!Files $home} {wmapp /Apps/!Files /}}
 menu ''	''
 menu System			'Debugger'		{wmapp /Apps/!Debugger}
 menu System			'Module manager'	{wmapp /Apps/!DisManager}
