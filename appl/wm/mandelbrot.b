@@ -5,7 +5,7 @@ include "sys.m";
 
 include "draw.m";
 	draw: Draw;
-	Display, Image, Point, Rect: import draw;
+	Display, Image, Font, Point, Rect: import draw;
 
 include "tk.m";
 include "wmclient.m";
@@ -18,6 +18,10 @@ Mandelbrot: module
 };
 
 MAXITER := 128;
+STAT_H: con 26;
+
+f_sm: ref Font;
+c_barbg, c_border, c_body, c_muted: ref Image;
 
 # Palette of 256 RGB triplets (768 bytes)
 palette: array of byte;
@@ -48,7 +52,7 @@ render(win: ref Window, cx, cy, span: real, maxiter: int)
 
 	r := win.image.r;
 	w := r.dx();
-	h := r.dy();
+	h := r.dy() - STAT_H;
 	if(w <= 0 || h <= 0)
 		return;
 
@@ -94,15 +98,36 @@ render(win: ref Window, cx, cy, span: real, maxiter: int)
 		tmp.writepixels(Rect((0, py), (w, py + 1)), row);
 	}
 
-	img.draw(r, tmp, nil, (0, 0));
+	img.draw(Rect(r.min, (r.max.x, r.min.y + h)), tmp, nil, (0, 0));
+	# Status bar (Neutral Modern Light)
+	sy := r.min.y + h;
+	img.draw(Rect((r.min.x, sy), r.max), c_barbg, nil, (0, 0));
+	img.draw(Rect((r.min.x, sy), (r.max.x, sy + 1)), c_border, nil, (0, 0));
+	if(f_sm != nil){
+		ty := sy + (STAT_H - f_sm.height) / 2;
+		info := sys->sprint("Center (%.5f, %.5f)  Span %.4g  Iter %d", cx, cy, span, maxiter);
+		img.text((r.min.x + 10, ty), c_body, (0, 0), f_sm, info);
+		hint := "L/R Click: Zoom  +/-: Iter  R: Reset  Q: Quit";
+		hw := f_sm.width(hint);
+		if(r.min.x + 10 + f_sm.width(info) + 16 < r.max.x - 10 - hw)
+			img.text((r.max.x - 10 - hw, ty), c_muted, (0, 0), f_sm, hint);
+	}
 	win.display.image.flush(Draw->Flushnow);
 }
 
-init(ctxt: ref Draw->Context, nil: list of string)
+init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
+
+	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
+		makepalette();
+		if(len palette != 768)
+			raise "fail:palette";
+		sys->print("wm/mandelbrot: self-test passed (256-entry RGB palette)\n");
+		return;
+	}
 
 	sys->pctl(Sys->NEWPGRP, nil);
 	wmclient->init();
@@ -117,7 +142,15 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	makepalette();
 
 	win := wmclient->window(ctxt, "Mandelbrot", Wmclient->Appl);
-	win.reshape(Rect((0, 0), (640, 480)));
+	f_sm = Font.open(win.display, "/fonts/vera/vera/vera.12.font");
+	if(f_sm == nil)
+		f_sm = Font.open(win.display, "/fonts/pelm/unicode.8.font");
+	c_barbg  = win.display.color(int 16rf4f4f5ff);
+	c_border = win.display.color(int 16rd4d4d8ff);
+	c_body   = win.display.color(int 16r27272aff);
+	c_muted  = win.display.color(int 16r71717aff);
+
+	win.reshape(Rect((0, 0), (720, 520)));
 	win.onscreen("place");
 	win.startinput("kbd" :: "ptr" :: nil);
 
@@ -132,17 +165,21 @@ init(ctxt: ref Draw->Context, nil: list of string)
 	for(;;) alt{
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
+		if(ctl == "exit"){
+			win.wmctl("exit");
+			exit;
+		}
 		win.wmctl(ctl);
 		if(ctl != nil && (ctl[0] == '!' || (len ctl >= 4 && ctl[0:4] == "size")))
 			render(win, cx, cy, span, maxiter);
 
 	p := <-win.ctxt.ptr =>
-		if(!win.pointer(*p)){
+		if(!win.pointer(*p) && win.image != nil){
 			if(p.buttons != 0 && lastb == 0){
 				r := win.image.r;
 				w := r.dx();
-				h := r.dy();
-				if(w > 0 && h > 0){
+				h := r.dy() - STAT_H;
+				if(w > 0 && h > 0 && p.xy.y < r.min.y + h){
 					aspect := real h / real w;
 					mx := real (p.xy.x - r.min.x) / real w;
 					my := real (p.xy.y - r.min.y) / real h;
@@ -160,7 +197,8 @@ init(ctxt: ref Draw->Context, nil: list of string)
 
 	c := <-win.ctxt.kbd =>
 		case c {
-		'q' or 'Q' =>
+		'q' or 'Q' or 17 =>
+			win.wmctl("exit");
 			exit;
 		'r' or 'R' =>
 			cx = -0.5;

@@ -130,6 +130,7 @@ keys: array of ref KeyDef;
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 	math = load Math Math->PATH;
 	if(math == nil){
 		sys->fprint(sys->fildes(2), "hp12c: cannot load math\n");
@@ -176,8 +177,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))
@@ -1112,7 +1115,10 @@ handle_click(win: ref Window, screen_pt: Point)
 
 handle_key(win: ref Window, k: int)
 {
-	if(k == 17) exit;
+	if(k == 17){
+		win.wmctl("exit");
+		exit;
+	}
 	if(k == Keyboard->Esc){
 		shift = SH_NONE; prm_mode = PRM_NONE; msg_override = "";
 		redraw(win); return;
@@ -1148,7 +1154,9 @@ handle_key(win: ref Window, k: int)
 	'e' or 'E' => exec_op("EEX");
 	'w' or 'W' => exec_op("X<>Y");
 	'd' or 'D' => exec_op("RDN");
-	'q' or 'Q' => exit;
+	'q' or 'Q' =>
+		win.wmctl("exit");
+		exit;
 	}
 	redraw(win);
 }

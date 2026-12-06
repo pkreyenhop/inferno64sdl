@@ -102,6 +102,7 @@ r_b9, r_b13, r_b19, r_mode, r_pass, r_undo, r_score, r_new: Rect;
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	# Check -t CLI self-test
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
@@ -143,8 +144,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))

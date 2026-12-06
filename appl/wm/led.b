@@ -172,6 +172,7 @@ type_list := array[] of {
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 	draw = load Draw Draw->PATH;
 	wmclient = load Wmclient Wmclient->PATH;
 	readdir = load Readdir Readdir->PATH;

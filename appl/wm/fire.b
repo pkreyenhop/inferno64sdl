@@ -50,9 +50,9 @@ last_p2_1 := "";
 last_p1_all := "";
 last_p2_all := "";
 
-FONT_UI:   con "/fonts/vera/vera/vera.18.font";
-FONT_BIG:  con "/fonts/vera/verabd/verabd.20.font";
-FONT_MONO: con "/fonts/vera/veramono/veramono.18.font";
+FONT_UI:   con "/fonts/vera/vera/vera.14.font";
+FONT_BIG:  con "/fonts/vera/verabd/verabd.18.font";
+FONT_MONO: con "/fonts/vera/veramono/veramono.14.font";
 
 # Original values captured on connect for Reset
 orig_growth := 10.0;
@@ -185,7 +185,7 @@ start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
 	if(connecting)
 		return;
 	connecting = 1;
-	cmd(top, ".st configure -text {Connecting to /mnt/sheet...} -fg #1e40af");
+	cmd(top, ".st configure -text {Connecting to /mnt/sheet...} -fg #2563eb");
 	cmd(top, "update");
 	spawn connect_worker(force, connc);
 }
@@ -213,15 +213,15 @@ sync_sliders(top: ref Tk->Toplevel)
 color_for_outcome(s: string): string
 {
 	if(s == "Never run out")
-		return "#0a7a2f";
-	return "#b3261e";
+		return "#15803d";
+	return "#dc2626";
 }
 
 refresh_outputs(top: ref Tk->Toplevel)
 {
 	if(!connected){
 		msg := "Not connected — open Sheet, then click Connect";
-		cmd(top, ".st configure -text {" + msg + "} -fg #b91c1c");
+		cmd(top, ".st configure -text {" + msg + "} -fg #dc2626");
 		cmd(top, "update");
 		return;
 	}
@@ -232,7 +232,7 @@ refresh_outputs(top: ref Tk->Toplevel)
 	p2_all := readfile(MNT + "/sheets/1/val/E22");
 	if(rg == nil){
 		connected = 0;
-		cmd(top, ".st configure -text {Lost connection to /mnt/sheet — click Connect} -fg #b3261e");
+		cmd(top, ".st configure -text {Lost connection to /mnt/sheet — click Connect} -fg #dc2626");
 		cmd(top, "update");
 		return;
 	}
@@ -251,7 +251,7 @@ refresh_outputs(top: ref Tk->Toplevel)
 	if(vtp != nil && len vtp > 0 && vtp != "0.00")
 		st += "  |  VT: $" + vtp;
 
-	cmd(top, ".st configure -text {" + st + "} -fg #0a7a2f");
+	cmd(top, ".st configure -text {" + st + "} -fg #15803d");
 	cmd(top, ".out.rg.v configure -text {" + rg + "}");
 	cmd(top, ".out.b1.p1 configure -text {P1: " + p1_1 + "} -fg " + color_for_outcome(p1_1));
 	cmd(top, ".out.b1.p2 configure -text {P2: " + p2_1 + "} -fg " + color_for_outcome(p2_1));
@@ -403,107 +403,116 @@ run_sweep_wr(top: ref Tk->Toplevel)
 }
 
 tkcfg := array[] of {
-	"frame .hdr -bg #ffffff -bd 8",
-	"label .hdr.t -text {FIRE Scenario Explorer} -bg #ffffff -fg #18181b -font " + FONT_BIG,
+	"frame .hdr -bg #f8fafc -bd 8",
+	"label .hdr.t -text {FIRE Scenario Explorer} -bg #f8fafc -fg #09090b -font " + FONT_BIG,
 	"pack .hdr.t -side left -padx 8",
-	"button .hdr.conn -text {Connect} -bg #f4f4f5 -fg #18181b -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd connect}",
+	"button .hdr.conn -text {Connect} -bg #2563eb -fg #ffffff -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd connect}",
 	"pack .hdr.conn -side right -padx 6",
 	"pack .hdr -fill x",
 
-	"label .st -text {Connecting to /mnt/sheet...} -anchor w -font " + FONT_UI + " -bg #f4f4f5 -fg #52525b -padx 10 -pady 6",
+	"label .st -text {Connecting to /mnt/sheet...} -anchor w -font " + FONT_UI + " -bg #f4f4f5 -fg #71717a -padx 10 -pady 5",
 	"pack .st -fill x",
 
 	# Presets bar
 	"frame .pre -bg #f4f4f5 -bd 6",
-	"label .pre.l -text {Presets:} -bg #f4f4f5 -fg #52525b -font " + FONT_UI,
-	"button .pre.b1 -text {Base} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_base}",
-	"button .pre.b2 -text {Conservative} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_cons}",
-	"button .pre.b3 -text {High Infl} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_infl}",
-	"button .pre.b4 -text {Fat FIRE} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_fat}",
-	"button .pre.b5 -text {Lean FIRE} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_lean}",
-	"button .pre.rst -text {Reset} -bg white -fg #18181b -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd reset}",
+	"label .pre.l -text {Presets:} -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
+	"button .pre.b1 -text {Base} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_base}",
+	"button .pre.b2 -text {Conservative} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_cons}",
+	"button .pre.b3 -text {High Infl} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_infl}",
+	"button .pre.b4 -text {Fat FIRE} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_fat}",
+	"button .pre.b5 -text {Lean FIRE} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd pre_lean}",
+	"button .pre.rst -text {Reset} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 8 -pady 3 -command {send cmd reset}",
 	"pack .pre.l .pre.b1 .pre.b2 .pre.b3 .pre.b4 .pre.b5 .pre.rst -side left -padx 4 -pady 2",
 	"pack .pre -fill x",
 
 	# Inputs frame
-	"frame .in -bg white -bd 8",
+	"frame .in -bg #ffffff -bd 8",
 
-	"frame .in.g -bg white",
-	"label .in.g.l -text {Stock Growth} -width 185 -anchor w -bg white -fg #18181b -font " + FONT_UI,
-	"scale .in.g.s -orient horizontal -from 8 -to 28 -showvalue 0 -length 320 -command {send cmd sg}",
-	"label .in.g.v -text {10%} -width 110 -anchor e -bg white -fg #18181b -font " + FONT_UI,
-	"pack .in.g.l .in.g.s .in.g.v -side left -padx 8 -pady 5",
+	"frame .in.g -bg #ffffff",
+	"label .in.g.l -text {Stock Growth} -width 160 -anchor w -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"scale .in.g.s -orient horizontal -from 8 -to 28 -showvalue 0 -length 300 -command {send cmd sg}",
+	"label .in.g.v -text {10%} -width 100 -anchor e -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"pack .in.g.l .in.g.s .in.g.v -side left -padx 8 -pady 4",
 	"pack .in.g -fill x",
 
-	"frame .in.i -bg white",
-	"label .in.i.l -text {Inflation} -width 185 -anchor w -bg white -fg #18181b -font " + FONT_UI,
-	"scale .in.i.s -orient horizontal -from 2 -to 14 -showvalue 0 -length 320 -command {send cmd si}",
-	"label .in.i.v -text {3%} -width 110 -anchor e -bg white -fg #18181b -font " + FONT_UI,
-	"pack .in.i.l .in.i.s .in.i.v -side left -padx 8 -pady 5",
+	"frame .in.i -bg #ffffff",
+	"label .in.i.l -text {Inflation} -width 160 -anchor w -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"scale .in.i.s -orient horizontal -from 2 -to 14 -showvalue 0 -length 300 -command {send cmd si}",
+	"label .in.i.v -text {3%} -width 100 -anchor e -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"pack .in.i.l .in.i.s .in.i.v -side left -padx 8 -pady 4",
 	"pack .in.i -fill x",
 
-	"frame .in.w -bg white",
-	"label .in.w.l -text {Withdrawal Rate} -width 185 -anchor w -bg white -fg #18181b -font " + FONT_UI,
-	"scale .in.w.s -orient horizontal -from 10 -to 24 -showvalue 0 -length 320 -command {send cmd sw}",
-	"label .in.w.v -text {4%} -width 110 -anchor e -bg white -fg #18181b -font " + FONT_UI,
-	"pack .in.w.l .in.w.s .in.w.v -side left -padx 8 -pady 5",
+	"frame .in.w -bg #ffffff",
+	"label .in.w.l -text {Withdrawal Rate} -width 160 -anchor w -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"scale .in.w.s -orient horizontal -from 10 -to 24 -showvalue 0 -length 300 -command {send cmd sw}",
+	"label .in.w.v -text {4%} -width 100 -anchor e -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"pack .in.w.l .in.w.s .in.w.v -side left -padx 8 -pady 4",
 	"pack .in.w -fill x",
 
-	"frame .in.sp -bg white",
-	"label .in.sp.l -text {Annual Spending} -width 185 -anchor w -bg white -fg #18181b -font " + FONT_UI,
-	"scale .in.sp.s -orient horizontal -from 12 -to 44 -showvalue 0 -length 320 -command {send cmd ssp}",
-	"label .in.sp.v -text {$120,000} -width 110 -anchor e -bg white -fg #18181b -font " + FONT_UI,
-	"pack .in.sp.l .in.sp.s .in.sp.v -side left -padx 8 -pady 5",
+	"frame .in.sp -bg #ffffff",
+	"label .in.sp.l -text {Annual Spending} -width 160 -anchor w -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"scale .in.sp.s -orient horizontal -from 12 -to 44 -showvalue 0 -length 300 -command {send cmd ssp}",
+	"label .in.sp.v -text {$120,000} -width 100 -anchor e -bg #ffffff -fg #09090b -font " + FONT_UI,
+	"pack .in.sp.l .in.sp.s .in.sp.v -side left -padx 8 -pady 4",
 	"pack .in.sp -fill x",
 
 	"pack .in -fill x",
 
 	# Live outputs card
-	"frame .out -bg #f4f4f5 -bd 1 -relief groove",
+	"frame .out -bg #f4f4f5 -bd 1 -relief solid",
 	"frame .out.rg -bg #f4f4f5",
-	"label .out.rg.l -text {Real Stock Market Growth:} -width 280 -anchor w -bg #f4f4f5 -fg #52525b -font " + FONT_UI,
-	"label .out.rg.v -text {-} -width 180 -anchor w -bg #f4f4f5 -fg #2563eb -font " + FONT_UI,
-	"pack .out.rg.l .out.rg.v -side left -padx 10 -pady 5",
+	"label .out.rg.l -text {Real Stock Market Growth:} -width 240 -anchor w -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
+	"label .out.rg.v -text {-} -width 160 -anchor w -bg #f4f4f5 -fg #2563eb -font " + FONT_UI,
+	"pack .out.rg.l .out.rg.v -side left -padx 10 -pady 4",
 	"pack .out.rg -fill x",
 
 	"frame .out.b1 -bg #f4f4f5",
-	"label .out.b1.l -text {1st Batch Runs Out:} -width 280 -anchor w -bg #f4f4f5 -fg #52525b -font " + FONT_UI,
-	"label .out.b1.p1 -text {P1: -} -width 210 -anchor w -bg #f4f4f5 -font " + FONT_UI,
-	"label .out.b1.p2 -text {P2: -} -width 210 -anchor w -bg #f4f4f5 -font " + FONT_UI,
-	"pack .out.b1.l .out.b1.p1 .out.b1.p2 -side left -padx 10 -pady 5",
+	"label .out.b1.l -text {1st Batch Runs Out:} -width 240 -anchor w -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
+	"label .out.b1.p1 -text {P1: -} -width 180 -anchor w -bg #f4f4f5 -font " + FONT_UI,
+	"label .out.b1.p2 -text {P2: -} -width 180 -anchor w -bg #f4f4f5 -font " + FONT_UI,
+	"pack .out.b1.l .out.b1.p1 .out.b1.p2 -side left -padx 10 -pady 4",
 	"pack .out.b1 -fill x",
 
 	"frame .out.ba -bg #f4f4f5",
-	"label .out.ba.l -text {All Investments Run Out:} -width 280 -anchor w -bg #f4f4f5 -fg #52525b -font " + FONT_UI,
-	"label .out.ba.p1 -text {P1: -} -width 210 -anchor w -bg #f4f4f5 -font " + FONT_UI,
-	"label .out.ba.p2 -text {P2: -} -width 210 -anchor w -bg #f4f4f5 -font " + FONT_UI,
-	"pack .out.ba.l .out.ba.p1 .out.ba.p2 -side left -padx 10 -pady 5",
+	"label .out.ba.l -text {All Investments Run Out:} -width 240 -anchor w -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
+	"label .out.ba.p1 -text {P1: -} -width 180 -anchor w -bg #f4f4f5 -font " + FONT_UI,
+	"label .out.ba.p2 -text {P2: -} -width 180 -anchor w -bg #f4f4f5 -font " + FONT_UI,
+	"pack .out.ba.l .out.ba.p1 .out.ba.p2 -side left -padx 10 -pady 4",
 	"pack .out.ba -fill x",
-	"pack .out -fill x -padx 10 -pady 8",
+	"pack .out -fill x -padx 10 -pady 6",
 
 	# Sweep buttons + output table
 	"frame .swb -bg #f4f4f5 -bd 6",
-	"label .swb.l -text {Sensitivity Sweep:} -bg #f4f4f5 -fg #52525b -font " + FONT_UI,
-	"button .swb.sp -text {Sweep Spending} -bg white -fg #18181b -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_spend}",
-	"button .swb.gr -text {Sweep Growth} -bg white -fg #18181b -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_growth}",
-	"button .swb.wr -text {Sweep Withdrawal} -bg white -fg #18181b -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_wr}",
+	"label .swb.l -text {Sensitivity Sweep:} -bg #f4f4f5 -fg #71717a -font " + FONT_UI,
+	"button .swb.sp -text {Sweep Spending} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_spend}",
+	"button .swb.gr -text {Sweep Growth} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_growth}",
+	"button .swb.wr -text {Sweep Withdrawal} -bg #ffffff -fg #09090b -bd 1 -relief solid -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sweep_wr}",
 	"pack .swb.l .swb.sp .swb.gr .swb.wr -side left -padx 5 -pady 2",
 	"pack .swb -fill x",
 
-	"frame .sw -bg white",
-	"text .sw.t -width 760 -height 260 -bg white -fg #18181b -font " + FONT_MONO,
-	"pack .sw.t -fill both -expand 1 -padx 10 -pady 8",
+	"frame .sw -bg #ffffff",
+	"text .sw.t -width 680 -height 220 -bg #ffffff -fg #09090b -font " + FONT_MONO,
+	"pack .sw.t -fill both -expand 1 -padx 10 -pady 6",
 	"pack .sw -fill both -expand 1",
 	"update",
 };
 
-init(ctxt: ref Draw->Context, nil: list of string)
+init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
 	draw = load Draw Draw->PATH;
 	tk = load Tk Tk->PATH;
 	tkclient = load Tkclient Tkclient->PATH;
 	math = load Math Math->PATH;
+
+	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
+		if(fmt_pct(10.0) != "10%" || fmt_pct(3.5) != "3.5%" || parse_pct("4.25%", 0.0) < 4.24){
+			sys->fprint(sys->fildes(2), "wm/fire: self-test failed\n");
+			raise "fail:test";
+		}
+		sys->print("wm/fire: self-test passed (fmt_pct/parse_pct ok)\n");
+		return;
+	}
 
 	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 	tkclient->init();
@@ -564,6 +573,12 @@ init(ctxt: ref Draw->Context, nil: list of string)
 			load_from_sheet(top, 0);
 		}
 	s := <-top.ctxt.kbd =>
+		if(s == 17 || s == 'q' || s == 'Q'){	# Ctrl+Q or q
+			sys->unmount(nil, MNT);
+			sys->unmount(nil, FIRE_MNT);
+			sys->sleep(50);
+			tkclient->wmctl(top, "exit");
+		}
 		tk->keyboard(top, s);
 	s := <-top.ctxt.ptr =>
 		tk->pointer(top, *s);

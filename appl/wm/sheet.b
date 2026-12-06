@@ -1374,16 +1374,16 @@ bar_notice := "";
 initcolors(d: ref Display)
 {
 	c_bg     = d.white;
-	c_hdr    = d.color(int 16rececefff);
-	c_grid   = d.color(int 16rc8c8d0ff);
+	c_hdr    = d.color(int 16rf1f5f9ff);
+	c_grid   = d.color(int 16re4e4e7ff);
 	c_text   = d.color(int 16r09090bff);
 	c_sel    = d.color(int 16r2563ebff);
 	c_selbg  = d.color(int 16rdbeafeff);
-	c_tab    = d.color(int 16re4e4e7ff);
+	c_tab    = d.color(int 16rf4f4f5ff);
 	c_tabact = d.white;
 	c_editbg = d.color(int 16rfef3c7ff);
-	c_sb     = d.color(int 16rececefff);
-	c_thumb  = d.color(int 16ra1a1aaff);
+	c_sb     = d.color(int 16rf4f4f5ff);
+	c_thumb  = d.color(int 16rd4d4d8ff);
 	bufimg   = nil;
 	bufw     = 0;
 	bufh     = 0;
@@ -3650,6 +3650,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
 			shutdown_sheetfs(mountpt);
+			win.wmctl("exit");
 			exit;
 		}
 		oldimg := win.image;
@@ -3994,6 +3995,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					load_dlg_dir(dir_of_path(dp));
 					force = 1;
 					break KbdLoop;
+				17 =>	# Ctrl+Q -> Quit
+					shutdown_sheetfs(mountpt);
+					win.wmctl("exit");
+					exit;
 				19 =>	# Ctrl+S -> Save As (.s9)
 					dlg_mode = 2;
 					dp := default_s9_path(book.filename);

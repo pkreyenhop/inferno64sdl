@@ -103,6 +103,7 @@ zoom_idx := 1;
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
 		run_selftest();
@@ -151,6 +152,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
 			stop_flag = 1;
+			win.wmctl("exit");
 			exit;
 		}
 		oldimg := win.image;
@@ -836,6 +838,7 @@ handle_key(win: ref Window, k: int)
 		redraw(win);
 	'q' or 'Q' or 17 =>	# q or Ctrl+Q
 		stop_flag = 1;
+		win.wmctl("exit");
 		exit;
 	}
 }

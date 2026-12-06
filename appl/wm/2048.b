@@ -104,6 +104,7 @@ BEST_FILE: con "/usr/inferno/lib/2048_best";
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
 		run_selftest();
@@ -144,8 +145,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))
@@ -692,6 +695,7 @@ handle_key(win: ref Window, k: int)
 			show_help = 0;
 			redraw(win);
 		} else if(k == 'q' || k == 'Q' || k == 17){
+			win.wmctl("exit");
 			exit;
 		}
 		return;
@@ -716,6 +720,7 @@ handle_key(win: ref Window, k: int)
 			redraw(win);
 		}
 	'q' or 'Q' or 17 =>
+		win.wmctl("exit");
 		exit;
 	}
 }

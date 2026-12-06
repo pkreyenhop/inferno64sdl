@@ -111,6 +111,7 @@ KB_ROWS := array[] of {
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 	bufio = load Bufio Bufio->PATH;
 	daytime = load Daytime Daytime->PATH;
 
@@ -156,8 +157,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))
@@ -878,6 +881,7 @@ handle_click(win: ref Window, screen_pt: Point)
 handle_key(win: ref Window, k: int)
 {
 	if(k == 17){	# Ctrl+Q
+		win.wmctl("exit");
 		exit;
 	}
 	if(game_state != 0){

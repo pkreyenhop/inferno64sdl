@@ -175,6 +175,7 @@ goal_x := 1720;
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	projs = array[32] of ref Proj;
 	pickups = array[24] of ref Pickup;
@@ -223,6 +224,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
 			stop_flag = 1;
+			win.wmctl("exit");
 			exit;
 		}
 		oldimg := win.image;
@@ -248,6 +250,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		prev_b = p.buttons;
 
 	k := <-win.ctxt.kbd =>
+		if(k == 'q' || k == 'Q' || k == 17){
+			stop_flag = 1;
+			win.wmctl("exit");
+			exit;
+		}
 		handle_key(k);
 	}
 }

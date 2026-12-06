@@ -125,6 +125,7 @@ keys: array of ref KeyDef;
 init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
+	sys->pctl(Sys->NEWPGRP, nil);
 	math = load Math Math->PATH;
 	if(math == nil){
 		sys->fprint(sys->fildes(2), "hp41cv: cannot load math\n");
@@ -171,8 +172,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	for(;;) alt {
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
-		if(ctl == "exit")
+		if(ctl == "exit"){
+			win.wmctl("exit");
 			exit;
+		}
 		oldimg := win.image;
 		win.wmctl(ctl);
 		if(win.image != nil && (win.image != oldimg || win.image.r.dx() != bufw || win.image.r.dy() != bufh))
@@ -1167,8 +1170,10 @@ finish_alpha_prompt()
 
 handle_key(win: ref Window, k: int)
 {
-	if(k == 17)	# Ctrl+Q
+	if(k == 17){	# Ctrl+Q
+		win.wmctl("exit");
 		exit;
+	}
 
 	# Alpha prompt typing (XEQ / LBL / GTO)
 	if(prm_mode == PRM_XEQ || prm_mode == PRM_LBL || prm_mode == PRM_GTO){
@@ -1219,7 +1224,9 @@ handle_key(win: ref Window, k: int)
 	'p' or 'P' => dispatch_op("PI");
 	'g' or 'G' => dispatch_op("SHIFT");
 	'x' or 'X' => dispatch_op("XEQ");
-	'q' or 'Q' => exit;
+	'q' or 'Q' =>
+		win.wmctl("exit");
+		exit;
 	}
 	redraw(win);
 }
