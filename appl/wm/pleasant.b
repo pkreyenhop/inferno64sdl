@@ -30,6 +30,8 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 WmPleasant: module
 {
@@ -368,19 +370,18 @@ build_batch_url(): string
 
 fetch_all_worker(seq: int)
 {
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil){
+			resc <-= ref FetchMsg(seq, nil, "cannot load " + Httpget->PATH);
+			return;
+		}
+		httpget->init();
+	}
 	url := build_batch_url();
 	tmp_counter++;
 	path := sys->sprint("/tmp/wmpleasant_%d_%d.json", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil){
-		resc <-= ref FetchMsg(seq, nil, sys->sprint("cannot create temp file: %r"));
-		return;
-	}
-
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	(nil, err) := httpget->get_file(url, path, nil, 2 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
 		resc <-= ref FetchMsg(seq, nil, "HTTP error: " + err);
@@ -424,29 +425,6 @@ fetch_all_worker(seq: int)
 		resc <-= ref FetchMsg(seq, out[0:cnt], nil);
 	* =>
 		resc <-= ref FetchMsg(seq, nil, "unexpected Open-Meteo response");
-	}
-}
-
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--retry" :: "2" :: "--retry-delay" :: "1" :: "--max-time" :: "15" :: "-A" :: "Inferno-WmPleasant/1.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
 	}
 }
 

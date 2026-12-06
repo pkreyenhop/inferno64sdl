@@ -28,6 +28,10 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "encoding.m";
+	base64: Encoding;
+include "httpget.m";
+	httpget: Httpget;
 
 Reddit: module
 {
@@ -338,47 +342,17 @@ strip_nl(s: string): string
 	return s;
 }
 
-# --- Networking via /dis/os.dis (curl) ---
+# --- Networking via native Limbo Httpget ($Tls) ---
 
-run_curl_args(args: list of string): (string, string)
+ensure_httpget(): string
 {
-	tmp_counter++;
-	path := sys->sprint("/tmp/rd_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return (nil, sys->sprint("cannot create %s: %r", path));
-
-	donec := chan of string;
-	spawn exec_curl(args, fd, donec);
-	err := <-donec;
-	fd = nil;
-	if(err != nil){
-		sys->remove(path);
-		return (nil, err);
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil)
+			return "cannot load " + Httpget->PATH;
+		httpget->init();
 	}
-	return (path, nil);
-}
-
-exec_curl(args: list of string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	{
-		oscmd->init(nil, "os" :: "curl" :: args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
+	return nil;
 }
 
 ensure_oauth_token(): string
@@ -388,16 +362,28 @@ ensure_oauth_token(): string
 		return nil;
 	if(client_id == "" || client_secret == "")
 		return "Missing Reddit OAuth credentials in " + AUTH_FILE;
+	if((herr := ensure_httpget()) != nil)
+		return herr;
+	if(base64 == nil)
+		base64 = load Encoding Encoding->BASE64PATH;
+	if(base64 == nil)
+		return "cannot load base64 encoding module";
 
-	auth_pair := client_id + ":" + client_secret;
-	args := "-sSL" :: "--max-time" :: "15" ::
-		"-u" :: auth_pair ::
-		"-A" :: USER_AGENT ::
-		"-d" :: "grant_type=client_credentials" ::
-		"https://www.reddit.com/api/v1/access_token" :: nil;
-	(path, err) := run_curl_args(args);
-	if(err != nil)
+	auth_b64 := base64->enc(array of byte (client_id + ":" + client_secret));
+	hdrs := ("Authorization", "Basic " + auth_b64) ::
+		("User-Agent", USER_AGENT) ::
+		("Content-Type", "application/x-www-form-urlencoded") :: nil;
+	(resp, err) := httpget->post("https://www.reddit.com/api/v1/access_token", hdrs, array of byte "grant_type=client_credentials", 65536);
+	if(err != nil || resp == nil)
 		return "OAuth token request failed: " + err;
+
+	tmp_counter++;
+	path := sys->sprint("/tmp/rd_tok_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
+	if(fd == nil)
+		return "Cannot create OAuth temp file";
+	sys->write(fd, resp.body, len resp.body);
+	fd = nil;
 
 	ib := bufio->open(path, Bufio->OREAD);
 	if(ib == nil){
@@ -428,21 +414,30 @@ fetch_reddit_api(url: string): (string, string)
 	terr := ensure_oauth_token();
 	if(terr != nil)
 		return (nil, terr);
-	args := "-sSL" :: "--max-time" :: "15" ::
-		"-H" :: ("Authorization: bearer " + access_token) ::
-		"-A" :: USER_AGENT ::
-		url :: nil;
-	return run_curl_args(args);
+	tmp_counter++;
+	path := sys->sprint("/tmp/rd_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
+	hdrs := ("Authorization", "bearer " + access_token) :: ("User-Agent", USER_AGENT) :: nil;
+	(nil, err) := httpget->get_file(url, path, hdrs, 2 * 1024 * 1024);
+	if(err != nil){
+		sys->remove(path);
+		return (nil, err);
+	}
+	return (path, nil);
 }
 
 fetch_plain_url(url: string): (string, string)
 {
-	ua := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-	args := "-sSL" :: "--compressed" :: "--max-time" :: "15" ::
-		"-A" :: ua ::
-		"-H" :: "Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8" ::
-		url :: nil;
-	return run_curl_args(args);
+	if((herr := ensure_httpget()) != nil)
+		return (nil, herr);
+	tmp_counter++;
+	path := sys->sprint("/tmp/rd_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
+	hdrs := ("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8") :: nil;
+	(nil, err) := httpget->get_file(url, path, hdrs, 2 * 1024 * 1024);
+	if(err != nil){
+		sys->remove(path);
+		return (nil, err);
+	}
+	return (path, nil);
 }
 
 # --- URL / String / HTML Helpers ---

@@ -36,6 +36,8 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 WmVT: module
 {
@@ -186,11 +188,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	bufio = load Bufio Bufio->PATH;
 	json = load JSON JSON->PATH;
 	daytime = load Daytime Daytime->PATH;
-	if(bufio == nil || json == nil || daytime == nil){
-		sys->fprint(sys->fildes(2), "wm/vt: cannot load bufio/json/daytime\n");
+	httpget = load Httpget Httpget->PATH;
+	if(bufio == nil || json == nil || daytime == nil || httpget == nil){
+		sys->fprint(sys->fildes(2), "wm/vt: cannot load bufio/json/daytime/httpget\n");
 		raise "fail:load";
 	}
 	json->init(bufio);
+	httpget->init();
 	fxrates = load_fx_cache();
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
@@ -362,16 +366,7 @@ fetch_worker(seq, idx: int)
 	url := range_url(idx);
 	tmp_counter++;
 	path := sys->sprint("/tmp/wmvt_%d_%d.json", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil){
-		resc <-= ref FetchMsg(seq, nil, nil, sys->sprint("cannot create temp file: %r"));
-		return;
-	}
-
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	(nil, err) := httpget->get_file(url, path, nil, 2 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
 		resc <-= ref FetchMsg(seq, nil, nil, "HTTP error: " + err);
@@ -394,13 +389,7 @@ fetch_fx_rates(): ref FxRates
 	url := "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP";
 	tmp_counter++;
 	path := sys->sprint("/tmp/wmvt_fx_%d_%d.json", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return nil;
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	(nil, err) := httpget->get_file(url, path, nil, 65536);
 	if(err != nil){
 		sys->remove(path);
 		return nil;
@@ -477,29 +466,6 @@ load_fx_cache(): ref FxRates
 	}
 	ib.close();
 	return fx;
-}
-
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--retry" :: "2" :: "--retry-delay" :: "1" :: "--max-time" :: "15" :: "-A" :: "Mozilla/5.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
 }
 
 jreal(obj: ref JValue, key: string): real

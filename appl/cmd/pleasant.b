@@ -26,6 +26,8 @@ include "daytime.m";
 	daytime: Daytime;
 	Tm: import daytime;
 include "sh.m";
+include "httpget.m";
+	httpget: Httpget;
 
 Pleasant: module
 {
@@ -280,48 +282,24 @@ parse_ymd(s: string): (int, int, int, int)
 	return (y, m, d, 1);
 }
 
-# --- HTTPS Fetch via /dis/os.dis (curl) & JSON Parsing ---
+# --- Native HTTPS Fetch via Httpget ($Tls) & JSON Parsing ---
 
-fetch_url_to_file(url: string, timeout: string): (string, string)
+fetch_url_to_file(url: string, nil: string): (string, string)
 {
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil)
+			return (nil, "cannot load " + Httpget->PATH);
+		httpget->init();
+	}
 	tmp_counter++;
 	path := sys->sprint("/tmp/pleasant_%d_%d.json", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return (nil, sys->sprint("cannot create %s: %r", path));
-
-	donec := chan of string;
-	spawn run_curl(url, timeout, fd, donec);
-	err := <-donec;
-	fd = nil;
+	(nil, err) := httpget->get_file(url, path, nil, 4 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
 		return (nil, err);
 	}
 	return (path, nil);
-}
-
-run_curl(url, timeout: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--retry" :: "2" :: "--retry-delay" :: "1" :: "--max-time" :: timeout :: "-A" :: "Inferno-Pleasant/1.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
 }
 
 jstr_arr(obj: ref JValue, key: string): array of string

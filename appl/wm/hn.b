@@ -28,6 +28,8 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 HN: module
 {
@@ -280,49 +282,25 @@ init_resources()
 		c_depths[i] = display.color(DEPTH_COLORS[i]);
 }
 
-# --- Networking (via /dis/os.dis + curl) ---
+# --- Networking (native Limbo Httpget via $Tls) ---
 
 fetch_url_to_file(url: string): (string, string)
 {
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil)
+			return (nil, "cannot load " + Httpget->PATH);
+		httpget->init();
+	}
 	tmp_counter++;
 	path := sys->sprint("/tmp/hn_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return (nil, sys->sprint("cannot create %s: %r", path));
-
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	hdrs := ("Accept", "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8") :: nil;
+	(nil, err) := httpget->get_file(url, path, hdrs, 2 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
 		return (nil, err);
 	}
 	return (path, nil);
-}
-
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	ua := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-	args := "os" :: "curl" :: "-sSL" :: "--compressed" :: "--max-time" :: "15" :: "-A" :: ua :: "-H" :: "Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
 }
 
 url_encode(s: string): string

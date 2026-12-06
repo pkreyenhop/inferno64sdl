@@ -29,6 +29,8 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 Redactle: module
 {
@@ -551,44 +553,21 @@ jstr(obj: ref JValue, key: string): string
 
 fetch_url_to_file(url: string): (string, string)
 {
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil)
+			return (nil, "cannot load " + Httpget->PATH);
+		httpget->init();
+	}
 	tmp_counter++;
 	path := sys->sprint("/tmp/red_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return (nil, sys->sprint("cannot create %s: %r", path));
-
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	hdrs := ("User-Agent", "Inferno64-Redactle/1.0") :: nil;
+	(nil, err) := httpget->get_file(url, path, hdrs, 2 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
 		return (nil, err);
 	}
 	return (path, nil);
-}
-
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--max-time" :: "15" :: "-A" :: "Inferno64-Redactle/1.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
 }
 
 fetch_wikipedia_article(topic: string): (string, string, string)

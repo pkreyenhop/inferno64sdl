@@ -43,6 +43,8 @@ include "styxservers.m";
 	Styxserver, Fid, Navigator, Navop: import styxservers;
 include "sh.m";
 include "tk.m";
+include "httpget.m";
+	httpget: Httpget;
 include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
@@ -234,10 +236,12 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	sys = load Sys Sys->PATH;
 	bufio = load Bufio Bufio->PATH;
 	daytime = load Daytime Daytime->PATH;
-	if(bufio == nil || daytime == nil){
-		sys->fprint(sys->fildes(2), "wm/property: cannot load bufio/daytime\n");
+	httpget = load Httpget Httpget->PATH;
+	if(bufio == nil || daytime == nil || httpget == nil){
+		sys->fprint(sys->fildes(2), "wm/property: cannot load bufio/daytime/httpget\n");
 		raise "fail:load";
 	}
+	httpget->init();
 
 	init_props_state();
 
@@ -825,57 +829,10 @@ do_portal_fetch()
 
 fetch_url_text(url: string): string
 {
-	tmp_counter++;
-	path := sys->sprint("/tmp/wmprop_%d_%d.html", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
+	(resp, err) := httpget->get(url, nil, 1500000);
+	if(err != nil || resp == nil || resp.code < 200 || resp.code >= 300)
 		return "";
-	donec := chan of string;
-	spawn run_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
-	if(err != nil){
-		sys->remove(path);
-		return "";
-	}
-	rfd := sys->open(path, Sys->OREAD);
-	if(rfd == nil){
-		sys->remove(path);
-		return "";
-	}
-	buf := array[32768] of byte;
-	raw := "";
-	while((n := sys->read(rfd, buf, len buf)) > 0){
-		raw += string buf[0:n];
-		if(len raw > 1500000)
-			break;
-	}
-	rfd = nil;
-	sys->remove(path);
-	return raw;
-}
-
-run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--retry" :: "1" :: "--max-time" :: "15" :: "-A" :: "Mozilla/5.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
+	return string resp.body;
 }
 
 apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)

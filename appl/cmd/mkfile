@@ -123,6 +123,7 @@ TARG=\
 	os.dis\
 	p.dis\
 	pause.dis\
+	hget.dis\
 	pleasant.dis\
 	plumb.dis\
 	plumber.dis\

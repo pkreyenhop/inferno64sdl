@@ -22,6 +22,8 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 ZMachine: module
 {
@@ -1555,41 +1557,18 @@ str_contains(hay, needle: string): int
 
 curl_to_file(url, dest: string): string
 {
-	fd := sys->create(dest, Sys->OWRITE, 8r644);
-	if(fd == nil)
-		return sys->sprint("cannot create %s: %r", dest);
-	donec := chan of string;
-	spawn exec_curl(url, fd, donec);
-	err := <-donec;
-	fd = nil;
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil)
+			return "cannot load " + Httpget->PATH;
+		httpget->init();
+	}
+	(nil, err) := httpget->get_file(url, dest, nil, 4 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(dest);
 		return err;
 	}
 	return nil;
-}
-
-exec_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
-{
-	sys->pctl(Sys->FORKFD, nil);
-	sys->dup(outfd.fd, 1);
-	nullfd := sys->open("/dev/null", Sys->OWRITE);
-	if(nullfd != nil)
-		sys->dup(nullfd.fd, 2);
-
-	oscmd := load Command "/dis/os.dis";
-	if(oscmd == nil){
-		donec <-= "cannot load /dis/os.dis";
-		return;
-	}
-	args := "os" :: "curl" :: "-sSL" :: "--max-time" :: "25" :: "-A" :: "Inferno64-ZMachine/1.0" :: url :: nil;
-	{
-		oscmd->init(nil, args);
-		donec <-= nil;
-	} exception e {
-	"fail:*" =>
-		donec <-= e;
-	}
 }
 
 parse_eblong_z3(html: string): array of string
