@@ -94,8 +94,12 @@ Control file
 .BR sync ,
 .BR "batch on/off" ,
 .BR "sheet \fIid\fP" ,
+.BR "scenario \fIid|name\fP" ,
 .BR "save \fIpath\fP" ,
 .BR "load \fIpath\fP" ).
+.TP
+.B /mnt/sheet/scenarios
+Lists workbook scenarios (`idx`, active `*`, override count, name).
 .TP
 .B /mnt/sheet/event
 Blocking change-notification stream watched by

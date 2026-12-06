@@ -44,6 +44,7 @@ wm/sheet -t [file.ods]              # Headless CLI formula verification
 | **Copy / paste (TSV)** | `Cmd/Alt+C` copies the selected range as TSV to `/dev/snarf`; `Cmd/Alt+V` pastes TSV starting at the active cell |
 | **Undo / Redo** | `Ctrl+Z` / `Ctrl+Y` |
 | **Find in sheet** | `Ctrl+F` opens the inline find bar (`Enter` jumps to next match, `Esc` closes) |
+| **Scenarios (Improv/Quantrix dimension)** | Click **Scen: Base** in the toolbar or press `Ctrl+P` to manage scenarios (**+ New**, **Clone**, **Rename**, **Delete**, **Compare**). Value edits inside a scenario record sparse overrides (amber tint + corner marker); formula edits update the shared Base model for all scenarios. Press `Ctrl+]` to cycle scenarios, `Ctrl+R` to revert selected cell(s) to Base, or click **Compare** to view all scenarios side by side |
 | **New / Import / Export / Open / Save** | Top toolbar buttons: **New** (blank workbook), **Import** (`.ods` / `.csv`), **Export** (`.ods` full workbook or `.csv` active sheet), **Open** (`Ctrl+O`, native `.s9`), and **Save** (`Ctrl+S`, native `.s9`) |
 | **Sync Finance 9P peers** | Click **Sync 9P** in the top bar (also runs automatically on startup; pulls `/mnt/networth` `Playground!E4:G4`, `/mnt/property` `Playground!K5`, and `/mnt/spend` `annual_spend` + `Spending` tab) |
 
@@ -223,9 +224,13 @@ cell	1!B5	str	Stock market growth
 cell	1!C5	pct	0.1
 cell	1!C15	num	120000
 cell	1!C9	fml	=(1+stock_growth)/(1+inflation)-1
+
+scenario	1	Sell WLG First
+override	1	2!K5	0
+override	1	2!E5	850000
 ```
 
-Supported cell types in `.s9`: `num`, `pct`, `str`, `fml`, and `empty` (to clear a cell). `wm/sheet` can open `.s9` files directly (`wm/sheet /tmp/plan.s9`) as well as `.ods` files.
+Supported record types in `.s9`: `sheet`, `name`, `cell` (`num`, `pct`, `str`, `fml`, `pfml`, `empty`), `scenario`, and `override`. `wm/sheet` can open `.s9` files directly (`wm/sheet /tmp/plan.s9`) as well as `.ods` and `.csv` files.
 
 ### 5. Companion GUI: FIRE Scenario Explorer (`wm/fire` / `Apps/!Fire`)
 

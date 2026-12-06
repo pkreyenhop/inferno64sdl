@@ -81,11 +81,31 @@ NamedRange: adt {
 	col:       int;
 };
 
-Book: adt {
-	filename: string;
-	sheets:   array of ref Sheet;
-	names:    list of ref NamedRange;
+CellOverride: adt {
+	sidx: int;
+	r:    int;
+	c:    int;
+	raw:  string;
 };
+
+Scenario: adt {
+	name:      string;
+	overrides: list of ref CellOverride;
+};
+
+Book: adt {
+	filename:  string;
+	sheets:    array of ref Sheet;
+	names:     list of ref NamedRange;
+	scenarios: array of ref Scenario;
+	cur_scen:  int;
+	base_snap: list of ref CellOverride;
+};
+
+default_scenarios(): array of ref Scenario
+{
+	return array[] of { ref Scenario("Base", nil) };
+}
 
 # ---------------------------------------------------------------------------
 # String & cell-coordinate helpers
@@ -304,7 +324,7 @@ load_ods(path: string): (ref Book, string)
 		return (nil, "xml->open: " + xerr);
 	}
 
-	book := ref Book(path, nil, nil);
+	book := ref Book(path, nil, nil, default_scenarios(), 0, nil);
 	sheets_rev: list of ref Sheet;
 
 	# Walk XML using tag depth
@@ -1773,7 +1793,9 @@ ROW_H:  con 26;
 ROWH_W: con 48;
 SB_W:   con 12;
 
-c_bg, c_herobg, c_hdr, c_altrow, c_grid, c_border, c_text, c_muted, c_red, c_sel, c_selbg, c_rngbg, c_tab, c_tabact, c_editbg, c_sb, c_thumb: ref Image;
+c_bg, c_herobg, c_hdr, c_altrow, c_grid, c_border, c_text, c_muted, c_red, c_amber, c_sel, c_selbg, c_rngbg, c_tab, c_tabact, c_editbg, c_sb, c_thumb: ref Image;
+cur_book: ref Book;
+cur_sidx := 0;
 bufimg: ref Image;
 bufw, bufh: int;
 prev_sheet, prev_top_r, prev_left_c, prev_cur_r, prev_cur_c: int;
@@ -1789,10 +1811,24 @@ UndoOp: adt {
 	sidx, r, c: int;
 	old_raw, new_raw: string;
 };
-r_new, r_import, r_open, r_save, r_export, r_syncspend, r_addsheet: Rect;
+r_new, r_import, r_open, r_save, r_export, r_scen, r_cmp, r_syncspend, r_addsheet: Rect;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list, r_dlg_ods, r_dlg_csv: Rect;
-dlg_mode := 0;		# 0=none, 1=open (.s9), 2=save (.s9), 3=export (.ods/.csv), 4=import (.ods/.csv)
+r_sc_new, r_sc_clone, r_sc_ren, r_sc_del, r_sc_cmp, r_sc_close: Rect;
+dlg_mode := 0;		# 0=none, 1=open (.s9), 2=save (.s9), 3=export (.ods/.csv), 4=import (.ods/.csv), 5=scenarios
 export_fmt := 0;	# 0=.ods, 1=.csv
+scen_action := 0;	# 0=browse, 1=new, 2=clone, 3=rename
+compare_mode := 0;
+cmp_scroll := 0;
+CmpRow: adt {
+	is_hdr:   int;
+	is_input: int;
+	sidx:     int;
+	r:        int;
+	c:        int;
+	label:    string;
+	vals:     array of string;
+};
+cmp_rows: array of ref CmpRow;
 dlg_buf := "";
 dlg_dir := "/usr/inferno";
 dlg_ents: array of ref FileEnt;
@@ -1829,6 +1865,7 @@ initcolors(d: ref Display)
 	c_text   = d.color(int 16r09090bff);
 	c_muted  = d.color(int 16r71717aff);
 	c_red    = d.color(int 16rdc2626ff);
+	c_amber  = d.color(int 16rd97706ff);
 	c_sel    = d.color(int 16r2563ebff);
 	c_selbg  = d.color(int 16rdbeafeff);
 	c_rngbg  = d.color(int 16reff6ffff);
@@ -2027,14 +2064,19 @@ draw_single_cell(img: ref Image, sh: ref Sheet, ri, ci, rows_y0, grid_y1, grid_x
 
 	sel := (ri == sh.cur_r && ci == sh.cur_c);
 	inrng := in_sel(sh, ri, ci);
+	ovd := is_overridden(cur_book, cur_sidx, ri, ci);
 	if(sel)
 		img.draw(Rect((x, y), (x1, y1)), c_selbg, nil, (0, 0));
 	else if(inrng)
 		img.draw(Rect((x, y), (x1, y1)), c_rngbg, nil, (0, 0));
+	else if(ovd)
+		img.draw(Rect((x, y), (x1, y1)), c_editbg, nil, (0, 0));
 	else if(ri % 2 == 1)
 		img.draw(Rect((x, y), (x1, y1)), c_altrow, nil, (0, 0));
 	else
 		img.draw(Rect((x, y), (x1, y1)), c_bg, nil, (0, 0));
+	if(ovd && x1 - x > 8)
+		img.draw(Rect((x1 - 5, y + 1), (x1 - 1, y + 5)), c_amber, nil, (0, 0));
 
 	if(ri >= 0 && ri < sh.nrows){
 		row := sh.rows[ri];
@@ -2098,10 +2140,15 @@ draw_row_band(img: ref Image, sh: ref Sheet, ri, y, y1, grid_x1, draw_vlines: in
 		x1 := x + cw;
 		if(x1 > grid_x1) x1 = grid_x1;
 
+		ovd := is_overridden(cur_book, cur_sidx, ri, c);
 		if(ri == sh.cur_r && c == sh.cur_c)
 			img.draw(Rect((x + 1, y + 1), (x1, y1)), c_selbg, nil, (0, 0));
 		else if(in_sel(sh, ri, c))
 			img.draw(Rect((x + 1, y + 1), (x1, y1)), c_rngbg, nil, (0, 0));
+		else if(ovd)
+			img.draw(Rect((x + 1, y + 1), (x1, y1)), c_editbg, nil, (0, 0));
+		if(ovd && x1 - x > 8)
+			img.draw(Rect((x1 - 5, y + 1), (x1 - 1, y + 5)), c_amber, nil, (0, 0));
 
 		if(row != nil && c < len row && row[c] != nil){
 			cl := row[c];
@@ -2503,6 +2550,299 @@ draw_open_picker(img: ref Image, w, h: int)
 		img.text((px + 12, btn_y + 6), c_text, (0, 0), uifont, hint);
 }
 
+draw_scen_modal(img: ref Image, b: ref Book, w, h: int)
+{
+	if(dlg_mode != 5)
+		return;
+	pw := 540;
+	if(pw > w - 32) pw = w - 32;
+	ph := 380;
+	if(ph > h - BAR_H - 32) ph = h - BAR_H - 32;
+	if(pw < 280 || ph < 200)
+		return;
+	px := (w - pw) / 2;
+	py := BAR_H + ((h - BAR_H) - ph) / 2;
+	if(py < BAR_H + 8) py = BAR_H + 8;
+
+	r_dlg_box = Rect((px, py), (px + pw, py + ph));
+	img.draw(Rect((px + 4, py + 4), (px + pw + 4, py + ph + 4)), c_grid, nil, (0, 0));
+	img.draw(r_dlg_box, c_tabact, nil, (0, 0));
+	img.border(r_dlg_box, 2, c_sel, (0, 0));
+
+	# Title bar
+	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_sel, nil, (0, 0));
+	img.text((px + 12, py + 10), c_tabact, (0, 0), uifont, "Scenarios (Shared Formulas + Sparse Input Overlays)");
+
+	# Action buttons strip
+	fy := py + 34;
+	img.draw(Rect((px + 2, fy), (px + pw - 2, fy + 36)), c_hdr, nil, (0, 0));
+	img.draw(Rect((px + 2, fy + 35), (px + pw - 2, fy + 36)), c_border, nil, (0, 0));
+	r_sc_new   = draw_bar_btn(img, px + 8, fy + 6, "+ New", scen_action == 1);
+	r_sc_clone = draw_bar_btn(img, r_sc_new.max.x + 6, fy + 6, "Clone", scen_action == 2);
+	r_sc_ren   = draw_bar_btn(img, r_sc_clone.max.x + 6, fy + 6, "Rename", scen_action == 3);
+	r_sc_del   = draw_bar_btn(img, r_sc_ren.max.x + 6, fy + 6, "Delete", 0);
+	r_sc_cmp   = draw_bar_btn(img, r_sc_del.max.x + 6, fy + 6, "Compare", compare_mode);
+	clw := hdrfont.width("Close") + 18;
+	r_sc_close = draw_bar_btn(img, px + pw - 8 - clw, fy + 6, "Close", 0);
+
+	# Scenario list
+	ly0 := fy + 38;
+	bot_h := 56;
+	if(scen_action != 0) bot_h = 84;
+	ly1 := py + ph - bot_h;
+	r_dlg_list = Rect((px + 2, ly0), (px + pw - 2, ly1));
+	img.draw(r_dlg_list, c_bg, nil, (0, 0));
+
+	row_h := 30;
+	ly := ly0;
+	if(b.scenarios != nil){
+		for(i := 0; i < len b.scenarios; i++){
+			sc := b.scenarios[i];
+			if(sc == nil) continue;
+			if(ly + row_h <= ly1){
+				rr := Rect((px + 6, ly + 2), (px + pw - 6, ly + row_h - 2));
+				if(i == b.cur_scen){
+					img.draw(rr, c_selbg, nil, (0, 0));
+					img.border(rr, 1, c_sel, (0, 0));
+				}else{
+					img.draw(Rect((px + 8, ly + row_h - 1), (px + pw - 8, ly + row_h)), c_hdr, nil, (0, 0));
+				}
+				tag := "";
+				if(i == 0) tag = "Base model (shared formulas)";
+				else tag = sys->sprint("%d override(s)", len sc.overrides);
+				lbl := sys->sprint("%d. %s", i, sc.name);
+				fg := c_text;
+				if(i == b.cur_scen) fg = c_sel;
+				img.text((px + 14, ly + (row_h - uifont.height) / 2), fg, (0, 0), uifont, clipstr(lbl, pw - 190));
+				tw := smfont.width(tag);
+				img.text((px + pw - 16 - tw, ly + (row_h - smfont.height) / 2), c_muted, (0, 0), smfont, tag);
+			}
+			ly += row_h;
+		}
+	}
+
+	# Bottom panel: inline name prompt (when creating/cloning/renaming) or help hints
+	img.draw(Rect((px + 2, ly1), (px + pw - 2, py + ph - 2)), c_hdr, nil, (0, 0));
+	img.draw(Rect((px + 2, ly1), (px + pw - 2, ly1 + 1)), c_border, nil, (0, 0));
+	if(scen_action != 0){
+		plbl := "New scenario:";
+		if(scen_action == 2) plbl = "Clone as:";
+		else if(scen_action == 3) plbl = "Rename to:";
+		img.text((px + 12, ly1 + 14), c_text, (0, 0), uifont, plbl);
+		in_x := px + 12 + uifont.width(plbl) + 8;
+		in_r := Rect((in_x, ly1 + 8), (px + pw - 12, ly1 + 36));
+		img.draw(in_r, c_tabact, nil, (0, 0));
+		img.border(in_r, 2, c_sel, (0, 0));
+		shown := dlg_buf + "_";
+		while(len shown > 1 && uifont.width(shown) > in_r.dx() - 14)
+			shown = shown[1:];
+		img.text((in_r.min.x + 7, in_r.min.y + 6), c_text, (0, 0), uifont, shown);
+		img.text((px + 12, ly1 + 48), c_muted, (0, 0), smfont, "Enter: confirm   Esc: cancel   Ctrl+U: clear");
+	}else{
+		img.text((px + 12, ly1 + 12), c_muted, (0, 0), smfont, "Click a scenario to switch. Value edits record overrides; formula edits update Base.");
+		img.text((px + 12, ly1 + 32), c_muted, (0, 0), smfont, "Shortcuts: Ctrl+P Scenarios   Ctrl+] Next scenario   Ctrl+R Revert cell to Base");
+	}
+}
+
+cell_label_for(b: ref Book, sidx, r, c: int): string
+{
+	nm := find_name_for_cell(b, sidx, r, c);
+	if(nm != "")
+		return nm;
+	sh := b.sheets[sidx];
+	# Try left-neighbor text label on same row
+	if(c > 0){
+		cl := getcell(b, sidx, r, c - 1);
+		if(cl != nil && cl.val.kind == VSTR && len cl.disp > 0)
+			return clipstr(cl.disp, 180) + " (" + celladdr(r, c) + ")";
+	}
+	return sh.name + "!" + celladdr(r, c);
+}
+
+build_compare_matrix(b: ref Book)
+{
+	if(b == nil || b.scenarios == nil){
+		cmp_rows = nil;
+		return;
+	}
+	nsc := len b.scenarios;
+	orig := b.cur_scen;
+
+	# Collect unique overridden cells across all scenarios
+	in_cells: list of (int, int, int);
+	for(k := 1; k < nsc; k++){
+		sc := b.scenarios[k];
+		if(sc == nil) continue;
+		for(ol := sc.overrides; ol != nil; ol = tl ol){
+			ov := hd ol;
+			dup := 0;
+			for(il := in_cells; il != nil; il = tl il){
+				(si, rr, cc) := hd il;
+				if(si == ov.sidx && rr == ov.r && cc == ov.c){ dup = 1; break; }
+			}
+			if(!dup)
+				in_cells = (ov.sidx, ov.r, ov.c) :: in_cells;
+		}
+	}
+
+	# Collect output rows: Named Ranges + Quick Look Outputs (if present)
+	out_cells: list of (int, int, int, string);
+	isi := findsheet(b, "Inputs and quick look outputs");
+	if(isi >= 0){
+		qrows := array[] of {4, 6, 8, 12, 14, 19, 21};
+		for(i := 0; i < len qrows; i++){
+			r := qrows[i];
+			lbl := format_cell(getcell(b, isi, r, 1));
+			if(len lbl == 0) continue;
+			v2 := getcell(b, isi, r, 4);
+			if(v2 != nil && len v2.disp > 0){
+				out_cells = (isi, r, 2, lbl + " (P1)") :: out_cells;
+				out_cells = (isi, r, 4, lbl + " (P2)") :: out_cells;
+			}else{
+				out_cells = (isi, r, 2, lbl) :: out_cells;
+			}
+		}
+	}
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nr := hd nl;
+		if(nr.sheetidx < 0 || nr.sheetidx >= len b.sheets) continue;
+		dup := 0;
+		for(ol := out_cells; ol != nil; ol = tl ol){
+			(si, rr, cc, nil) := hd ol;
+			if(si == nr.sheetidx && rr == nr.row && cc == nr.col){ dup = 1; break; }
+		}
+		if(!dup)
+			out_cells = (nr.sheetidx, nr.row, nr.col, nr.name) :: out_cells;
+	}
+
+	# Build row list (in natural order)
+	rows: list of ref CmpRow;
+	if(in_cells != nil){
+		rows = ref CmpRow(1, 1, -1, 0, 0, "INPUTS (SCENARIO OVERRIDES)", nil) :: rows;
+		rev_in: list of (int, int, int);
+		for(il := in_cells; il != nil; il = tl il) rev_in = hd il :: rev_in;
+		for(il = rev_in; il != nil; il = tl il){
+			(si, rr, cc) := hd il;
+			rows = ref CmpRow(0, 1, si, rr, cc, cell_label_for(b, si, rr, cc), array[nsc] of string) :: rows;
+		}
+	}
+	if(out_cells != nil){
+		rows = ref CmpRow(1, 0, -1, 0, 0, "KEY OUTPUTS & NAMED RANGES", nil) :: rows;
+		rev_out: list of (int, int, int, string);
+		for(ol := out_cells; ol != nil; ol = tl ol) rev_out = hd ol :: rev_out;
+		for(ol = rev_out; ol != nil; ol = tl ol){
+			(si, rr, cc, lbl) := hd ol;
+			rows = ref CmpRow(0, 0, si, rr, cc, lbl, array[nsc] of string) :: rows;
+		}
+	}
+
+	# Reverse into array
+	cnt := len rows;
+	cmp_rows = array[cnt] of ref CmpRow;
+	for(i := cnt - 1; i >= 0; i--){
+		cmp_rows[i] = hd rows;
+		rows = tl rows;
+	}
+
+	# Evaluate every scenario and capture all row values
+	for(k = 0; k < nsc; k++){
+		switch_scenario(b, k);
+		for(i = 0; i < cnt; i++){
+			cr := cmp_rows[i];
+			if(cr.is_hdr) continue;
+			cl := getcell(b, cr.sidx, cr.r, cr.c);
+			if(cl != nil) cr.vals[k] = cl.disp;
+			else cr.vals[k] = "";
+		}
+	}
+	switch_scenario(b, orig);
+}
+
+draw_compare_view(img: ref Image, b: ref Book, w, h: int)
+{
+	y0 := BAR_H;
+	y1 := h - TAB_H;
+	img.draw(Rect((0, y0), (w, y1)), c_bg, nil, (0, 0));
+
+	nsc := 1;
+	if(b.scenarios != nil) nsc = len b.scenarios;
+	lbl_w := 320;
+	if(lbl_w > w / 2) lbl_w = w / 2;
+	col_w := (w - lbl_w - 16) / nsc;
+	if(col_w < 110) col_w = 110;
+	if(col_w > 240) col_w = 240;
+
+	# Header strip
+	hdr_h := 32;
+	img.draw(Rect((0, y0), (w, y0 + hdr_h)), c_hdr, nil, (0, 0));
+	img.draw(Rect((0, y0 + hdr_h - 1), (w, y0 + hdr_h)), c_border, nil, (0, 0));
+	img.text((12, y0 + (hdr_h - hdrfont.height) / 2), c_muted, (0, 0), hdrfont, "Metric / Cell");
+	for(k := 0; k < nsc; k++){
+		cx := lbl_w + k * col_w;
+		if(cx >= w) break;
+		cx1 := cx + col_w;
+		if(cx1 > w) cx1 = w;
+		if(k == b.cur_scen)
+			img.draw(Rect((cx + 1, y0), (cx1, y0 + hdr_h - 1)), c_selbg, nil, (0, 0));
+		img.draw(Rect((cx, y0), (cx + 1, y1)), c_grid, nil, (0, 0));
+		sn := "Base";
+		if(b.scenarios != nil && b.scenarios[k] != nil) sn = b.scenarios[k].name;
+		fg := c_text;
+		if(k == b.cur_scen) fg = c_sel;
+		img.text((cx + 8, y0 + (hdr_h - hdrfont.height) / 2), fg, (0, 0), hdrfont, clipstr(sn, col_w - 14));
+	}
+
+	# Rows
+	ry0 := y0 + hdr_h;
+	row_h := 28;
+	if(cmp_rows == nil || len cmp_rows == 0){
+		img.text((16, ry0 + 18), c_muted, (0, 0), font, "No scenario overrides or named outputs yet. Use Scen -> + New to create a scenario and edit inputs.");
+	}else{
+		y := ry0 - cmp_scroll;
+		for(i := 0; i < len cmp_rows; i++){
+			cr := cmp_rows[i];
+			if(y + row_h > ry0 && y < y1){
+				if(cr.is_hdr){
+					img.draw(Rect((0, y), (w, y + row_h)), c_herobg, nil, (0, 0));
+					img.draw(Rect((0, y + row_h - 1), (w, y + row_h)), c_border, nil, (0, 0));
+					img.text((12, y + (row_h - hdrfont.height) / 2), c_sel, (0, 0), hdrfont, cr.label);
+				}else{
+					bg := c_bg;
+					if(i % 2 == 1) bg = c_altrow;
+					img.draw(Rect((0, y), (w, y + row_h)), bg, nil, (0, 0));
+					img.text((12, y + (row_h - font.height) / 2), c_text, (0, 0), font, clipstr(cr.label, lbl_w - 20));
+					base_v := "";
+					if(len cr.vals > 0) base_v = cr.vals[0];
+					for(k = 0; k < nsc && k < len cr.vals; k++){
+						cx := lbl_w + k * col_w;
+						if(cx >= w) break;
+						cx1 := cx + col_w;
+						if(cx1 > w) cx1 = w;
+						v := cr.vals[k];
+						diff := (k > 0 && v != base_v);
+						if(diff)
+							img.draw(Rect((cx + 1, y), (cx1, y + row_h - 1)), c_rngbg, nil, (0, 0));
+						fg := c_text;
+						if(diff) fg = c_sel;
+						if(len v > 0 && v[0] == '-') fg = c_red;
+						cs := clipstr(v, col_w - 14);
+						img.text((cx + 8, y + (row_h - font.height) / 2), fg, (0, 0), font, cs);
+						img.draw(Rect((cx, y), (cx + 1, y + row_h)), c_grid, nil, (0, 0));
+					}
+					img.draw(Rect((0, y + row_h - 1), (w, y + row_h)), c_grid, nil, (0, 0));
+				}
+			}
+			y += row_h;
+		}
+	}
+
+	# Bottom bar
+	img.draw(Rect((0, y1), (w, h)), c_tab, nil, (0, 0));
+	img.draw(Rect((0, y1), (w, y1 + 1)), c_border, nil, (0, 0));
+	img.text((12, y1 + (TAB_H - smfont.height) / 2), c_muted, (0, 0), smfont,
+		"Scenario Comparison Matrix  ·  Click any scenario column header to activate it  ·  Esc or Grid to return");
+}
+
 draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf: string)
 {
 	sh := b.sheets[cur_sheet];
@@ -2518,24 +2858,40 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 	ew := hdrfont.width("Export") + 18;
 	nw := hdrfont.width("New") + 18;
 	spw := hdrfont.width("Sync 9P") + 18;
+	sc_lbl := "Scen: Base";
+	if(b.scenarios != nil && b.cur_scen >= 0 && b.cur_scen < len b.scenarios && b.scenarios[b.cur_scen] != nil)
+		sc_lbl = "Scen: " + clipstr(b.scenarios[b.cur_scen].name, 120);
+	scw := hdrfont.width(sc_lbl) + 18;
 	save_st := 2;
 	if(dlg_mode == 2) save_st = 1;
+	sc_st := 0;
+	if(dlg_mode == 5 || b.cur_scen > 0) sc_st = 1;
 	r_save      = draw_bar_btn(img, w - 8 - sw, by, "Save", save_st);
 	r_open      = draw_bar_btn(img, r_save.min.x - 6 - ow, by, "Open", dlg_mode == 1);
 	r_export    = draw_bar_btn(img, r_open.min.x - 6 - ew, by, "Export", dlg_mode == 3);
 	r_import    = draw_bar_btn(img, r_export.min.x - 6 - iw, by, "Import", dlg_mode == 4);
 	r_new       = draw_bar_btn(img, r_import.min.x - 6 - nw, by, "New", 0);
 	r_syncspend = draw_bar_btn(img, r_new.min.x - 6 - spw, by, "Sync 9P", 0);
+	r_scen      = draw_bar_btn(img, r_syncspend.min.x - 6 - scw, by, sc_lbl, sc_st);
+	left_lim := r_scen.min.x;
+	r_cmp = Rect((0, 0), (0, 0));
+	if(compare_mode || (b.scenarios != nil && len b.scenarios > 1)){
+		clbl := "Compare";
+		if(compare_mode) clbl = "Grid";
+		cmw := hdrfont.width(clbl) + 18;
+		r_cmp = draw_bar_btn(img, r_scen.min.x - 6 - cmw, by, clbl, compare_mode);
+		left_lim = r_cmp.min.x;
+	}
 
 	title := base_of_path(b.filename);
 	if(title == "") title = "untitled.s9";
-	max_t := r_syncspend.min.x - 20;
+	max_t := left_lim - 20;
 	if(max_t > 40){
 		img.text((10, (TBAR_H - uifont.height) / 2), c_text, (0, 0), uifont, clipstr(title, max_t));
 		if(bar_notice != ""){
 			nx := 18 + uifont.width(title);
-			if(nx + 40 < r_syncspend.min.x)
-				img.text((nx, (TBAR_H - smfont.height) / 2), c_sel, (0, 0), smfont, clipstr(bar_notice, r_syncspend.min.x - nx - 10));
+			if(nx + 40 < left_lim)
+				img.text((nx, (TBAR_H - smfont.height) / 2), c_sel, (0, 0), smfont, clipstr(bar_notice, left_lim - nx - 10));
 		}
 	}
 
@@ -2582,6 +2938,10 @@ draw_formulabar(img: ref Image, b: ref Book, cur_sheet, w, editing: int, editbuf
 		else bartext = "Export (.ods): " + dlg_buf + "|.ods";
 	}else if(dlg_mode == 4){
 		bartext = "Import (.ods/.csv): " + dlg_buf + "|";
+	}else if(dlg_mode == 5){
+		bartext = "Scenario Manager  (Click scenario to switch, + New / Clone / Rename / Delete / Compare)";
+	}else if(compare_mode){
+		bartext = "Scenario Comparison Matrix  (Highlighted cells differ from Base; click a column header to switch)";
 	}else if(editing){
 		ec := edit_cur;
 		if(ec < 0) ec = 0;
@@ -2619,8 +2979,11 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 	if(w < 100 || h < 100)
 		return;
 
+	cur_book = b;
+	cur_sidx = cur_sheet;
+
 	full := force_full;
-	if(dlg_mode != 0)
+	if(dlg_mode != 0 || compare_mode)
 		full = 1;
 	if(prev_sheet == cur_sheet && (prev_cur_r != b.sheets[cur_sheet].cur_r || prev_cur_c != b.sheets[cur_sheet].cur_c))
 		full = 1;
@@ -2636,6 +2999,16 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 		return;
 
 	sh := b.sheets[cur_sheet];
+	if(compare_mode){
+		img.draw(Rect((0, 0), (w, h)), c_bg, nil, (0, 0));
+		draw_formulabar(img, b, cur_sheet, w, editing, editbuf);
+		draw_compare_view(img, b, w, h);
+		if(dlg_mode == 5) draw_scen_modal(img, b, w, h);
+		else draw_open_picker(img, w, h);
+		wimg.draw(wr, img, nil, (0, 0));
+		win.display.image.flush(Draw->Flushnow);
+		return;
+	}
 	grid_y0 := BAR_H;
 	grid_y1 := h - TAB_H - SB_W;
 	grid_x1 := w - SB_W;
@@ -2863,7 +3236,10 @@ redraw(win: ref Window, b: ref Book, cur_sheet: int, editing: int, editbuf: stri
 	prev_cur_r = sh.cur_r;
 	prev_cur_c = sh.cur_c;
 
-	draw_open_picker(img, w, h);
+	if(dlg_mode == 5)
+		draw_scen_modal(img, b, w, h);
+	else
+		draw_open_picker(img, w, h);
 
 	wimg.draw(wr, img, nil, (0, 0));
 	win.display.image.flush(Draw->Flushnow);
@@ -2973,9 +3349,9 @@ format_raw(cell: ref Cell): string
 		return f;
 	}
 	if(cell.vtype == "percentage")
-		return format_plain(cell);
+		return sys->sprint("%.15g%%", cell.raw_num * 100.0);
 	if(cell.vtype == "float")
-		return format_plain(cell);
+		return sys->sprint("%.15g", cell.raw_num);
 	return cell.raw_str;
 }
 
@@ -3075,6 +3451,10 @@ sheet_raw_s9(b: ref Book, sidx: int): string
 
 book_to_s9(b: ref Book): string
 {
+	orig_scen := b.cur_scen;
+	if(orig_scen > 0)
+		switch_scenario(b, 0);
+
 	out := "# Inferno sheet format v1\n";
 	for(si := 0; si < len b.sheets; si++)
 		out += sys->sprint("sheet\t%d\t%s\n", si, b.sheets[si].name);
@@ -3087,6 +3467,22 @@ book_to_s9(b: ref Book): string
 	out += "\n";
 	for(si = 0; si < len b.sheets; si++)
 		out += sheet_raw_s9(b, si);
+
+	if(b.scenarios != nil && len b.scenarios > 1){
+		out += "\n";
+		for(k := 1; k < len b.scenarios; k++){
+			sc := b.scenarios[k];
+			if(sc == nil) continue;
+			out += sys->sprint("scenario\t%d\t%s\n", k, escape_s9(sc.name));
+			for(ol := sc.overrides; ol != nil; ol = tl ol){
+				ov := hd ol;
+				out += sys->sprint("override\t%d\t%d!%s\t%s\n", k, ov.sidx, celladdr(ov.r, ov.c), escape_s9(ov.raw));
+			}
+		}
+	}
+
+	if(orig_scen > 0)
+		switch_scenario(b, orig_scen);
 	return out;
 }
 
@@ -3242,6 +3638,34 @@ apply_s9_text(b: ref Book, text: string): (int, string)
 				commit_cell(b, sidx, r, c, f[3], 0);
 			}
 			applied++;
+		"scenario" =>
+			if(len f < 3)
+				continue;
+			snum := int f[1];
+			if(snum < 1 || snum > 200)
+				continue;
+			if(b.scenarios == nil)
+				b.scenarios = default_scenarios();
+			if(snum >= len b.scenarios){
+				na := array[snum + 1] of ref Scenario;
+				na[0:] = b.scenarios;
+				for(k := len b.scenarios; k < snum; k++)
+					na[k] = ref Scenario(sys->sprint("Scenario %d", k), nil);
+				b.scenarios = na;
+			}
+			b.scenarios[snum] = ref Scenario(unescape_s9(f[2]), nil);
+			applied++;
+		"override" =>
+			if(len f < 4)
+				continue;
+			snum := int f[1];
+			if(b.scenarios == nil || snum < 1 || snum >= len b.scenarios || b.scenarios[snum] == nil)
+				continue;
+			(sidx, r, c, ok) := parse_s9_addr(b, f[2]);
+			if(!ok)
+				continue;
+			set_scen_override(b, snum, sidx, r, c, unescape_s9(f[3]));
+			applied++;
 		}
 	}
 	return (applied, nil);
@@ -3260,7 +3684,7 @@ load_s9(path: string): (ref Book, string)
 			break;
 		data += string buf[0:n];
 	}
-	book := ref Book(path, array[0] of ref Sheet, nil);
+	book := ref Book(path, array[0] of ref Sheet, nil, default_scenarios(), 0, nil);
 	(napp, err) := apply_s9_text(book, data);
 	if(err != nil)
 		return (nil, err);
@@ -3326,7 +3750,7 @@ load_csv(path: string): (ref Book, string)
 		sname = sname[0:len sname - 4];
 	if(sname == "") sname = "Sheet1";
 
-	b := ref Book(path, array[1] of ref Sheet, nil);
+	b := ref Book(path, array[1] of ref Sheet, nil, default_scenarios(), 0, nil);
 	b.sheets[0] = ref Sheet(sname, 50, 12, array[64] of array of ref Cell, nil, 0, 0, 0, 0);
 
 	r := 0;
@@ -3717,10 +4141,195 @@ push_undo(op: ref UndoOp)
 	redo_stk = nil;
 }
 
+# ---------------------------------------------------------------------------
+# Scenario Dimension Engine (Lotus Improv / Quantrix-style sparse overlays)
+# ---------------------------------------------------------------------------
+
+find_override(ovs: list of ref CellOverride, sidx, r, c: int): ref CellOverride
+{
+	for(l := ovs; l != nil; l = tl l){
+		ov := hd l;
+		if(ov.sidx == sidx && ov.r == r && ov.c == c)
+			return ov;
+	}
+	return nil;
+}
+
+is_overridden(b: ref Book, sidx, r, c: int): int
+{
+	if(b == nil || b.cur_scen <= 0 || b.scenarios == nil || b.cur_scen >= len b.scenarios)
+		return 0;
+	sc := b.scenarios[b.cur_scen];
+	if(sc == nil) return 0;
+	return find_override(sc.overrides, sidx, r, c) != nil;
+}
+
+ensure_base_snap(b: ref Book, sidx, r, c: int)
+{
+	if(find_override(b.base_snap, sidx, r, c) != nil)
+		return;
+	raw := cell_raw_text(b, sidx, r, c);
+	b.base_snap = ref CellOverride(sidx, r, c, raw) :: b.base_snap;
+}
+
+remove_override_from(ovs: list of ref CellOverride, sidx, r, c: int): (list of ref CellOverride, int)
+{
+	out: list of ref CellOverride;
+	found := 0;
+	for(l := ovs; l != nil; l = tl l){
+		ov := hd l;
+		if(ov.sidx == sidx && ov.r == r && ov.c == c)
+			found = 1;
+		else
+			out = ov :: out;
+	}
+	rev: list of ref CellOverride;
+	for(l = out; l != nil; l = tl l)
+		rev = hd l :: rev;
+	return (rev, found);
+}
+
+set_scen_override(b: ref Book, scen_idx, sidx, r, c: int, raw: string)
+{
+	if(b.scenarios == nil || scen_idx <= 0 || scen_idx >= len b.scenarios || b.scenarios[scen_idx] == nil)
+		return;
+	sc := b.scenarios[scen_idx];
+	ov := find_override(sc.overrides, sidx, r, c);
+	if(ov != nil)
+		ov.raw = raw;
+	else
+		sc.overrides = ref CellOverride(sidx, r, c, raw) :: sc.overrides;
+}
+
+del_scen_override(b: ref Book, scen_idx, sidx, r, c: int): int
+{
+	if(b.scenarios == nil || scen_idx <= 0 || scen_idx >= len b.scenarios || b.scenarios[scen_idx] == nil)
+		return 0;
+	(nl, found) := remove_override_from(b.scenarios[scen_idx].overrides, sidx, r, c);
+	b.scenarios[scen_idx].overrides = nl;
+	return found;
+}
+
+switch_scenario(b: ref Book, target: int): int
+{
+	if(b == nil || b.scenarios == nil || target < 0 || target >= len b.scenarios)
+		return 0;
+	if(target == b.cur_scen)
+		return 1;
+	# Restore Base values from snapshot
+	for(l := b.base_snap; l != nil; l = tl l){
+		ov := hd l;
+		commit_cell(b, ov.sidx, ov.r, ov.c, ov.raw, 0);
+	}
+	b.base_snap = nil;
+	b.cur_scen = target;
+	# Apply target scenario overrides on top of Base
+	if(target > 0 && b.scenarios[target] != nil){
+		for(ol := b.scenarios[target].overrides; ol != nil; ol = tl ol){
+			ov := hd ol;
+			ensure_base_snap(b, ov.sidx, ov.r, ov.c);
+			commit_cell(b, ov.sidx, ov.r, ov.c, ov.raw, 0);
+		}
+	}
+	recalc(b);
+	return 1;
+}
+
+add_scenario(b: ref Book, name: string, clone_cur: int): int
+{
+	if(b.scenarios == nil)
+		b.scenarios = default_scenarios();
+	n := len b.scenarios;
+	if(trim(name) == "")
+		name = sys->sprint("Scenario %d", n);
+	ovs: list of ref CellOverride;
+	if(clone_cur && b.cur_scen > 0 && b.cur_scen < n && b.scenarios[b.cur_scen] != nil){
+		for(l := b.scenarios[b.cur_scen].overrides; l != nil; l = tl l){
+			ov := hd l;
+			ovs = ref CellOverride(ov.sidx, ov.r, ov.c, ov.raw) :: ovs;
+		}
+	}
+	na := array[n + 1] of ref Scenario;
+	na[0:] = b.scenarios;
+	na[n] = ref Scenario(trim(name), ovs);
+	b.scenarios = na;
+	return n;
+}
+
+delete_scenario(b: ref Book, idx: int): int
+{
+	if(b.scenarios == nil || idx <= 0 || idx >= len b.scenarios)
+		return 0;
+	if(b.cur_scen == idx)
+		switch_scenario(b, 0);
+	else if(b.cur_scen > idx)
+		b.cur_scen--;
+	n := len b.scenarios;
+	na := array[n - 1] of ref Scenario;
+	k := 0;
+	for(i := 0; i < n; i++){
+		if(i != idx)
+			na[k++] = b.scenarios[i];
+	}
+	b.scenarios = na;
+	return 1;
+}
+
+find_scenario(b: ref Book, name: string): int
+{
+	if(b == nil || b.scenarios == nil)
+		return -1;
+	ln := tolower(trim(name));
+	for(i := 0; i < len b.scenarios; i++){
+		if(b.scenarios[i] != nil && tolower(trim(b.scenarios[i].name)) == ln)
+			return i;
+	}
+	return -1;
+}
+
+revert_cell_to_base(b: ref Book, sidx, r, c, do_recalc: int): int
+{
+	if(b.cur_scen <= 0)
+		return 0;
+	if(!del_scen_override(b, b.cur_scen, sidx, r, c))
+		return 0;
+	snap := find_override(b.base_snap, sidx, r, c);
+	if(snap != nil){
+		commit_cell(b, sidx, r, c, snap.raw, 0);
+		(nb, nil) := remove_override_from(b.base_snap, sidx, r, c);
+		b.base_snap = nb;
+	}
+	if(do_recalc)
+		recalc(b);
+	return 1;
+}
+
+commit_cell_scen(b: ref Book, sidx, r, c: int, val: string, do_recalc: int)
+{
+	t := trim(val);
+	if(b.cur_scen > 0){
+		if(len t > 0 && t[0] == '='){
+			# Shared formula edit: update Base formula and remove any scenario override on this cell
+			del_scen_override(b, b.cur_scen, sidx, r, c);
+			(nb, nil) := remove_override_from(b.base_snap, sidx, r, c);
+			b.base_snap = nb;
+			commit_cell(b, sidx, r, c, val, do_recalc);
+		}else{
+			# Scenario value override: snapshot Base value first, then record override
+			ensure_base_snap(b, sidx, r, c);
+			commit_cell(b, sidx, r, c, val, do_recalc);
+			nw := cell_raw_text(b, sidx, r, c);
+			set_scen_override(b, b.cur_scen, sidx, r, c, nw);
+		}
+	}else{
+		commit_cell(b, sidx, r, c, val, do_recalc);
+	}
+}
+
 commit_cell_undo(b: ref Book, sidx, r, c: int, val: string, do_recalc: int)
 {
 	old := cell_raw_text(b, sidx, r, c);
-	commit_cell(b, sidx, r, c, val, do_recalc);
+	commit_cell_scen(b, sidx, r, c, val, do_recalc);
 	nw := cell_raw_text(b, sidx, r, c);
 	if(old != nw)
 		push_undo(ref UndoOp(sidx, r, c, old, nw));
@@ -3733,7 +4342,7 @@ do_undo(b: ref Book): int
 	op := hd undo_stk;
 	undo_stk = tl undo_stk;
 	redo_stk = op :: redo_stk;
-	commit_cell(b, op.sidx, op.r, op.c, op.old_raw, 1);
+	commit_cell_scen(b, op.sidx, op.r, op.c, op.old_raw, 1);
 	if(op.sidx >= 0 && op.sidx < len b.sheets){
 		b.sheets[op.sidx].cur_r = op.r;
 		b.sheets[op.sidx].cur_c = op.c;
@@ -3751,7 +4360,7 @@ do_redo(b: ref Book): int
 	op := hd redo_stk;
 	redo_stk = tl redo_stk;
 	undo_stk = op :: undo_stk;
-	commit_cell(b, op.sidx, op.r, op.c, op.new_raw, 1);
+	commit_cell_scen(b, op.sidx, op.r, op.c, op.new_raw, 1);
 	if(op.sidx >= 0 && op.sidx < len b.sheets){
 		b.sheets[op.sidx].cur_r = op.r;
 		b.sheets[op.sidx].cur_c = op.c;
@@ -3896,6 +4505,7 @@ QTOP_CTL:   con 1;
 QTOP_EVENT: con 2;
 QTOP_INDEX: con 3;
 QTOP_APPLY: con 4;
+QTOP_SCEN:  con 5;
 
 QSUB_NAME:  con 1;
 QSUB_TSV:   con 2;
@@ -3992,6 +4602,7 @@ stat_q(b: ref Book, q: big): (ref Sys->Dir, string)
 		QTOP_EVENT => return (mkdirent(q, "event", 8r444, big 0), nil);
 		QTOP_INDEX => return (mkdirent(q, "index", 8r444, big 0), nil);
 		QTOP_APPLY => return (mkdirent(q, "apply", 8r222, big 0), nil);
+		QTOP_SCEN =>  return (mkdirent(q, "scenarios", 8r444, big 0), nil);
 		}
 	QKNAMES =>
 		return (mkdirent(q, "names", Sys->DMDIR | 8r555, big 0), nil);
@@ -4067,12 +4678,13 @@ walk_q(b: ref Book, pq: big, name: string): (ref Sys->Dir, string)
 	case k {
 	QKROOT =>
 		case name {
-		"ctl"    => return stat_q(b, mkqid(QKTOP, big QTOP_CTL));
-		"event"  => return stat_q(b, mkqid(QKTOP, big QTOP_EVENT));
-		"index"  => return stat_q(b, mkqid(QKTOP, big QTOP_INDEX));
-		"apply"  => return stat_q(b, mkqid(QKTOP, big QTOP_APPLY));
-		"names"  => return stat_q(b, mkqid(QKNAMES, big 0));
-		"sheets" => return stat_q(b, mkqid(QKSHEETS, big 0));
+		"ctl"       => return stat_q(b, mkqid(QKTOP, big QTOP_CTL));
+		"event"     => return stat_q(b, mkqid(QKTOP, big QTOP_EVENT));
+		"index"     => return stat_q(b, mkqid(QKTOP, big QTOP_INDEX));
+		"apply"     => return stat_q(b, mkqid(QKTOP, big QTOP_APPLY));
+		"scenarios" => return stat_q(b, mkqid(QKTOP, big QTOP_SCEN));
+		"names"     => return stat_q(b, mkqid(QKNAMES, big 0));
+		"sheets"    => return stat_q(b, mkqid(QKSHEETS, big 0));
 		}
 	QKNAMES =>
 		i := 0;
@@ -4127,6 +4739,7 @@ readdir_q(b: ref Book, q: big, offset, count: int, reply: chan of (ref Sys->Dir,
 	QKROOT =>
 		ents = mkdirent(mkqid(QKSHEETS, big 0), "sheets", Sys->DMDIR | 8r555, big 0) ::
 		       mkdirent(mkqid(QKNAMES, big 0),  "names",  Sys->DMDIR | 8r555, big 0) ::
+		       mkdirent(mkqid(QKTOP, big QTOP_SCEN),  "scenarios", 8r444, big 0) ::
 		       mkdirent(mkqid(QKTOP, big QTOP_APPLY), "apply", 8r222, big 0) ::
 		       mkdirent(mkqid(QKTOP, big QTOP_INDEX), "index", 8r444, big 0) ::
 		       mkdirent(mkqid(QKTOP, big QTOP_EVENT), "event", 8r444, big 0) ::
@@ -4357,11 +4970,21 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 		QKTOP =>
 			case int p {
 			QTOP_CTL =>
-				s = sys->sprint("batch %d\nsheet %d\n", batch_mode, cur_sheet);
+				s = sys->sprint("batch %d\nsheet %d\nscenario %d\n", batch_mode, cur_sheet, b.cur_scen);
 			QTOP_INDEX =>
 				for(si := 0; si < len b.sheets; si++){
 					sh := b.sheets[si];
 					s += sys->sprint("%d\t%d\t%d\t%s\n", si, sh.nrows, sh.ncols, sh.name);
+				}
+			QTOP_SCEN =>
+				if(b.scenarios != nil){
+					for(k := 0; k < len b.scenarios; k++){
+						sc := b.scenarios[k];
+						if(sc == nil) continue;
+						mk := " ";
+						if(k == b.cur_scen) mk = "*";
+						s += sys->sprint("%d\t%s\t%d\t%s\n", k, mk, len sc.overrides, sc.name);
+					}
 				}
 			}
 		QKNAME =>
@@ -4475,6 +5098,25 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 			"sync" =>
 				if(syncc != nil)
 					spawn sync_9p_worker(0, syncc);
+			"scenario" =>
+				if(tl args != nil){
+					targ := trim(cmd[len "scenario":]);
+					idx := find_scenario(b, targ);
+					if(idx < 0){
+						isd := len targ > 0;
+						for(i := 0; i < len targ; i++)
+							if(targ[i] < '0' || targ[i] > '9') isd = 0;
+						if(isd && b.scenarios != nil && int targ >= 0 && int targ < len b.scenarios)
+							idx = int targ;
+					}
+					if(idx >= 0 && switch_scenario(b, idx)){
+						emit_event(srv, "recalc\n");
+						dirty = 1;
+					}else{
+						req.wreply <-= (0, "unknown scenario");
+						return (b, cur_sheet, 0);
+					}
+				}
 			* =>
 				req.wreply <-= (0, "unknown ctl command");
 				return (b, cur_sheet, 0);
@@ -4903,7 +5545,7 @@ new_blank_book(): ref Book
 {
 	rows := array[50] of array of ref Cell;
 	sh := ref Sheet("Sheet1", 50, 12, rows, nil, 0, 0, 0, 0);
-	return ref Book(DEFAULT_DIR + "/untitled.s9", array[] of { sh }, nil);
+	return ref Book(DEFAULT_DIR + "/untitled.s9", array[] of { sh }, nil, default_scenarios(), 0, nil);
 }
 
 find_default_ods(): string
@@ -5076,11 +5718,45 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					ok = 0;
 			}
 			sys->remove(odsp);
+			if(!ok) sys->fprint(sys->fildes(2), "FAIL before scenarios\n");
+			# Also verify Scenario dimension (overrides, shared formula update, .s9 round-trip, compare matrix)
+			s1 := add_scenario(book, "Sell WLG First", 0);
+			s2 := add_scenario(book, "Sell Dunedin First", 0);
+			switch_scenario(book, s1);
+			commit_cell_scen(book, 0, 0, 0, "100", 1); # A1=100 -> SUM(A1:A3)=140
+			if(getcell(book, 0, 0, 1).val.num != 140.0){ sys->fprint(sys->fildes(2), "FAIL s1=%g\n", getcell(book, 0, 0, 1).val.num); ok = 0; }
+			switch_scenario(book, s2);
+			if(getcell(book, 0, 0, 0).val.num != 10.0){ sys->fprint(sys->fildes(2), "FAIL s2base=%g\n", getcell(book, 0, 0, 0).val.num); ok = 0; }
+			commit_cell_scen(book, 0, 0, 0, "200", 1); # A1=200 -> SUM(A1:A3)=240
+			if(getcell(book, 0, 0, 1).val.num != 240.0){ sys->fprint(sys->fildes(2), "FAIL s2=%g\n", getcell(book, 0, 0, 1).val.num); ok = 0; }
+			# Edit shared formula in B1 while inside Scenario 2 -> propagates to all scenarios!
+			commit_cell_scen(book, 0, 0, 1, "=SUM(A1:A3)+1", 1);
+			if(getcell(book, 0, 0, 1).val.num != 241.0){ sys->fprint(sys->fildes(2), "FAIL s2f=%g\n", getcell(book, 0, 0, 1).val.num); ok = 0; }
+			switch_scenario(book, s1);
+			if(getcell(book, 0, 0, 1).val.num != 141.0){ sys->fprint(sys->fildes(2), "FAIL s1f=%g\n", getcell(book, 0, 0, 1).val.num); ok = 0; }
+			switch_scenario(book, 0);
+			if(getcell(book, 0, 0, 1).val.num != 51.0){ sys->fprint(sys->fildes(2), "FAIL basef=%g\n", getcell(book, 0, 0, 1).val.num); ok = 0; }
+			# Save/reload .s9 while viewing Scenario 1 and verify Base + both scenarios survive!
+			switch_scenario(book, s1);
+			s9sc := "/tmp/sheet_scen_test.s9";
+			if(save_s9(book, s9sc) != nil){ sys->fprint(sys->fildes(2), "FAIL save_s9\n"); ok = 0; }
+			(sb, sberr) := load_s9(s9sc);
+			sys->remove(s9sc);
+			if(sberr != nil || sb == nil || sb.scenarios == nil || len sb.scenarios != 3){ sys->fprint(sys->fildes(2), "FAIL load_s9 err=%s n=%d\n", sberr, len sb.scenarios); ok = 0; }
+			else{
+				if(getcell(sb, 0, 0, 1).val.num != 51.0){ sys->fprint(sys->fildes(2), "FAIL sb0=%g\n", getcell(sb, 0, 0, 1).val.num); ok = 0; }
+				switch_scenario(sb, 1);
+				if(getcell(sb, 0, 0, 1).val.num != 141.0){ sys->fprint(sys->fildes(2), "FAIL sb1=%g\n", getcell(sb, 0, 0, 1).val.num); ok = 0; }
+				switch_scenario(sb, 2);
+				if(getcell(sb, 0, 0, 1).val.num != 241.0){ sys->fprint(sys->fildes(2), "FAIL sb2=%g\n", getcell(sb, 0, 0, 1).val.num); ok = 0; }
+				build_compare_matrix(sb);
+				if(cmp_rows == nil || len cmp_rows < 2){ sys->fprint(sys->fildes(2), "FAIL cmp=%d\n", len cmp_rows); ok = 0; }
+			}
 			if(!ok){
 				sys->fprint(sys->fildes(2), "wm/sheet: blank-book self-test failed\n");
 				raise "fail:test";
 			}
-			sys->print("wm/sheet: self-test passed (blank workbook + 11 formulas + CSV/ODS round-trip verified)\n");
+			sys->print("wm/sheet: self-test passed (blank workbook + 11 formulas + CSV/ODS + Scenarios verified)\n");
 			return;
 		}
 		run_selftest(book);
@@ -5204,6 +5880,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					dlg_scroll += delta * 18;
 					if(dlg_scroll < 0) dlg_scroll = 0;
 					redraw(win, book, cur_sheet, editing, editbuf, 1);
+				}else if(compare_mode){
+					cmp_scroll += delta * 18;
+					if(cmp_scroll < 0) cmp_scroll = 0;
+					redraw(win, book, cur_sheet, editing, editbuf, 1);
 				}else{
 					sh.top_r += delta;
 					if(sh.top_r < 0) sh.top_r = 0;
@@ -5213,11 +5893,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			}else if(p.buttons & 1){
 				# Capture scrollbar / column-divider / cell-range drag on initial button press
 				if(!(lastb & 1)){
-					if(dlg_mode == 0 && my >= grid_y0 && my < grid_y1 && mx >= grid_x1)
+					if(dlg_mode == 0 && !compare_mode && my >= grid_y0 && my < grid_y1 && mx >= grid_x1)
 						drag_mode = 1;
-					else if(dlg_mode == 0 && my >= grid_y1 && my < tab_y0 && mx < grid_x1)
+					else if(dlg_mode == 0 && !compare_mode && my >= grid_y1 && my < tab_y0 && mx < grid_x1)
 						drag_mode = 2;
-					else if(dlg_mode == 0 && my >= grid_y0 && my < grid_y0 + HDR_H && mx >= r.min.x + ROWH_W && mx < grid_x1){
+					else if(dlg_mode == 0 && !compare_mode && my >= grid_y0 && my < grid_y0 + HDR_H && mx >= r.min.x + ROWH_W && mx < grid_x1){
 						# Check if within 5px of a column header right border
 						drag_mode = 0;
 						x := r.min.x + ROWH_W;
@@ -5241,7 +5921,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 							}
 							x += cw;
 						}
-					}else if(dlg_mode == 0 && my >= grid_y0 + HDR_H && my < grid_y1 && mx >= r.min.x + ROWH_W && mx < grid_x1){
+					}else if(dlg_mode == 0 && !compare_mode && my >= grid_y0 + HDR_H && my < grid_y1 && mx >= r.min.x + ROWH_W && mx < grid_x1){
 						if(editing){
 							commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1);
 							editing = 0;
@@ -5327,73 +6007,138 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					lx := mx - r.min.x;
 					ly := my - r.min.y;
 					# Check Toolbar row (ly < TBAR_H) buttons first
-					if(ly < TBAR_H && lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						dlg_mode = 0;
-						bar_notice = "Syncing from /mnt/networth & /mnt/spend...";
-						redraw(win, book, cur_sheet, editing, editbuf, 1);
-						spawn sync_9p_worker(0, syncc);
-					}else if(ly < TBAR_H && lx >= r_export.min.x && lx < r_export.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						if(dlg_mode == 3){
+					if(ly < TBAR_H){
+						if(r_cmp.dx() > 0 && lx >= r_cmp.min.x && lx < r_cmp.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 							dlg_mode = 0;
-						}else{
-							dlg_mode = 3;
-							bar_notice = "";
-							dp := default_s9_path(book.filename);
-							dlg_buf = strip_s9(base_of_path(dp));
-							load_dlg_dir(dir_of_path(dp));
+							compare_mode = !compare_mode;
+							cmp_scroll = 0;
+							if(compare_mode)
+								build_compare_matrix(book);
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_scen.min.x && lx < r_scen.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							if(dlg_mode == 5){
+								dlg_mode = 0;
+								scen_action = 0;
+							}else{
+								dlg_mode = 5;
+								scen_action = 0;
+								dlg_buf = "";
+								bar_notice = "";
+							}
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_syncspend.min.x && lx < r_syncspend.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							dlg_mode = 0;
+							bar_notice = "Syncing from /mnt/networth & /mnt/spend...";
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+							spawn sync_9p_worker(0, syncc);
+						}else if(lx >= r_export.min.x && lx < r_export.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							if(dlg_mode == 3){
+								dlg_mode = 0;
+							}else{
+								dlg_mode = 3;
+								bar_notice = "";
+								dp := default_s9_path(book.filename);
+								dlg_buf = strip_s9(base_of_path(dp));
+								load_dlg_dir(dir_of_path(dp));
+							}
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_new.min.x && lx < r_new.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							dlg_mode = 0;
+							find_mode = 0;
+							ren_mode = 0;
+							compare_mode = 0;
+							book = new_blank_book();
+							cur_sheet = 0;
+							sel_anc_r = 0;
+							sel_anc_c = 0;
+							undo_stk = nil;
+							redo_stk = nil;
+							win.settitle("Sheet - untitled.s9");
+							bar_notice = "New blank workbook";
+							emit_event(srv, "load\n");
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_import.min.x && lx < r_import.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							if(dlg_mode == 4){
+								dlg_mode = 0;
+							}else{
+								dlg_mode = 4;
+								bar_notice = "";
+								dp := default_s9_path(book.filename);
+								dlg_buf = "";
+								load_dlg_dir(dir_of_path(dp));
+							}
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_open.min.x && lx < r_open.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							if(dlg_mode == 1){
+								dlg_mode = 0;
+							}else{
+								dlg_mode = 1;
+								bar_notice = "";
+								dp := default_s9_path(book.filename);
+								dlg_buf = base_of_path(dp);
+								load_dlg_dir(dir_of_path(dp));
+							}
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
+						}else if(lx >= r_save.min.x && lx < r_save.max.x){
+							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
+							if(dlg_mode == 2){
+								dlg_mode = 0;
+							}else{
+								dlg_mode = 2;
+								bar_notice = "";
+								dp := default_s9_path(book.filename);
+								dlg_buf = strip_s9(base_of_path(dp));
+								load_dlg_dir(dir_of_path(dp));
+							}
+							redraw(win, book, cur_sheet, editing, editbuf, 1);
 						}
-						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(ly < TBAR_H && lx >= r_new.min.x && lx < r_new.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						dlg_mode = 0;
-						find_mode = 0;
-						ren_mode = 0;
-						book = new_blank_book();
-						cur_sheet = 0;
-						sel_anc_r = 0;
-						sel_anc_c = 0;
-						undo_stk = nil;
-						redo_stk = nil;
-						win.settitle("Sheet - untitled.s9");
-						bar_notice = "New blank workbook";
-						emit_event(srv, "load\n");
-						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(ly < TBAR_H && lx >= r_import.min.x && lx < r_import.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						if(dlg_mode == 4){
+					}else if(dlg_mode == 5 && lx >= r_dlg_box.min.x && lx < r_dlg_box.max.x && ly >= r_dlg_box.min.y && ly < r_dlg_box.max.y){
+						if(lx >= r_sc_close.min.x && lx < r_sc_close.max.x && ly >= r_sc_close.min.y && ly < r_sc_close.max.y){
 							dlg_mode = 0;
-						}else{
-							dlg_mode = 4;
-							bar_notice = "";
-							dp := default_s9_path(book.filename);
+							scen_action = 0;
+						}else if(lx >= r_sc_new.min.x && lx < r_sc_new.max.x && ly >= r_sc_new.min.y && ly < r_sc_new.max.y){
+							scen_action = 1;
 							dlg_buf = "";
-							load_dlg_dir(dir_of_path(dp));
-						}
-						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(ly < TBAR_H && lx >= r_open.min.x && lx < r_open.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						if(dlg_mode == 1){
+						}else if(lx >= r_sc_clone.min.x && lx < r_sc_clone.max.x && ly >= r_sc_clone.min.y && ly < r_sc_clone.max.y){
+							scen_action = 2;
+							dlg_buf = "";
+						}else if(lx >= r_sc_ren.min.x && lx < r_sc_ren.max.x && ly >= r_sc_ren.min.y && ly < r_sc_ren.max.y){
+							if(book.cur_scen > 0){
+								scen_action = 3;
+								dlg_buf = book.scenarios[book.cur_scen].name;
+							}else{
+								bar_notice = "Cannot rename Base scenario";
+							}
+						}else if(lx >= r_sc_del.min.x && lx < r_sc_del.max.x && ly >= r_sc_del.min.y && ly < r_sc_del.max.y){
+							if(book.cur_scen > 0){
+								nm := book.scenarios[book.cur_scen].name;
+								delete_scenario(book, book.cur_scen);
+								bar_notice = "Deleted scenario: " + nm;
+								emit_event(srv, "recalc\n");
+							}else{
+								bar_notice = "Cannot delete Base scenario";
+							}
+						}else if(lx >= r_sc_cmp.min.x && lx < r_sc_cmp.max.x && ly >= r_sc_cmp.min.y && ly < r_sc_cmp.max.y){
 							dlg_mode = 0;
-						}else{
-							dlg_mode = 1;
-							bar_notice = "";
-							dp := default_s9_path(book.filename);
-							dlg_buf = base_of_path(dp);
-							load_dlg_dir(dir_of_path(dp));
-						}
-						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(ly < TBAR_H && lx >= r_save.min.x && lx < r_save.max.x){
-						if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
-						if(dlg_mode == 2){
-							dlg_mode = 0;
-						}else{
-							dlg_mode = 2;
-							bar_notice = "";
-							dp := default_s9_path(book.filename);
-							dlg_buf = strip_s9(base_of_path(dp));
-							load_dlg_dir(dir_of_path(dp));
+							scen_action = 0;
+							compare_mode = 1;
+							cmp_scroll = 0;
+							build_compare_matrix(book);
+						}else if(ly >= r_dlg_list.min.y && ly < r_dlg_list.max.y && book.scenarios != nil){
+							idx := (ly - r_dlg_list.min.y) / 30;
+							if(idx >= 0 && idx < len book.scenarios){
+								switch_scenario(book, idx);
+								bar_notice = "Scenario: " + book.scenarios[idx].name;
+								emit_event(srv, "recalc\n");
+								if(compare_mode) build_compare_matrix(book);
+							}
 						}
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
 					}else if(dlg_mode != 0 && lx >= r_dlg_box.min.x && lx < r_dlg_box.max.x && ly >= r_dlg_box.min.y && ly < r_dlg_box.max.y){
@@ -5507,8 +6252,26 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						}
 					}else if(dlg_mode != 0 && ly >= TBAR_H){
 						dlg_mode = 0;
+						scen_action = 0;
 						redraw(win, book, cur_sheet, editing, editbuf, 1);
-					}else if(my >= tab_y0){
+					}else if(compare_mode && ly >= BAR_H && ly < BAR_H + 32 && book.scenarios != nil){
+						nsc := len book.scenarios;
+						lbl_w := 320;
+						if(lbl_w > r.dx() / 2) lbl_w = r.dx() / 2;
+						col_w := (r.dx() - lbl_w - 16) / nsc;
+						if(col_w < 110) col_w = 110;
+						if(col_w > 240) col_w = 240;
+						if(lx >= lbl_w){
+							k := (lx - lbl_w) / col_w;
+							if(k >= 0 && k < nsc){
+								switch_scenario(book, k);
+								compare_mode = 0;
+								bar_notice = "Scenario: " + book.scenarios[k].name;
+								emit_event(srv, "recalc\n");
+								redraw(win, book, cur_sheet, editing, editbuf, 1);
+							}
+						}
+					}else if(!compare_mode && my >= tab_y0){
 						if(lx >= r_addsheet.min.x && lx < r_addsheet.max.x && ly >= r_addsheet.min.y && ly < r_addsheet.max.y){
 							if(editing){ commit_cell_undo(book, cur_sheet, sh.cur_r, sh.cur_c, editbuf, 1); editing = 0; }
 							cur_sheet = add_new_sheet(book);
@@ -5577,7 +6340,50 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	c := <-win.ctxt.kbd =>
 		sh := book.sheets[cur_sheet];
-		if(dlg_mode != 0){
+		if(dlg_mode == 5){
+			case c {
+			'\n' or '\r' =>
+				if(scen_action == 1 || scen_action == 2){
+					ns := add_scenario(book, dlg_buf, scen_action == 2);
+					switch_scenario(book, ns);
+					bar_notice = "Created scenario: " + book.scenarios[ns].name;
+					emit_event(srv, "recalc\n");
+					scen_action = 0;
+					dlg_buf = "";
+				}else if(scen_action == 3){
+					nn := trim(dlg_buf);
+					if(len nn > 0 && book.cur_scen > 0 && book.cur_scen < len book.scenarios){
+						book.scenarios[book.cur_scen].name = nn;
+						bar_notice = "Renamed scenario to: " + nn;
+					}
+					scen_action = 0;
+					dlg_buf = "";
+				}else{
+					dlg_mode = 0;
+				}
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			Keyboard->Esc =>
+				if(scen_action != 0){
+					scen_action = 0;
+					dlg_buf = "";
+				}else{
+					dlg_mode = 0;
+				}
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			'\b' or 127 =>
+				if(scen_action != 0 && len dlg_buf > 0)
+					dlg_buf = dlg_buf[0:len dlg_buf - 1];
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			21 =>	# Ctrl+U
+				if(scen_action != 0) dlg_buf = "";
+				redraw(win, book, cur_sheet, editing, editbuf, 1);
+			* =>
+				if(scen_action != 0 && c >= 32 && c < 127){
+					dlg_buf[len dlg_buf] = c;
+					redraw(win, book, cur_sheet, editing, editbuf, 1);
+				}
+			}
+		}else if(dlg_mode != 0){
 			case c {
 			'\n' or '\r' =>
 				p := resolve_dlg_path(dlg_dir, dlg_buf);
@@ -5790,6 +6596,43 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					dlg_buf = base_of_path(dp);
 					load_dlg_dir(dir_of_path(dp));
 					force = 1;
+					break KbdLoop;
+				16 =>	# Ctrl+P -> Scenario Manager
+					dlg_mode = 5;
+					scen_action = 0;
+					dlg_buf = "";
+					force = 1;
+					break KbdLoop;
+				18 =>	# Ctrl+R -> Revert selected cell(s) to Base scenario
+					if(book.cur_scen > 0){
+						(r0, c0, r1, c1) := sel_bounds(sh);
+						cnt := 0;
+						for(rr := r0; rr <= r1; rr++)
+							for(cc := c0; cc <= c1; cc++)
+								cnt += revert_cell_to_base(book, cur_sheet, rr, cc, 0);
+						if(cnt > 0){
+							recalc(book);
+							emit_event(srv, "recalc\n");
+							bar_notice = sys->sprint("Reverted %d cell(s) to Base", cnt);
+							force = 1;
+						}
+					}
+					break KbdLoop;
+				29 =>	# Ctrl+] -> Cycle to next scenario
+					if(book.scenarios != nil && len book.scenarios > 1){
+						nxt := (book.cur_scen + 1) % len book.scenarios;
+						switch_scenario(book, nxt);
+						bar_notice = "Scenario: " + book.scenarios[nxt].name;
+						emit_event(srv, "recalc\n");
+						if(compare_mode) build_compare_matrix(book);
+						force = 1;
+					}
+					break KbdLoop;
+				Keyboard->Esc =>
+					if(compare_mode){
+						compare_mode = 0;
+						force = 1;
+					}
 					break KbdLoop;
 				17 =>	# Ctrl+Q -> Quit
 					shutdown_sheetfs(mountpt);
