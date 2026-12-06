@@ -1,0 +1,33 @@
+.TH LISP 1
+.SH NAME
+lisp \- native Scheme-flavored Lisp interpreter
+.SH SYNOPSIS
+.B lisp
+[
+.B -e
+.I expr
+] [
+.I file.scm
+]
+.SH DESCRIPTION
+.I Lisp
+is a Scheme-flavored Lisp interpreter written in Limbo with lexical closures,
+proper tail-call optimization (TCO),
+.BR defmacro ,
+.BR let / let* ,
+.BR cond ,
+higher-order list primitives
+.RB ( map ,
+.BR filter ,
+.BR foldl ,
+.BR apply ),
+strings, math, and Inferno 9P file I/O
+.RB ( read-file ,
+.BR write-file ,
+.BR load ).
+.SH SOURCE
+.B /appl/cmd/lisp.b
+.SH "SEE ALSO"
+.IR forth (1),
+.IR mira (1),
+.IR wm-bsh (1)

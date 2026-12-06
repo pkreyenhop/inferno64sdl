@@ -1,0 +1,44 @@
+.TH WM-SPEND 1
+.SH NAME
+spend \- Westpac Bank & Credit Card CSV spending classifier and 9P service
+.SH SYNOPSIS
+.B wm/spend
+[
+.B -t
+] [
+.I file.csv ...
+]
+.SH DESCRIPTION
+.I Spend
+auto-detects and merges Westpac Bank (7-column) and Credit Card (8-column)
+CSV exports, classifies every transaction via rules in
+.BR /lib/spend_rules.json ,
+computes FIRE Annual/Monthly spend, Savings Rate, and per-category
+Last Month and Per Year totals, and exposes
+.B /mnt/spend
+(loopback TCP
+.BR 19950\-19959 ,
+published in
+.BR /tmp/spend.addr )
+with two-way sync to
+.IR wm-sheet (1).
+.PP
+The
+.B -t
+option runs the headless classification and CSV self-test.
+.SH FILES
+.TF /usr/inferno/lib/spend_files.txt
+.TP
+.B /lib/spend_rules.json
+Transaction classification rules.
+.TP
+.B /usr/inferno/lib/spend_files.txt
+Remembered CSV file paths.
+.TP
+.B /mnt/spend/{summary,categories,transactions,ctl}
+Synthetic 9P filesystem.
+.SH SOURCE
+.B /appl/wm/spend.b
+.SH "SEE ALSO"
+.IR wm-sheet (1),
+.IR wm-fire (1)

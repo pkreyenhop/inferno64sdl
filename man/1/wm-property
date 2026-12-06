@@ -1,0 +1,49 @@
+.TH WM-PROPERTY 1
+.SH NAME
+property \- NZ multi-portal property valuation tracker and 9P service
+.SH SYNOPSIS
+.B wm/property
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Property
+fetches live NZ property valuations from QV, Homes.co.nz, and OneRoof over
+native HTTPS
+.RI ( httpget (2)),
+computes a weighted realistic sale estimate
+.RB ( 0.40 / 0.35 / 0.25 )
+with per-property condition adjustments
+.RB ( adj_pct ,
+.BR adj_fixed ),
+plots longitudinal history with confidence bands, and serves
+.B /mnt/property
+(loopback TCP
+.BR 19940\-19949 ,
+published in
+.BR /tmp/property.addr )
+for
+.IR wm-networth (1)
+and
+.IR wm-sheet (1).
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH FILES
+.TF /usr/inferno/lib/property_history.tsv
+.TP
+.B /usr/inferno/lib/property_history.tsv
+Historical valuation snapshots.
+.TP
+.B /usr/inferno/lib/property_adj.tsv
+Per-property condition adjustments.
+.TP
+.B /mnt/property/{summary,karori,blacks,history,ctl}
+Synthetic 9P filesystem.
+.SH SOURCE
+.B /appl/wm/property.b
+.SH "SEE ALSO"
+.IR wm-networth (1),
+.IR wm-sheet (1),
+.IR httpget (2)

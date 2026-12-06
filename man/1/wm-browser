@@ -1,0 +1,64 @@
+.TH WM-BROWSER 1
+.SH NAME
+browser \- NeXTSTEP-style Miller-columns Workspace Browser
+.SH SYNOPSIS
+.B wm/browser
+[
+.B -t
+] [
+.I dir
+]
+.SH DESCRIPTION
+.I Browser
+is a NeXTSTEP Workspace Manager\-inspired Miller-columns file manager for
+.IR wm (1).
+It displays a quick-jump top Shelf
+.RB ( / ,
+.BR Home ,
+.BR Apps ,
+.BR appl ,
+.BR mnt ,
+.BR doc ,
+.BR tmp ),
+a clickable path breadcrumb bar, side-by-side scrollable directory columns,
+and a right-hand Inspector panel with metadata, action buttons, and a live
+text preview.
+.PP
+Double-clicking a RISC OS\-style
+.B !App
+bundle launches it via
+.BR /lib/wmapp ;
+source, Markdown, PDF, EPUB, and spreadsheet files open in their matching
+native viewer or editor.
+.PP
+The
+.B -t
+option runs the headless CLI self-test and exits.
+.SH CONTROLS
+.TP
+.B Up / Down / j / k
+Move selection in the active column.
+.TP
+.B Left / Right / h / l / Enter
+Move to parent or child column, or open the selected file.
+.TP
+.B n / r / d
+Open modal dialogs for New Folder, Rename, or Delete.
+.TP
+.B c
+Copy the selected path to
+.BR /dev/snarf .
+.TP
+.B R / Q / Ctrl-Q
+Refresh directory listings or quit.
+.SH FILES
+.TF /Apps/!Files/!Run
+.TP
+.B /Apps/!Files/!Run
+RISC OS\-style application bundle.
+.SH SOURCE
+.B /appl/wm/browser.b
+.SH "SEE ALSO"
+.IR wm (1),
+.IR wm-led (1),
+.IR wm-pdf (1)

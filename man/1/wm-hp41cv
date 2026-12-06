@@ -1,0 +1,33 @@
+.TH WM-HP41CV 1
+.SH NAME
+hp41cv \- HP-41CV RPN programmable scientific calculator
+.SH SYNOPSIS
+.B wm/hp41cv
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Hp41cv
+emulates the classic HP-41CV RPN scientific calculator with a 4-level stack
+.RB ( X / Y / Z / T )
+plus
+.BR LASTX ,
+100 storage registers
+.RB ( R00 \- R99 ),
+gold SHIFT functions,
+.BR FIX / SCI / ENG ,
+.BR DEG / RAD / GRAD ,
+statistics,
+.BR XEQ ,
+and
+.B PRGM
+keystroke programming
+.RB ( LBL / GTO / RTN /conditionals).
+.PP
+The
+.B -t
+option runs the headless RPN and PRGM self-test.
+.SH SOURCE
+.B /appl/wm/hp41cv.b
+.SH "SEE ALSO"
+.IR wm-hp12c (1)

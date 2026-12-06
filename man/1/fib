@@ -1,0 +1,15 @@
+.TH FIB 1
+.SH NAME
+fib \- recursive Fibonacci Limbo example
+.SH SYNOPSIS
+.B fib
+.I n
+.SH DESCRIPTION
+.I Fib
+computes and prints the
+.IR n -th
+Fibonacci number recursively as a minimal Limbo CLI example and benchmark.
+.SH SOURCE
+.B /appl/cmd/fib.b
+.SH "SEE ALSO"
+.IR limbo (1)

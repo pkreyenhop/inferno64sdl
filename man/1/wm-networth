@@ -1,0 +1,47 @@
+.TH WM-NETWORTH 1
+.SH NAME
+networth \- Net Worth tracker with multi-currency milestones and 9P sync
+.SH SYNOPSIS
+.B wm/networth
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Networth
+tracks six asset components in
+.BR /usr/inferno/lib/networth.tsv ,
+visualizes Investments vs. Property history, and computes 1M
+.BR NZD / USD / EUR / GBP
+milestones.
+It syncs live FX rates from
+.IR wm-vtstock (1)
+.RB ( /mnt/vt/rates )
+and live property valuations from
+.IR wm-property (1)
+.RB ( /mnt/property/summary ),
+and exposes
+.B /mnt/networth
+(loopback TCP
+.BR 19920\-19929 ,
+published in
+.BR /tmp/networth.addr )
+for
+.IR wm-sheet (1).
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH FILES
+.TF /usr/inferno/lib/networth.tsv
+.TP
+.B /usr/inferno/lib/networth.tsv
+Dated net worth snapshots.
+.TP
+.B /mnt/networth/{summary,latest,history,ctl}
+Synthetic 9P filesystem.
+.SH SOURCE
+.B /appl/wm/networth.b
+.SH "SEE ALSO"
+.IR wm-vtstock (1),
+.IR wm-property (1),
+.IR wm-sheet (1)

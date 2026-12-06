@@ -1,0 +1,14 @@
+.TH AUDIOTEST 1
+.SH NAME
+audiotest \- hosted audio output check
+.SH SYNOPSIS
+.B audiotest
+.SH DESCRIPTION
+.I Audiotest
+plays a two-second 400 Hz stereo PCM sine wave through
+.B #A/audio
+to verify hosted audio playback (SDL3 audio on macOS and Linux).
+.SH SOURCE
+.B /appl/cmd/audiotest.b
+.SH "SEE ALSO"
+.IR audio (3)

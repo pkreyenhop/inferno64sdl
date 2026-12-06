@@ -1,0 +1,25 @@
+.TH WM-PLEASANT 1
+.SH NAME
+wm/pleasant \- New Zealand city weather pleasantness ranking GUI
+.SH SYNOPSIS
+.B wm/pleasant
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Wm/pleasant
+ranks 17 New Zealand cities by today's weather pleasantness score using a
+single batch Open-Meteo HTTPS request
+.RI ( httpget (2)),
+displaying temperature, rain, wind, sunshine, and score bars.
+For historical monthly, yearly, and winter rankings, use the CLI companion
+.IR pleasant (1).
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH SOURCE
+.B /appl/wm/pleasant.b
+.SH "SEE ALSO"
+.IR pleasant (1),
+.IR httpget (2)

@@ -1,0 +1,64 @@
+.TH HTTPGET 2
+.SH NAME
+Httpget: init, get, get_file, post \- pure-Limbo HTTP/HTTPS client library
+.SH SYNOPSIS
+.EX
+include "httpget.m";
+httpget := load Httpget Httpget->PATH;
+
+Resp: adt {
+	code:      int;
+	status:    string;
+	ctype:     string;
+	final_url: string;
+	body:      array of byte;
+};
+
+init:     fn();
+get:      fn(url: string, headers: list of (string, string), maxbytes: int): (ref Resp, string);
+get_file: fn(url, outpath: string, headers: list of (string, string), maxbytes: int): (int, string);
+post:     fn(url: string, headers: list of (string, string), body: array of byte, maxbytes: int): (ref Resp, string);
+.EE
+.SH DESCRIPTION
+.B Httpget
+implements an HTTP/1.1 and HTTPS (TLS 1.3 via
+.BR $Tls )
+client entirely in Limbo using
+.IR dial (2)
+and
+.B Filter->INFLATE
+for
+.B gzip
+decompression.
+It automatically follows HTTP 301/302/303/307/308 redirects, decodes chunked
+transfer encoding, and stops reading immediately once
+.B Content-Length
+or the terminal chunk arrives.
+.PP
+.B Init
+loads internal modules and ensures
+.B /dev/tls
+.RB ( #T )
+and
+.B /net/cs
+.RI ( cs (8))
+are available.
+.B Get
+and
+.B post
+return
+.BI ( resp , " nil" )
+on success or
+.BI ( nil , " err" )
+on error.
+.B Get_file
+streams the response body directly to
+.IR outpath .
+.SH SOURCE
+.B /appl/lib/httpget.b
+.br
+.B /module/httpget.m
+.SH "SEE ALSO"
+.IR hget (1),
+.IR dial (2),
+.IR filter (2)

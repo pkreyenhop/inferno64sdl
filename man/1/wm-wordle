@@ -1,0 +1,35 @@
+.TH WM-WORDLE 1
+.SH NAME
+wordle \- 5-letter word guessing puzzle
+.SH SYNOPSIS
+.B wm/wordle
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Wordle
+is a native Limbo Wordle game featuring a 6\(mu5 tile grid, exact
+duplicate-letter scoring, clickable QWERTY keyboard, an 8,500+ word
+dictionary
+.RB ( /lib/wordle.words ),
+Daily and Random modes, optional Hard Mode, and session streak tracking.
+.PP
+The
+.B -t
+option runs the headless scoring and dictionary self-test.
+.SH CONTROLS
+.TP
+.B A\-Z / Backspace / Enter
+Type, delete, or submit a 5-letter guess.
+.TP
+.B Ctrl-Q
+Quit.
+.SH FILES
+.TF /lib/wordle.words
+.TP
+.B /lib/wordle.words
+Allowed words dictionary.
+.SH SOURCE
+.B /appl/wm/wordle.b
+.SH "SEE ALSO"
+.IR wm-redactle (1)

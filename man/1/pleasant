@@ -1,0 +1,32 @@
+.TH PLEASANT 1
+.SH NAME
+pleasant \- New Zealand city weather pleasantness CLI
+.SH SYNOPSIS
+.B pleasant
+[
+.B day
+|
+.B month
+|
+.B year
+|
+.B winter
+]
+.SH DESCRIPTION
+.I Pleasant
+ranks 17 New Zealand cities by weather pleasantness using Open-Meteo over
+native HTTPS
+.RI ( httpget (2)).
+Modes report today's ranking
+.RB ( day ,
+default), past 30 days
+.RB ( month ),
+past year
+.RB ( year ),
+or southern winter
+.RB ( winter ).
+.SH SOURCE
+.B /appl/cmd/pleasant.b
+.SH "SEE ALSO"
+.IR wm-pleasant (1),
+.IR httpget (2)

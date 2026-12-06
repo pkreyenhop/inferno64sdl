@@ -1,0 +1,28 @@
+.TH WM-MAHJONG 1
+.SH NAME
+mahjong \- 144-tile 3D Mahjong Solitaire
+.SH SYNOPSIS
+.B wm/mahjong
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Mahjong
+is a 144-tile 3D Mahjong Solitaire game with Turtle, Pyramid, and Arena
+layouts, guaranteed solvable deals, beveled ivory tiles on jade felt,
+Hint, Undo, and Shuffle.
+.PP
+The
+.B -t
+option runs the headless layout and deal-solvability self-test.
+.SH CONTROLS
+.TP
+.B Button-1
+Select and match free tiles.
+.TP
+.B h / u / s / l / n / q / Ctrl-Q
+Hint, undo, shuffle, cycle layout, new game, or quit.
+.SH SOURCE
+.B /appl/wm/mahjong.b
+.SH "SEE ALSO"
+.IR wm (1)

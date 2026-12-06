@@ -1,0 +1,31 @@
+.TH MIRA 1
+.SH NAME
+mira \- native lazy functional Miranda interpreter
+.SH SYNOPSIS
+.B mira
+[
+.B -e
+.I expr
+] [
+.I file.m
+]
+.SH DESCRIPTION
+.I Mira
+is a lazy functional Miranda interpreter written in Limbo featuring
+call-by-need thunks, infinite lists
+.RB ( "take 10 [1..]" ),
+currying, pattern-matching and guarded equations, list comprehensions,
+.B where
+clauses, and standard prelude functions
+.RB ( map ,
+.BR filter ,
+.BR foldr ,
+.BR foldl ,
+.BR take ,
+.BR zip ).
+.SH SOURCE
+.B /appl/cmd/mira.b
+.SH "SEE ALSO"
+.IR lisp (1),
+.IR forth (1),
+.IR wm-bsh (1)

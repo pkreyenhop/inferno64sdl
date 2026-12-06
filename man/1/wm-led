@@ -1,0 +1,46 @@
+.TH WM-LED 1
+.SH NAME
+led \- lightweight Limbo IDE with syntax highlighting and compiler integration
+.SH SYNOPSIS
+.B wm/led
+[
+.B -t
+] [
+.I file
+|
+.I dir
+]
+.SH DESCRIPTION
+.I Led
+is a Zed-inspired native Limbo editor for
+.IR wm (1)
+with a collapsible file tree sidebar, multi-tab editing, Limbo syntax
+highlighting, auto-indentation, host clipboard integration
+.RB ( Cmd/Alt+C/V/X ),
+and integrated
+.IR limbo (1)
+compilation with clickable error diagnostics.
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Ctrl-S
+Save current buffer.
+.TP
+.B Ctrl-B
+Compile current
+.B .b
+file via
+.B /dis/limbo.dis
+and display clickable diagnostics.
+.TP
+.B Ctrl-N / Ctrl-W / Ctrl-Q
+New tab, close tab, or quit.
+.SH SOURCE
+.B /appl/wm/led.b
+.SH "SEE ALSO"
+.IR limbo (1),
+.IR acme (1),
+.IR wm-browser (1)

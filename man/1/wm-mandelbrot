@@ -1,0 +1,31 @@
+.TH WM-MANDELBROT 1
+.SH NAME
+mandelbrot \- interactive graphical Mandelbrot fractal explorer
+.SH SYNOPSIS
+.B wm/mandelbrot
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Mandelbrot
+renders a smooth-colored 24-bit Mandelbrot set in
+.IR wm (1)
+with a status bar displaying center coordinates, span, and iteration depth.
+.PP
+The
+.B -t
+option runs the headless palette self-test.
+.SH CONTROLS
+.TP
+.B Button-1 / Button-3
+Zoom in / zoom out centered on the clicked point.
+.TP
+.B + / -
+Double or halve iteration limit (32\-4096).
+.TP
+.B r / R / q / Q / Ctrl-Q
+Reset view or quit.
+.SH SOURCE
+.B /appl/wm/mandelbrot.b
+.SH "SEE ALSO"
+.IR wm (1)

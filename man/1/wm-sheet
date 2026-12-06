@@ -1,0 +1,92 @@
+.TH WM-SHEET 1
+.SH NAME
+sheet \- native Limbo ODS/.s9 spreadsheet with 9P/Styx filesystem
+.SH SYNOPSIS
+.B wm/sheet
+[
+.B -s
+] [
+.B -t
+] [
+.B -m
+.I mountpt
+] [
+.I file.ods
+|
+.I file.s9
+]
+.SH DESCRIPTION
+.I Sheet
+is a native Limbo OpenDocument Spreadsheet
+.RB ( .ods )
+and plain-text
+.B .s9
+workbook viewer and formula evaluator.
+It supports multi-sheet tabs, named ranges, formula evaluation
+.RB ( SUM ,
+.BR MAX ,
+.BR IF ,
+.BR ISBLANK ,
+.BR TRUE ,
+.BR MATCH ,
+.BR INDEX ,
+.BR IFNA ),
+interactive editing, incremental scroll blitting, and automatic 9P sync with
+.IR wm-networth (1),
+.IR wm-property (1),
+and
+.IR wm-spend (1).
+.PP
+While running,
+.I sheet
+serves a live 9P/Styx filesystem at
+.B /mnt/sheet
+and on loopback TCP
+.RB ( 19900\-19909 ,
+published in
+.BR /tmp/sheet.addr ).
+.PP
+Options:
+.TP
+.B -s
+Run in headless 9P server mode without a GUI window.
+.TP
+.B -t
+Evaluate every formula from scratch and verify against cached ODS values.
+.TP
+.B -m \fImountpt\fP
+Mount the synthetic filesystem at
+.I mountpt
+instead of
+.BR /mnt/sheet .
+.SH FILES
+.TF /mnt/sheet/names/*
+.TP
+.B /mnt/sheet/ctl
+Control file
+.RB ( recalc ,
+.BR sync ,
+.BR "batch on/off" ,
+.BR "sheet \fIid\fP" ,
+.BR "save \fIpath\fP" ,
+.BR "load \fIpath\fP" ).
+.TP
+.B /mnt/sheet/event
+Blocking change-notification stream watched by
+.IR wm-fire (1).
+.TP
+.B /mnt/sheet/names/*
+Read/write workbook named ranges.
+.TP
+.B /mnt/sheet/sheets/\fIid\fP/{name,tsv,raw,val/*,cell/*}
+Per-sheet data and evaluated/raw cells.
+.TP
+.B /tmp/sheet.addr
+Loopback 9P dial address.
+.SH SOURCE
+.B /appl/wm/sheet.b
+.SH "SEE ALSO"
+.IR wm-fire (1),
+.IR wm-networth (1),
+.IR wm-property (1),
+.IR wm-spend (1)

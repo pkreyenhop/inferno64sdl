@@ -1,0 +1,35 @@
+.TH WM-2048 1
+.SH NAME
+2048 \- sliding-tile number merging puzzle
+.SH SYNOPSIS
+.B wm/2048
+[
+.B -t
+]
+.SH DESCRIPTION
+.I 2048
+is a native Limbo implementation of the 4\(mu4 sliding-tile puzzle with
+Arrow/WASD/HJKL and mouse-swipe controls, an Undo stack, persistent best
+score in
+.BR /usr/inferno/lib/2048_best ,
+and endless Keep Going mode.
+.PP
+The
+.B -t
+option runs the headless board-mechanics self-test.
+.SH CONTROLS
+.TP
+.B Arrows / WASD / HJKL
+Slide tiles.
+.TP
+.B u / n / q / Ctrl-Q
+Undo, new game, or quit.
+.SH FILES
+.TF /usr/inferno/lib/2048_best
+.TP
+.B /usr/inferno/lib/2048_best
+Saved best score.
+.SH SOURCE
+.B /appl/wm/2048.b
+.SH "SEE ALSO"
+.IR wm (1)

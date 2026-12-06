@@ -1,0 +1,48 @@
+.TH WM-FIRE 1
+.SH NAME
+fire \- FIRE Scenario Explorer driving wm/sheet over 9P/Styx
+.SH SYNOPSIS
+.B wm/fire
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Fire
+is a Limbo/Tk client that connects to a running
+.IR wm-sheet (1)
+instance over loopback 9P/Styx
+.RB ( /tmp/sheet.addr
+mounted at
+.BR /mnt/sheet ).
+It provides real-time sliders for Stock Growth, Inflation, Withdrawal Rate,
+and Annual Spending, one-click scenario presets, live outcome readouts,
+and sensitivity sweeps.
+.PP
+.I Fire
+watches
+.B /mnt/sheet/event
+to stay automatically synchronized whenever
+.I sheet
+recalculates or syncs 9P peers, and exposes its own synthetic filesystem at
+.BR /mnt/fire .
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH FILES
+.TF /mnt/fire/{summary,inputs,outputs,ctl,event}
+.TP
+.B /tmp/sheet.addr
+Loopback address of the target
+.I wm/sheet
+instance.
+.TP
+.B /mnt/fire/{summary,inputs,outputs,ctl,event}
+Synthetic 9P filesystem served by
+.IR wm/fire .
+.SH SOURCE
+.B /appl/wm/fire.b
+.SH "SEE ALSO"
+.IR wm-sheet (1),
+.IR wm-networth (1),
+.IR wm-spend (1)

@@ -1,0 +1,58 @@
+.TH WM-BSH 1
+.SH NAME
+bsh \- native GUI shell with persistent history and tab completion
+.SH SYNOPSIS
+.B wm/bsh
+[
+.B -t
+] [
+.B -c
+.I cmd
+]
+.SH DESCRIPTION
+.I Bsh
+is a native Limbo graphical terminal shell for
+.IR wm (1)
+featuring persistent
+.BR Up / Down
+command history, dedicated per-child interactive history (for REPLs such as
+.IR limborepl (1),
+.IR forth (1),
+.IR lisp (1),
+and
+.IR mira (1)),
+.B Tab
+completion for commands and filenames, full line editing, host clipboard
+copy/paste, and mouse-wheel scrollback.
+.PP
+The
+.B -c
+option launches
+.I cmd
+immediately on startup;
+.B -t
+runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Up / Down
+Browse shell or active child REPL history.
+.TP
+.B Tab
+Complete command names, builtins, or file paths.
+.TP
+.B Ctrl-A / Ctrl-E / Ctrl-U / Ctrl-K / Ctrl-W
+Move to start/end of line or kill text.
+.TP
+.B Ctrl-L / Ctrl-C / Ctrl-Q
+Clear scrollback, interrupt running child, or quit.
+.SH FILES
+.TF /usr/inferno/lib/bsh_history
+.TP
+.B /usr/inferno/lib/bsh_history
+Persistent command history.
+.SH SOURCE
+.B /appl/wm/bsh.b
+.SH "SEE ALSO"
+.IR sh (1),
+.IR wm-sh (1),
+.IR limborepl (1)

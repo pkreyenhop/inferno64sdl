@@ -1,0 +1,51 @@
+.TH WM-PDF 1
+.SH NAME
+pdf \- Cedar/Tioga-inspired PDF, Markdown, man-page, and source document viewer
+.SH SYNOPSIS
+.B wm/pdf
+[
+.B -t
+] [
+.I file
+|
+.I dir
+]
+.SH DESCRIPTION
+.I Pdf
+is a pure-Limbo document viewer inspired by Xerox Cedar/Tioga.
+It renders PDF documents (with
+.B FlateDecode
+and 2D text/vector operators), Markdown
+.RB ( .md ),
+plain text, Inferno manual pages
+.RB ( /man/ ),
+Limbo source
+.RB ( .b / .m ),
+and
+.BR mkfile s
+with syntax highlighting, a left-hand Tioga scrollbar, zoom/fit-to-width,
+and quick-jump sidebar pills
+.RB ( /doc ,
+.BR /man ,
+.BR /appl ,
+.BR / ).
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Up / Down / PgUp / PgDn / Home / End
+Scroll or change pages.
+.TP
+.B + / - / 0
+Zoom in, zoom out, or reset fit-to-width.
+.TP
+.B q / Ctrl-Q
+Quit.
+.SH SOURCE
+.B /appl/wm/pdf.b
+.SH "SEE ALSO"
+.IR man (1),
+.IR wm-epub (1),
+.IR wm-browser (1)

@@ -1,0 +1,54 @@
+.TH WM-VTSTOCK 1
+.SH NAME
+vtstock \- Vanguard VT ETF chart and ECB FX rate 9P daemon
+.SH SYNOPSIS
+.B wm/vtstock
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Vtstock
+displays an interactive Vanguard Total World Stock ETF
+.RB ( VT )
+price chart across
+.BR 1D / 1M / 3M / 1Y / 2Y / 5Y / 10Y / All
+timeframes using native HTTPS
+.RI ( httpget (2)),
+fetches live ECB
+.B NZD
+to
+.BR USD / EUR / GBP
+exchange rates, caches them to
+.BR /usr/inferno/lib/fx_rates.tsv ,
+and serves them over 9P/Styx at
+.B /mnt/vt
+(loopback TCP
+.BR 19910\-19919 ,
+published in
+.BR /tmp/vt.addr ).
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B 1\-8
+Switch chart timeframe.
+.TP
+.B r / R / q / Ctrl-Q
+Refresh live quotes or quit.
+.SH FILES
+.TF /usr/inferno/lib/fx_rates.tsv
+.TP
+.B /mnt/vt/{price,rates,ctl}
+Synthetic 9P filesystem served by
+.IR vtstock .
+.TP
+.B /usr/inferno/lib/fx_rates.tsv
+Persistent FX rate cache.
+.SH SOURCE
+.B /appl/wm/vtstock.b
+.SH "SEE ALSO"
+.IR wm-networth (1),
+.IR wm-sheet (1),
+.IR httpget (2)

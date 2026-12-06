@@ -1,0 +1,37 @@
+.TH FORTH 1
+.SH NAME
+forth \- native 64-bit threaded Forth interpreter
+.SH SYNOPSIS
+.B forth
+[
+.B -e
+.I code
+] [
+.I file.fs
+]
+.SH DESCRIPTION
+.I Forth
+is a 64-bit threaded Forth interpreter written in Limbo supporting colon
+definitions
+.RB ( :
+/
+.BR ; ),
+control structures
+.RB ( IF / ELSE / THEN ,
+.BR BEGIN / UNTIL / WHILE / REPEAT ,
+.BR DO / LOOP / +LOOP ,
+.BR RECURSE ),
+.BR VARIABLE / CONSTANT / ALLOT ,
+.BR SEE ,
+.BR WORDS ,
+.BR INCLUDE ,
+and Inferno words
+.RB ( MS ,
+.BR TIME ,
+.BR CAT ).
+.SH SOURCE
+.B /appl/cmd/forth.b
+.SH "SEE ALSO"
+.IR lisp (1),
+.IR mira (1),
+.IR wm-bsh (1)

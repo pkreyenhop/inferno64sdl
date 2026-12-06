@@ -1,0 +1,28 @@
+.TH WM-GO 1
+.SH NAME
+go \- Go (Weiqi/Baduk) board game with heuristic AI and Chinese scoring
+.SH SYNOPSIS
+.B wm/go
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Go
+is a native Limbo Go game supporting 9\(mu9, 13\(mu13, and 19\(mu19 boards,
+full capture, suicide, and Ko rules, Chinese area scoring (6.5 komi) with
+territory overlay, Undo, and AI or 2-Player modes.
+.PP
+The
+.B -t
+option runs the headless rules and scoring self-test.
+.SH CONTROLS
+.TP
+.B Button-1
+Place stone.
+.TP
+.B p / u / n / q / Ctrl-Q
+Pass, undo, new game, or quit.
+.SH SOURCE
+.B /appl/wm/go.b
+.SH "SEE ALSO"
+.IR wm (1)

@@ -1,0 +1,46 @@
+.TH WM-EPUB 1
+.SH NAME
+epub \- pure-Limbo EPUB 2/3 e-book reader and Standard Ebooks downloader
+.SH SYNOPSIS
+.B wm/epub
+[
+.B -t
+] [
+.I book.epub
+]
+.SH DESCRIPTION
+.I Epub
+is a native pure-Limbo EPUB 2/3 reader using
+.B /dis/lib/zip.dis
+with OPF/NCX/XHTML parsing, Paper/Sepia/Night reading themes,
+4 font sizes (12\-18 pt), and a toggleable Chapters/Files/Store sidebar.
+The Store tab browses the Standard Ebooks catalog over native HTTPS
+.RI ( httpget (2))
+and downloads
+.B .epub
+books into
+.BR /usr/inferno/books/ .
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Left / Right / PgUp / PgDn
+Previous/next chapter or scroll.
+.TP
+.B /
+Search the Store catalog.
+.TP
+.B q / Q / Ctrl-Q
+Quit.
+.SH FILES
+.TF /usr/inferno/books/
+.TP
+.B /usr/inferno/books/
+Downloaded e-books directory.
+.SH SOURCE
+.B /appl/wm/epub.b
+.SH "SEE ALSO"
+.IR wm-pdf (1),
+.IR httpget (2)

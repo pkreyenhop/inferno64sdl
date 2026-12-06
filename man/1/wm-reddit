@@ -1,0 +1,35 @@
+.TH WM-REDDIT 1
+.SH NAME
+reddit \- native Limbo Reddit browser, reader, and search app
+.SH SYNOPSIS
+.B wm/reddit
+[
+.B -t
+] [
+.I subreddit
+]
+.SH DESCRIPTION
+.I Reddit
+is a native Limbo Reddit client using Reddit's OAuth2 API
+.RB ( oauth.reddit.com )
+over pure-Limbo HTTPS
+.RI ( httpget (2)).
+It supports browsing any subreddit (Hot, New, Top), full-text search
+.RB ( / ),
+nested comment threads with depth bars, a built-in Article Reader, and
+one-click Open in Charon.
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH FILES
+.TF /usr/inferno/lib/reddit_auth
+.TP
+.B /usr/inferno/lib/reddit_auth
+OAuth2 client credentials file.
+.SH SOURCE
+.B /appl/wm/reddit.b
+.SH "SEE ALSO"
+.IR wm-hn (1),
+.IR charon (1),
+.IR httpget (2)

@@ -1,0 +1,29 @@
+.TH WM-REDACTLE 1
+.SH NAME
+redactle \- Wikipedia redacted-article word guessing game
+.SH SYNOPSIS
+.B wm/redactle
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Redactle
+fetches real Wikipedia articles over native HTTPS
+.RI ( httpget (2)),
+blacks out content words while keeping prepositions and punctuation visible,
+and challenges the player to deduce the article title by guessing words
+(with plural/singular matching, click-for-letter-count bars, and Daily/Random
+modes).
+.PP
+The
+.B -t
+option runs the headless redaction self-test.
+.SH CONTROLS
+.TP
+.B Enter / PgUp / PgDn / Ctrl-Q
+Submit guess, scroll article, or quit.
+.SH SOURCE
+.B /appl/wm/redactle.b
+.SH "SEE ALSO"
+.IR wm-wordle (1),
+.IR httpget (2)

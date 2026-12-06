@@ -1,0 +1,28 @@
+.TH WM-CASTLE 1
+.SH NAME
+castle \- Castlevania: Tower of Styx action platformer
+.SH SYNOPSIS
+.B wm/castle
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Castle
+is a native Limbo gothic action platformer featuring 3 scrolling stages,
+an upgradeable Vampire Killer Whip, sub-weapons (Dagger, Axe, Holy Water),
+breakable torches, classic enemies, and a Count Dracula boss arena.
+.PP
+The
+.B -t
+option runs the headless physics and stage self-test.
+.SH CONTROLS
+.TP
+.B Left / Right / Up / Down / Space
+Move, climb stairs, and jump.
+.TP
+.B z / x / q / Ctrl-Q
+Whip attack, sub-weapon, or quit.
+.SH SOURCE
+.B /appl/wm/castle.b
+.SH "SEE ALSO"
+.IR wm (1)

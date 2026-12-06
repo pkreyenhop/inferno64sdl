@@ -1,0 +1,46 @@
+.TH WM-ZMACHINE 1
+.SH NAME
+zmachine \- Infocom Z-Machine (v3/v4/v5/v8) interactive fiction interpreter
+.SH SYNOPSIS
+.B wm/zmachine
+[
+.B -t
+] [
+.I story.z3
+|
+.I story.z5
+|
+.I story.z8
+]
+.SH DESCRIPTION
+.I Zmachine
+is a pure-Limbo Infocom Z-Machine interpreter supporting v3, v4, v5, and v8
+story files (such as Zork, Hitchhiker's Guide, and Planetfall) with an
+Infocom status bar, Save/Restore, Parchment and Amber CRT themes, a Story
+Picker, a built-in
+.B eblong.com/infocom/
+downloader saving to
+.BR /usr/inferno/zgames/ ,
+and a bundled v3 adventure
+.RB ( /lib/zmachine/inferno_quest.z3 ).
+.PP
+The
+.B -t
+option runs the headless VM opcode self-test.
+.SH CONTROLS
+.TP
+.B Enter / Up / Down / Ctrl-Q
+Submit command, recall command history, or quit.
+.SH FILES
+.TF /lib/zmachine/inferno_quest.z3
+.TP
+.B /lib/zmachine/inferno_quest.z3
+Built-in v3 adventure.
+.TP
+.B /usr/inferno/zgames/
+Downloaded story files and saves.
+.SH SOURCE
+.B /appl/wm/zmachine.b
+.SH "SEE ALSO"
+.IR wm-epub (1),
+.IR httpget (2)

@@ -1,0 +1,38 @@
+.TH LIMBOREPL 1
+.SH NAME
+limborepl \- interactive compiling Limbo REPL
+.SH SYNOPSIS
+.B limborepl
+.SH DESCRIPTION
+.I Limborepl
+is an interactive read-eval-print loop for Limbo backed by
+.BR /dis/limbo.dis .
+It preloads
+.BR sys ,
+.BR math ,
+and
+.BR str ,
+auto-prints expression values, persists bindings and multi-line function/ADT
+definitions across inputs, allows safe redeclaration, and prints line-accurate
+diagnostics with hints.
+Run inside
+.IR wm-bsh (1)
+for dedicated
+.BR Up / Down
+history.
+.SH COMMANDS
+.TP
+.B :use \fImod\fP
+Import a Limbo module.
+.TP
+.B :fix [\fIline\fP \fItext\fP]
+Apply the suggested fix or replace a specific line.
+.TP
+.B :last / :show / :reset / :quit
+Copy last snippet, show accumulated definitions, reset state, or exit.
+.SH SOURCE
+.B /appl/cmd/limborepl.b
+.SH "SEE ALSO"
+.IR limbo (1),
+.IR wm-bsh (1),
+.IR wm-led (1)

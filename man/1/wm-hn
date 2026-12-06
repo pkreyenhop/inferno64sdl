@@ -1,0 +1,39 @@
+.TH WM-HN 1
+.SH NAME
+hn \- Hacker News browser, discussion reader, and Algolia search app
+.SH SYNOPSIS
+.B wm/hn
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Hn
+is a native Limbo Hacker News client for
+.IR wm (1)
+using pure-Limbo HTTPS
+.RI ( httpget (2)).
+It provides split-pane browsing of Top, New, Ask, and Show feeds,
+live Algolia full-text search
+.RB ( / ),
+nested comment threads with colored depth bars, a built-in Article Reader
+with main-content extraction and typography, and one-click Open in Charon.
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Up / Down / PgUp / PgDn
+Scroll story list or discussion pane.
+.TP
+.B /
+Focus search input.
+.TP
+.B r / R / q / Q / Ctrl-Q
+Refresh active feed or quit.
+.SH SOURCE
+.B /appl/wm/hn.b
+.SH "SEE ALSO"
+.IR wm-reddit (1),
+.IR charon (1),
+.IR httpget (2)

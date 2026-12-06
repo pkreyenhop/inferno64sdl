@@ -1,0 +1,39 @@
+.TH WM-HP12C 1
+.SH NAME
+hp12c \- HP-12C financial RPN calculator
+.SH SYNOPSIS
+.B wm/hp12c
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Hp12c
+emulates the horizontal brushed-gold HP-12C Voyager financial calculator
+with gold
+.B f
+and blue
+.B g
+shifts, full Time Value of Money solver
+.RB ( n ,
+.BR i ,
+.BR PV ,
+.BR PMT ,
+.BR FV ,
+.BR BEG / END ,
+.BR AMORT ),
+cash flows
+.RB ( CF0 / CFj / Nj / NPV / IRR ),
+depreciation
+.RB ( SL / SOYD / DB ),
+percentages, and Gregorian date math
+.RB ( DDYS ,
+.BR DATE ).
+.PP
+The
+.B -t
+option runs the headless TVM/NPV/IRR/date self-test.
+.SH SOURCE
+.B /appl/wm/hp12c.b
+.SH "SEE ALSO"
+.IR wm-hp41cv (1),
+.IR wm-fire (1)

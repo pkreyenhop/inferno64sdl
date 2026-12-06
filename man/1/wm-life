@@ -1,0 +1,26 @@
+.TH WM-LIFE 1
+.SH NAME
+life \- Conway's Game of Life cellular automaton
+.SH SYNOPSIS
+.B wm/life
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Life
+implements Conway's Game of Life (B3/S23) with click-and-drag cell painting,
+age-based shading, Play/Pause/Step, adjustable speed and zoom, toroidal wrap
+toggle, and classic presets (Gosper Glider Gun, R-Pentomino, Pulsar, Acorn,
+Spaceships, Diehard).
+.PP
+The
+.B -t
+option runs the headless rules self-test.
+.SH CONTROLS
+.TP
+.B Space / s / c / q / Ctrl-Q
+Play/pause, single step, clear, or quit.
+.SH SOURCE
+.B /appl/wm/life.b
+.SH "SEE ALSO"
+.IR wm (1)

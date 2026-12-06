@@ -1,0 +1,36 @@
+.TH HGET 1
+.SH NAME
+hget \- pure-Limbo HTTP/HTTPS command-line client
+.SH SYNOPSIS
+.B hget
+[
+.B -o
+.I file
+]
+.I url
+.SH DESCRIPTION
+.I Hget
+fetches an HTTP or HTTPS URL using Inferno's native
+.IR httpget (2)
+library
+.RB ( $Tls ,
+.IR dial (2),
+and
+.B gzip
+decompression) with zero external
+.B curl
+dependencies.
+By default the response body is written to standard output;
+.B -o
+writes directly to
+.IR file .
+.SH EXAMPLES
+.EX
+hget https://hacker-news.firebaseio.com/v0/topstories.json
+hget -o /tmp/page.html https://example.com/
+.EE
+.SH SOURCE
+.B /appl/cmd/hget.b
+.SH "SEE ALSO"
+.IR httpget (2),
+.IR dial (2)
