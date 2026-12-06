@@ -51,12 +51,14 @@ X917init(void)
 	x917state.seeded = 1;
 }
 
+static Lock genrandlk;
+
 void
 genrandom(uchar *p, int n)
 {
-//	_genrandomqlock();
+	lock(&genrandlk);
 	if(x917state.seeded == 0)
 		X917init();
 	X917(p, n);
-//	_genrandomqunlock();
+	unlock(&genrandlk);
 }

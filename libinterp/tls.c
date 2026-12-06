@@ -15,28 +15,37 @@ Tls_tlsclient(void *fp)
 	F_Tls_tlsclient *f;
 	int sfd, infd;
 	TLSconn conn;
-	char *sname;
+	char snamebuf[256];
+	char ebuf[ERRMAX];
+	void *r0, *r1;
 
 	f = fp;
+	r0 = f->ret->t0;
 	f->ret->t0 = H;
+	destroy(r0);
+	r1 = f->ret->t1;
 	f->ret->t1 = H;
+	destroy(r1);
 
-	if(f->fd == H)
-		error("nil fd");
+	if(f->fd == H){
+		f->ret->t1 = c2string("nil fd", 6);
+		return;
+	}
 	infd = f->fd->fd;
 
 	memset(&conn, 0, sizeof conn);
-	sname = nil;
-	if(f->servername != H)
-		sname = string2c(f->servername);
-	conn.serverName = sname;
+	if(f->servername != H){
+		snprint(snamebuf, sizeof snamebuf, "%s", string2c(f->servername));
+		conn.serverName = snamebuf;
+	}
 
+	release();
 	sfd = tlsClient(infd, &conn);
-	/* do NOT free sname: string2c returns ptr into String object, not a heap alloc */
+	if(sfd < 0)
+		kgerrstr(ebuf, sizeof ebuf);
+	acquire();
 
 	if(sfd < 0){
-		char ebuf[ERRMAX];
-		kgerrstr(ebuf, sizeof ebuf);
 		f->ret->t0 = H;
 		f->ret->t1 = c2string(ebuf, strlen(ebuf));
 		return;
@@ -51,21 +60,32 @@ Tls_tlsserver(void *fp)
 	F_Tls_tlsserver *f;
 	int sfd, infd;
 	TLSconn conn;
+	char ebuf[ERRMAX];
+	void *r0, *r1;
 
 	f = fp;
+	r0 = f->ret->t0;
 	f->ret->t0 = H;
+	destroy(r0);
+	r1 = f->ret->t1;
 	f->ret->t1 = H;
+	destroy(r1);
 
-	if(f->fd == H)
-		error("nil fd");
+	if(f->fd == H){
+		f->ret->t1 = c2string("nil fd", 6);
+		return;
+	}
 	infd = f->fd->fd;
 
 	memset(&conn, 0, sizeof conn);
 
+	release();
 	sfd = tlsServer(infd, &conn);
-	if(sfd < 0){
-		char ebuf[ERRMAX];
+	if(sfd < 0)
 		kgerrstr(ebuf, sizeof ebuf);
+	acquire();
+
+	if(sfd < 0){
 		f->ret->t0 = H;
 		f->ret->t1 = c2string(ebuf, strlen(ebuf));
 		return;
