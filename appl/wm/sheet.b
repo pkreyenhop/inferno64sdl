@@ -224,7 +224,7 @@ getcell(b: ref Book, sidx, r, c: int): ref Cell
 	if(sidx < 0 || sidx >= len b.sheets)
 		return nil;
 	sh := b.sheets[sidx];
-	if(r < 0 || r >= sh.nrows || c < 0 || c >= sh.ncols)
+	if(r < 0 || r >= sh.nrows || r >= len sh.rows || c < 0 || c >= sh.ncols)
 		return nil;
 	if(sh.rows[r] == nil || c >= len sh.rows[r])
 		return nil;
@@ -233,12 +233,16 @@ getcell(b: ref Book, sidx, r, c: int): ref Cell
 
 ensurecell(sh: ref Sheet, r, c: int): ref Cell
 {
-	if(r >= sh.nrows){
-		nr := array[r + 1] of array of ref Cell;
-		nr[0:] = sh.rows;
+	if(r >= len sh.rows){
+		cap := len sh.rows * 2;
+		if(cap <= r) cap = r + 32;
+		nr := array[cap] of array of ref Cell;
+		if(sh.rows != nil)
+			nr[0:] = sh.rows;
 		sh.rows = nr;
-		sh.nrows = r + 1;
 	}
+	if(r >= sh.nrows)
+		sh.nrows = r + 1;
 	if(c >= sh.ncols)
 		sh.ncols = c + 1;
 	if(sh.rows[r] == nil || c >= len sh.rows[r]){
