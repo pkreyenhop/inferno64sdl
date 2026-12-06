@@ -121,6 +121,26 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		sys->fprint(sys->fildes(2), "bsh: failed to load required modules\n");
 		raise "fail:load";
 	}
+	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
+		lines = array[MAX_LINES] of ref TermLine;
+		hist = array[MAX_HIST] of string;
+		chist = array[MAX_HIST] of string;
+		cwd = "/";
+		push_history_mem("ls -l");
+		push_history_mem("ls -l");
+		push_history_mem("pwd");
+		push_chist("1 + 2");
+		append_line("hello", LS_OUT);
+		cp := common_prefix("appl/wm/bsh.b", "appl/wm/browser.b");
+		et := expand_tabs("a\tb");
+		cc := complete_command("cle");
+		if(nhist != 2 || nchist != 1 || nlines != 1 || cp != "appl/wm/b" || len et <= 3 || cc == nil){
+			sys->fprint(sys->fildes(2), "wm/bsh: self-test failed\n");
+			raise "fail:test";
+		}
+		sys->print("wm/bsh: self-test passed (history, tabs, prefix, completion ok)\n");
+		return;
+	}
 	wmclient->init();
 	if(ctxt == nil)
 		ctxt = wmclient->makedrawcontext();
