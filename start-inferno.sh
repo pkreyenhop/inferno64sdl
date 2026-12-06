@@ -41,63 +41,86 @@ run_wm() {
     done
 }
 
-case "${1:-}" in
-    --help|-h) ;;
-    *)
-        if [ ! -x "$EMU" ]; then
-            echo "Error: Inferno emu binary not found at $EMU" >&2
-            echo "Build it with ./build.sh" >&2
-            exit 1
-        fi
-        ;;
-esac
+CLEAN=0
+MODE="wm"
+WINDOWED=0
+ARGS=""
 
-case "${1:-}" in
-    --shell|-s)
-        shift
-        exec "$EMU" -r "$ROOT" "$@"
-        ;;
-    --windowed|-w)
-        shift
-        run_wm 0 "$@"
-        ;;
-    --help|-h)
-        cat <<EOF
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --help|-h)
+            cat <<EOF
 Usage: $(basename "$0") [options] [emu args...]
 
 By default, launches the Inferno window manager (wm/wm) in native SDL3 fullscreen.
 
 Options:
+  -c, --clean     Start with an empty desktop (clear saved wmsession & stale /tmp/*.addr)
   -w, --windowed  Launch wm/wm in a window instead of fullscreen
   -s, --shell     Start the interactive Inferno shell instead of wm/wm
   -h, --help      Show this help message
 
 Examples:
   $(basename "$0")                                # Launch wm/wm in fullscreen
+  $(basename "$0") --clean                        # Clean desktop (no restored windows)
+  $(basename "$0") --clean -w -g1280x800          # Clean desktop in a 1280x800 window
   $(basename "$0") -w -g1280x800                  # Launch wm/wm in a 1280x800 window
   $(basename "$0") --shell                        # Start Inferno interactive shell
   $(basename "$0") --shell /dis/sh.dis -c 'ls'    # Run a command inside Inferno
 EOF
-        exit 0
-        ;;
-    *)
-        if [ ! -f "$ROOT/dis/wm/wm.dis" ]; then
-            echo "Error: window manager module not found at $ROOT/dis/wm/wm.dis" >&2
-            echo "Build it with ./build.sh --dis-only" >&2
-            exit 1
-        fi
+            exit 0
+            ;;
+        --clean|-c)
+            CLEAN=1
+            shift
+            ;;
+        --windowed|-w)
+            WINDOWED=1
+            shift
+            ;;
+        --shell|-s)
+            MODE="shell"
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
 
-        HAS_GEOM=0
-        for arg in "$@"; do
-            case "$arg" in
-                -g*) HAS_GEOM=1 ;;
-            esac
-        done
+if [ ! -x "$EMU" ]; then
+    echo "Error: Inferno emu binary not found at $EMU" >&2
+    echo "Build it with ./build.sh" >&2
+    exit 1
+fi
 
-        if [ "$HAS_GEOM" -eq 1 ]; then
-            run_wm 0 "$@"
-        else
-            run_wm 1 "$@"
-        fi
-        ;;
-esac
+if [ "$CLEAN" -eq 1 ]; then
+    mkdir -p "$ROOT/usr/inferno/lib" "$ROOT/tmp"
+    printf '# clean session\n' > "$ROOT/usr/inferno/lib/wmsession"
+    rm -f "$ROOT"/tmp/*.addr "$ROOT"/tmp/*.tmp "$ROOT"/tmp/restart
+    echo "==> Clean start: cleared saved session and stale /tmp/*.addr files"
+fi
+
+if [ "$MODE" = "shell" ]; then
+    exec "$EMU" -r "$ROOT" "$@"
+fi
+
+if [ ! -f "$ROOT/dis/wm/wm.dis" ]; then
+    echo "Error: window manager module not found at $ROOT/dis/wm/wm.dis" >&2
+    echo "Build it with ./build.sh --dis-only" >&2
+    exit 1
+fi
+
+HAS_GEOM=0
+for arg in "$@"; do
+    case "$arg" in
+        -g*) HAS_GEOM=1 ;;
+    esac
+done
+
+if [ "$WINDOWED" -eq 1 ] || [ "$HAS_GEOM" -eq 1 ]; then
+    run_wm 0 "$@"
+else
+    run_wm 1 "$@"
+fi

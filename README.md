@@ -77,7 +77,8 @@ See [APPS.md](APPS.md) for the complete catalog of all 40+ included sample apps,
 git clone https://github.com/pkreyenhop/inferno64sdl.git
 cd inferno64sdl
 
-./start-inferno.sh                 # Launch wm/wm in native SDL3 fullscreen (with Acme & Shell)
+./start-inferno.sh                 # Launch wm/wm in native SDL3 fullscreen (restoring last session)
+./start-inferno.sh --clean         # Start with a clean empty desktop (clears wmsession & stale /tmp/*.addr)
 ./start-inferno.sh -w -g1280x800   # Launch wm/wm in a 1280x800 window
 ./start-inferno.sh --shell         # Start interactive Inferno shell (headless)
 ./start-inferno.sh --shell /dis/sh.dis -c 'fib 20'
