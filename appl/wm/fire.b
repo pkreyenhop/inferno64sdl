@@ -30,9 +30,13 @@ DEF_ADDR: con "tcp!127.0.0.1!19900";
 QROOT, QSUMMARY, QINPUTS, QOUTPUTS, QCTL, QEVENT: con iota;
 FIRE_FS_NAMES := array[] of { "", "summary", "inputs", "outputs", "ctl", "event" };
 
-EvWaiter: adt {
-	srv: ref Styxserver;
-	msg: ref Tmsg.Read;
+EvMsg: adt {
+	op:   int;	# 1=read, 2=flush, 3=clunk, 4=drop, 5=emit, 6=close
+	srv:  ref Styxserver;
+	msg:  ref Tmsg.Read;
+	id:   int;
+	line: string;
+	ack:  chan of int;
 };
 
 FsReq: adt {
@@ -41,17 +45,12 @@ FsReq: adt {
 	count: int;
 	data: array of byte;
 	iswrite: int;
-	evop: int;
-	evsrv: ref Styxserver;
-	evmsg: ref Tmsg.Read;
-	evid: int;
 	rreply: chan of (array of byte, string);
 	wreply: chan of (int, string);
 };
 
 firesrv: ref Styxserver;
-evwaiters: list of ref EvWaiter;
-evqueue: list of string;
+fire_evc: chan of ref EvMsg;
 fire_closing := 0;
 last_rg := "";
 last_p1_1 := "";
@@ -584,7 +583,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	s := <-top.ctxt.kbd =>
 		if(s == 17 || s == 'q' || s == 'Q'){	# Ctrl+Q or q
 			fire_closing = 1;
-			evwaiters = nil;
+			if(fire_evc != nil){
+				ack := chan of int;
+				fire_evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
+				<-ack;
+			}
 			sys->unmount(nil, MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
@@ -598,7 +601,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	s = <-titlectl =>
 		if(s == "exit"){
 			fire_closing = 1;
-			evwaiters = nil;
+			if(fire_evc != nil){
+				ack := chan of int;
+				fire_evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
+				<-ack;
+			}
 			sys->unmount(nil, MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
@@ -801,14 +808,18 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 		Readerror =>
 			break;
 		Flush =>
-			ack := chan of (int, string);
-			reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 2, srv, nil, m.oldtag, nil, ack);
-			<-ack;
+			if(fire_evc != nil){
+				ack := chan of int;
+				fire_evc <-= ref EvMsg(2, srv, nil, m.oldtag, nil, ack);
+				<-ack;
+			}
 			srv.default(gm);
 		Clunk =>
-			ack := chan of (int, string);
-			reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 3, srv, nil, m.fid, nil, ack);
-			<-ack;
+			if(fire_evc != nil){
+				ack := chan of int;
+				fire_evc <-= ref EvMsg(3, srv, nil, m.fid, nil, ack);
+				<-ack;
+			}
 			srv.default(gm);
 		Read =>
 			(c, err) := srv.canread(m);
@@ -821,11 +832,14 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 				continue;
 			}
 			if(int c.path == QEVENT){
-				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, 1, srv, m, 0, nil, nil);
+				if(fire_evc != nil)
+					fire_evc <-= ref EvMsg(1, srv, m, 0, nil, nil);
+				else
+					srv.reply(ref Rmsg.Read(m.tag, array[0] of byte));
 				continue;
 			}
 			rc := chan of (array of byte, string);
-			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, 0, nil, nil, 0, rc, nil);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, rc, nil);
 			(data, rerr) := <-rc;
 			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
 			else srv.reply(styxservers->readbytes(m, data));
@@ -836,7 +850,7 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 				continue;
 			}
 			wc := chan of (int, string);
-			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, 0, nil, nil, 0, nil, wc);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, wc);
 			(nw, werr) := <-wc;
 			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
 			else srv.reply(ref Rmsg.Write(m.tag, nw));
@@ -844,67 +858,76 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 			srv.default(gm);
 		}
 	}
-	if(!fire_closing)
-		reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 4, srv, nil, 0, nil, nil);
+	if(fire_evc != nil)
+		fire_evc <-= ref EvMsg(4, srv, nil, 0, nil, nil);
 }
 
-drop_fire_evwaiters(srv: ref Styxserver, op: int, id: int)
+fire_ev_loop(ch: chan of ref EvMsg)
 {
-	kept: list of ref EvWaiter;
-	for(l := evwaiters; l != nil; l = tl l){
-		w := hd l;
-		drop := 0;
-		if(w.srv == srv){
-			if(op == 4) drop = 1;
-			else if(op == 2 && w.msg != nil && w.msg.tag == id) drop = 1;
-			else if(op == 3 && w.msg != nil && w.msg.fid == id) drop = 1;
+	waiters: list of (ref Styxserver, ref Tmsg.Read);
+	queue: list of string;
+	closed := 0;
+	for(;;){
+		em := <-ch;
+		if(em == nil) return;
+		case em.op {
+		1 =>
+			if(closed || em.srv == nil || em.msg == nil) break;
+			if(queue != nil){
+				ev := hd queue; queue = tl queue;
+				d := array of byte ev;
+				if(len d > em.msg.count) d = d[0:em.msg.count];
+				em.srv.reply(ref Rmsg.Read(em.msg.tag, d));
+			}else{
+				waiters = (em.srv, em.msg) :: waiters;
+			}
+		2 or 3 or 4 =>
+			kept: list of (ref Styxserver, ref Tmsg.Read);
+			for(l := waiters; l != nil; l = tl l){
+				(ws, wm) := hd l;
+				drop := 0;
+				if(ws == em.srv){
+					if(em.op == 4) drop = 1;
+					else if(em.op == 2 && wm.tag == em.id) drop = 1;
+					else if(em.op == 3 && wm.fid == em.id) drop = 1;
+				}
+				if(!drop) kept = (ws, wm) :: kept;
+			}
+			waiters = kept;
+			if(em.ack != nil) em.ack <-= 1;
+		5 =>
+			if(closed) break;
+			if(waiters != nil){
+				data := array of byte em.line;
+				for(l := waiters; l != nil; l = tl l){
+					(ws, wm) := hd l;
+					d := data;
+					if(len d > wm.count) d = d[0:wm.count];
+					ws.reply(ref Rmsg.Read(wm.tag, d));
+				}
+				waiters = nil;
+			}else if(len queue < 32){
+				queue = em.line :: queue;
+			}
+		6 =>
+			closed = 1;
+			waiters = nil;
+			queue = nil;
+			if(em.ack != nil) em.ack <-= 1;
 		}
-		if(!drop) kept = w :: kept;
 	}
-	evwaiters = kept;
 }
 
 emit_fire_event(srv: ref Styxserver, line: string)
 {
-	if(srv == nil || fire_closing) return;
-	if(evwaiters != nil){
-		data := array of byte line;
-		for(l := evwaiters; l != nil; l = tl l){
-			w := hd l;
-			if(w.srv == nil || w.msg == nil) continue;
-			d := data;
-			if(len d > w.msg.count) d = d[0:w.msg.count];
-			w.srv.reply(ref Rmsg.Read(w.msg.tag, d));
-		}
-		evwaiters = nil;
-		return;
-	}
-	if(len evqueue < 32)
-		evqueue = line :: evqueue;
+	if(srv == nil || fire_closing || fire_evc == nil) return;
+	fire_evc <-= ref EvMsg(5, nil, nil, 0, line, nil);
 }
 
 handle_fire_fsreq(srv: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (int, string), req: ref FsReq)
 {
-	if(req.evop >= 2){
-		drop_fire_evwaiters(req.evsrv, req.evop, req.evid);
-		if(req.wreply != nil) req.wreply <-= (0, nil);
-		return;
-	}
 	q := int req.qpath;
 	if(!req.iswrite){
-		if(req.evop == 1 && q == QEVENT && req.evmsg != nil){
-			target := req.evsrv;
-			if(target == nil) target = srv;
-			if(evqueue != nil){
-				ev := hd evqueue; evqueue = tl evqueue;
-				d := array of byte ev;
-				if(len d > req.evmsg.count) d = d[0:req.evmsg.count];
-				target.reply(ref Rmsg.Read(req.evmsg.tag, d));
-			} else {
-				evwaiters = ref EvWaiter(target, req.evmsg) :: evwaiters;
-			}
-			return;
-		}
 		if(q >= QSUMMARY && q <= QOUTPUTS){
 			req.rreply <-= (array of byte render_fire_file(q), nil);
 			return;
@@ -974,6 +997,8 @@ start_firefs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref F
 		return (nil, nil, nil);
 	navc := chan of ref Navop;
 	reqc := chan of ref FsReq;
+	fire_evc = chan of ref EvMsg;
+	spawn fire_ev_loop(fire_evc);
 	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QROOT);
 	fds[0] = nil;
 	spawn styx_fire_loop(tchan, srv, reqc);
