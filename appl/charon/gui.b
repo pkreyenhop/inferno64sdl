@@ -48,9 +48,9 @@ cfg := array[] of {
 	(REQD,	"button .ctlf.exit -bd 1 -relief raised -bitmap exit.bit -command {send wm_title exit}"),
 	(REQD,	"frame .f -bd 0 -bg #ffffff"),
 	(BORDER,	".f configure -bd 0"),
-	(CTLS|EXIT,	"frame .ctlf -bg #f8fafc -bd 4"),
+	(CTLS|EXIT,	"frame .ctlf -bg #f8fafc -bd 4 -height 38"),
 	(CTLS|EXIT,	"frame .ctlsep -bg #d4d4d8 -height 1"),
-	(STATUS,	"frame .status -bd 0 -bg #f4f4f5"),
+	(STATUS,	"frame .status -bd 0 -bg #f4f4f5 -height 28"),
 	(STATUS,	"frame .statussep -bg #d4d4d8 -height 1"),
 	(STATUS,	"button .status.snarf -text {Copy} -bd 1 -relief raised -bg #ffffff -fg #09090b -padx 6 -pady 2 -command {send gctl snarfstatus} -font " + FONT_SM),
 
@@ -69,6 +69,8 @@ cfg := array[] of {
 	(STATUS,	"pack .status.status -side left -fill x -expand 1"),
 	(STATUS,	"pack .statussep -side top -fill x"),
 	(STATUS,	"pack .status -side bottom -fill x"),
+	(CTLS|EXIT,	"pack propagate .ctlf 0"),
+	(STATUS,	"pack propagate .status 0"),
 };
 
 framebinds := array[] of {
@@ -495,6 +497,8 @@ setstatus(s: string)
 {
 	tk->cmd(tktop, ".status.status configure -text " + tk->quote(s));
 	tk->cmd(tktop, "update");
+	if(realwin != nil && mainwin != nil)
+		flush(mainwin.r);
 }
 
 seturl(s: string)
@@ -502,6 +506,8 @@ seturl(s: string)
 	tk->cmd(tktop, ".ctlf.url delete 0 end");
 	tk->cmd(tktop, ".ctlf.url insert 0 " + tk->quote(s));
 	tk->cmd(tktop, "update");
+	if(realwin != nil && mainwin != nil)
+		flush(mainwin.r);
 }
 
 auth(realm: string): (int, string, string)
@@ -542,6 +548,8 @@ stopbutton(enable: int)
 	} else {
 		tk->cmd(tktop, ".ctlf.stop configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
+	if(realwin != nil && mainwin != nil)
+		flush(mainwin.r);
 }
 
 backbutton(enable: int)
@@ -551,6 +559,8 @@ backbutton(enable: int)
 	} else {
 		tk->cmd(tktop, ".ctlf.back configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
+	if(realwin != nil && mainwin != nil)
+		flush(mainwin.r);
 }
 
 fwdbutton(enable: int)
@@ -560,6 +570,8 @@ fwdbutton(enable: int)
 	} else {
 		tk->cmd(tktop, ".ctlf.fwd configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
+	if(realwin != nil && mainwin != nil)
+		flush(mainwin.r);
 }
 
 flush(r: Rect)
@@ -569,6 +581,7 @@ flush(r: Rect)
 		mainwin.clipr = r;
 		realwin.draw(r, mainwin, nil, r.min);
 		mainwin.clipr = oclipr;
+		display.image.flush(D->Flushnow);
 	}
 }
 
