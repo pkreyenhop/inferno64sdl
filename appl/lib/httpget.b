@@ -228,13 +228,34 @@ gunzip(raw: array of byte, maxb: int): array of byte
 {
 	if(inflate == nil || len raw < 10)
 		return raw;
+	if(raw[0] != byte 16r1f || raw[1] != byte 16r8b || raw[2] != byte 8)
+		return raw;
+	flg := int raw[3];
+	pos := 10;
+	if(flg & 4){	# FEXTRA
+		if(pos + 2 > len raw) return raw;
+		xlen := int raw[pos] | (int raw[pos+1] << 8);
+		pos += 2 + xlen;
+	}
+	if(flg & 8){	# FNAME
+		while(pos < len raw && raw[pos] != byte 0) pos++;
+		pos++;
+	}
+	if(flg & 16){	# FCOMMENT
+		while(pos < len raw && raw[pos] != byte 0) pos++;
+		pos++;
+	}
+	if(flg & 2)	# FHCRC
+		pos += 2;
+	if(pos >= len raw)
+		return raw;
+
 	inflate->init();
-	rq := inflate->start("h");	# "h" = gzip header + trailer
+	rq := inflate->start("");	# raw deflate stream after gzip header
 	if(rq == nil)
 		return raw;
 	out := array[8192] of byte;
 	on := 0;
-	pos := 0;
 Inflate:
 	for(;;){
 		pick m := <-rq {

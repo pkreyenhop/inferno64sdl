@@ -10,6 +10,7 @@ TARG=\
 	file.dis\
 	ftp.dis\
 	gemini.dis\
+	github.dis\
 	gui.dis\
 	http.dis\
 	img.dis\
@@ -49,6 +50,7 @@ MODULES=\
 	ctype.m\
 	date.m\
 	event.m\
+	github.m\
 	gui.m\
 	img.m\
 	layout.m\

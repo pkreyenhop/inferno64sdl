@@ -3,9 +3,11 @@ implement Transport;
 include "common.m";
 include "transport.m";
 include "date.m";
+include "github.m";
 
 #D: Date;
 tls: Tls;
+gh: CharonGithub;
 
 # local copies from CU
 sys: Sys;
@@ -30,7 +32,7 @@ BLOCKSIZE:	con 1460;
 # MAXREDIR:	con 10;
 
 # tstate bits
-THTTP_1_0, TPersist, TProxy, TSSL: con (1<<iota);
+THTTP_1_0, TPersist, TProxy, TSSL, TGitHub: con (1<<iota);
 
 # Header fields (in order: general, request, response, entity)
 HCacheControl, HConnection, HDate, HPragma, HTransferEncoding,
@@ -229,8 +231,21 @@ connect(nc: ref Netconn, bs: ref ByteSource)
 {
 	if(nc.scheme == "https")
 		nc.tstate |= TSSL;
-	if(config.httpminor == 0)
-		nc.tstate |= THTTP_1_0;
+	# Use HTTP/1.0 so servers do not emit unparsed Transfer-Encoding: chunked lengths
+	nc.tstate |= THTTP_1_0;
+	if(bs != nil && bs.req != nil && bs.req.method == CU->HGet && bs.req.url != nil){
+		if(gh == nil){
+			gh = load CharonGithub CharonGithub->PATH;
+			if(gh != nil)
+				gh->init();
+		}
+		if(gh != nil && gh->is_github_page(nc.host, bs.req.url.path)){
+			nc.tstate |= TGitHub;
+			nc.connected = 1;
+			nc.state = CU->NCgethdr;
+			return;
+		}
+	}
 	dialhost := nc.host;
 	dialport := string nc.port;
 	if(nc.scheme != "https" && config.httpproxy != nil && need_proxy(nc.host)) {
@@ -355,6 +370,8 @@ activefd(nc: ref Netconn) : ref Sys->FD
 
 writereq(nc: ref Netconn, bs: ref ByteSource)
 {
+	if(nc.tstate & TGitHub)
+		return;
 	#
 	# Prepare the request
 	#
@@ -428,6 +445,26 @@ writereq(nc: ref Netconn, bs: ref ByteSource)
 
 gethdr(nc: ref Netconn, bs: ref ByteSource)
 {
+	if(nc.tstate & TGitHub){
+		(body, gerr) := gh->render(bs.req.url.path);
+		if(gerr != nil || body == nil){
+			if(gerr == nil) gerr = "GitHub render failed";
+			bs.err = gerr;
+			closeconn(nc);
+			return;
+		}
+		hdr := Header.new();
+		hdr.code = CU->HCOk;
+		hdr.actual = bs.req.url;
+		hdr.base = bs.req.url;
+		hdr.mtype = CU->TextHtml;
+		hdr.chset = "utf-8";
+		hdr.length = len body;
+		bs.hdr = hdr;
+		nc.tbuf = body;
+		nc.state = CU->NCgetdata;
+		return;
+	}
 	resph := HTTP_Header.new();
 	hbuf := array[8000] of byte;
 	(err, i, j) := resph.read(activefd(nc), hbuf);
@@ -497,6 +534,10 @@ getdata(nc: ref Netconn, bs: ref ByteSource): int
 		buf[:] = nc.tbuf[:n];
 		nc.tbuf = nc.tbuf[n:];
 		return n;
+	}
+	if(nc.tstate & TGitHub){
+		closeconn(nc);
+		return 0;
 	}
 	n = sys->read(activefd(nc), buf, n);
 	if(dbg > 1)
