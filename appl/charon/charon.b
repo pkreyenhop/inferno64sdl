@@ -153,6 +153,21 @@ initc(ctxt: ref Context)
 	argl := ctxt.args;
 	context = ctxt.ctxt;
 
+	if(argl != nil && tl argl != nil && hd tl argl == "-t"){
+		U = load Url Url->PATH;
+		if(U == nil)
+			fatalerror("charon: cannot load Url\n");
+		U->init();
+		u1 := U->parse("https://example.com/path?q=1");
+		u2 := U->parse("gemini://geminiprotocol.net/");
+		if(u1 == nil || u1.host != "example.com" || u2 == nil || u2.host != "geminiprotocol.net"){
+			sys->fprint(sys->fildes(2), "charon: self-test failed\n");
+			raise "fail:test";
+		}
+		sys->print("charon: self-test passed (https & gemini URL parsing ok)\n");
+		return;
+	}
+
 	(retval, nil) := sys->stat("/net/tcp");
 	if(retval < 0)
 		sys->bind("#I", "/net", sys->MREPL);

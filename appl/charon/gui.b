@@ -4,6 +4,7 @@ implement Gui;
 include "common.m";
 include "tk.m";
 include "tkclient.m";
+include "keyboard.m";
 
 include "dialog.m";
 	dialog: Dialog;
@@ -25,38 +26,41 @@ tkclient: Tkclient;
 WINDOW, CTLS, PROG, STATUS, BORDER, EXIT: con 1 << iota;
 REQD: con ~0;
 
+FONT_UI: con "/fonts/vera/vera/vera.14.font";
+FONT_SM: con "/fonts/vera/vera/vera.12.font";
+
 cfg := array[] of {
-	(REQD,	"entry .ctlf.url -bg white -font /fonts/lucidasans/unicode.7.font -height 16"),
-	(REQD,	"button .ctlf.back -bd 1 -command {send gctl back} -state disabled -text {back} -font /fonts/lucidasans/unicode.7.font"),
-	(REQD,	"button .ctlf.stop -bd 1 -command {send gctl stop} -state disabled -text {stop} -font /fonts/lucidasans/unicode.7.font"),
-	(REQD,	"button .ctlf.fwd -bd 1 -command {send gctl fwd} -state disabled -text {next} -font /fonts/lucidasans/unicode.7.font"),
-	(REQD,	"label .status.status -bd 1 -font /fonts/lucidasans/unicode.6.font -height 14 -anchor w"),
-	(REQD,	"button .ctlf.exit -bd 1 -bitmap exit.bit -command {send wm_title exit}"),
-	(REQD,	"frame .f -bd 0"),
-	(BORDER,	".f configure -bd 2 -relief sunken"),
-	(CTLS|EXIT,	"frame .ctlf"),
-	(STATUS,	"frame .status -bd 0"),
-	(STATUS,	"frame .statussep -bg black -height 1"),
-	(STATUS,	"button .status.snarf -text snarf -command {send gctl snarfstatus} -font /fonts/charon/plain.small.font"),
+	(REQD,	"entry .ctlf.url -bg #ffffff -fg #09090b -bd 1 -relief sunken -font " + FONT_UI),
+	(REQD,	"button .ctlf.back -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl back} -state disabled -text {Back} -font " + FONT_UI),
+	(REQD,	"button .ctlf.fwd -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl fwd} -state disabled -text {Next} -font " + FONT_UI),
+	(REQD,	"button .ctlf.reload -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 8 -pady 3 -command {send gctl reload} -text {Reload} -font " + FONT_UI),
+	(REQD,	"button .ctlf.stop -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl stop} -state disabled -text {Stop} -font " + FONT_UI),
+	(REQD,	"button .ctlf.go -bd 1 -relief raised -bg #2563eb -fg #ffffff -activebackground #1d4ed8 -activeforeground #ffffff -padx 10 -pady 3 -command {send gctl go} -text {Go} -font " + FONT_UI),
+	(REQD,	"label .status.status -bd 0 -bg #f4f4f5 -fg #71717a -font " + FONT_SM + " -padx 8 -pady 4 -anchor w"),
+	(REQD,	"button .ctlf.exit -bd 1 -relief raised -bitmap exit.bit -command {send wm_title exit}"),
+	(REQD,	"frame .f -bd 0 -bg #ffffff"),
+	(BORDER,	".f configure -bd 0"),
+	(CTLS|EXIT,	"frame .ctlf -bg #f8fafc -bd 4"),
+	(CTLS|EXIT,	"frame .ctlsep -bg #d4d4d8 -height 1"),
+	(STATUS,	"frame .status -bd 0 -bg #f4f4f5"),
+	(STATUS,	"frame .statussep -bg #d4d4d8 -height 1"),
+	(STATUS,	"button .status.snarf -text {Copy} -bd 1 -relief raised -bg #ffffff -fg #09090b -padx 6 -pady 2 -command {send gctl snarfstatus} -font " + FONT_SM),
 
 	(CTLS,	"bind .ctlf.url <Key-\n> {send gctl go}"),
 	(CTLS,	"bind .ctlf.url <Key-\u0003> {send gctl copyurl}"),
 	(CTLS,	"bind .ctlf.url <Key-\u0016> {send gctl pasteurl}"),
 
-#	(PROG,	"canvas .prog -bd 0 -height 20"),
-#	(PROG,	"bind .prog <ButtonPress-1> {send gctl b1p %X %Y}"),
-	(CTLS,	"pack .ctlf.back .ctlf.stop .ctlf.fwd -side left -anchor w -fill y"),
-	(CTLS,	"pack .ctlf.url -side left -padx 2 -fill x -expand 1"),
+	(CTLS,	"pack .ctlf.back .ctlf.fwd .ctlf.reload .ctlf.stop -side left -padx 2 -pady 2"),
+	(CTLS,	"pack .ctlf.url -side left -padx 6 -pady 2 -fill x -expand 1"),
+	(CTLS,	"pack .ctlf.go -side left -padx 2 -pady 2"),
 	(EXIT,	"pack .ctlf.exit -side right -anchor e"),
 	(CTLS|EXIT,	"pack .ctlf -side top -fill x"),
+	(CTLS|EXIT,	"pack .ctlsep -side top -fill x"),
 	(REQD,	"pack .f -side top -fill both -expand 1"),
-#	(PROG,	"pack .prog -side bottom -fill x"),
-	(STATUS,	"pack .status.snarf -side right"),
-	(STATUS,	"pack .status.status -side right -fill x -expand 1"),
+	(STATUS,	"pack .status.snarf -side right -padx 6 -pady 2"),
+	(STATUS,	"pack .status.status -side left -fill x -expand 1"),
 	(STATUS,	"pack .statussep -side top -fill x"),
 	(STATUS,	"pack .status -side bottom -fill x"),
-	(CTLS|EXIT,	"pack propagate .ctlf 0"),
-	(STATUS,		"pack propagate .status 0"),
 };
 
 framebinds := array[] of {
@@ -118,6 +122,11 @@ init(ctxt: ref Draw->Context, cu: CharonUtils): ref Draw->Context
 	tkcmds(tktop, framebinds);
 	w := (CU->config).defaultwidth;
 	h := (CU->config).defaultheight;
+	sr := display.image.r;
+	if(w > sr.dx() - 60) w = sr.dx() - 60;
+	if(h > sr.dy() - 80) h = sr.dy() - 80;
+	if(w < 640) w = 640;
+	if(h < 420) h = 420;
 	tk->cmd(tktop, ". configure -width " + string w + " -height " + string h);
 	tk->cmd(tktop, "update");
 	tkclient->onscreen(tktop, nil);
@@ -249,6 +258,7 @@ winpos(t: ref Tk->Toplevel): Point
 
 evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 {
+	lastb := 0;
 	for(;;) {
 		ev: ref Event = nil;
 		dismisspopup := 1;
@@ -286,6 +296,8 @@ evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 				ev = ref Event.Estop;
 			"fwd" =>
 				ev = ref Event.Efwd;
+			"reload" =>
+				ev = ref Event.Ego(nil, nil, 0, E->EGreload);
 			"go" =>
 				url := tk->cmd(tktop, ".ctlf.url get");
 				if (url != nil)
@@ -332,9 +344,35 @@ evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 				}
 			}
 		s := <-t.ctxt.kbd =>
-			tk->keyboard(t, s);
+			if(s == 17){	# Ctrl+Q: Quit
+				hidewins();
+				ev = ref Event.Equit(0);
+			}else if(s == 12){	# Ctrl+L: Focus URL bar
+				tk->cmd(t, "focus .ctlf.url; .ctlf.url selection range 0 end; update");
+			}else if(s == 18){	# Ctrl+R: Reload
+				ev = ref Event.Ego(nil, nil, 0, E->EGreload);
+			}else if(s == (Keyboard->APP | 'c')){	# Cmd/Alt+C: Copy URL
+				url := tk->cmd(tktop, ".ctlf.url get");
+				snarfput(url);
+			}else if(s == (Keyboard->APP | 'v')){	# Cmd/Alt+V: Paste URL
+				url := tk->quote(tkclient->snarfget());
+				tk->cmd(tktop, ".ctlf.url delete 0 end");
+				tk->cmd(tktop, ".ctlf.url insert end " + url);
+				tk->cmd(tktop, "focus .ctlf.url; update");
+			}else{
+				tk->keyboard(t, s);
+			}
 		s := <-t.ctxt.ptr =>
-			tk->pointer(t, *s);
+			if((s.buttons & 8) && !(lastb & 8)){
+				for(wi := 0; wi < 3; wi++)
+					evchan <-= ref Event.Ekey(E->Kaup);
+			}else if((s.buttons & 16) && !(lastb & 16)){
+				for(wi := 0; wi < 3; wi++)
+					evchan <-= ref Event.Ekey(E->Kadown);
+			}else{
+				tk->pointer(t, *s);
+			}
+			lastb = s.buttons;
 		}
 		if (dismisspopup) {
 			if (cancelpopup()) {
@@ -449,41 +487,29 @@ prompt(msg, dflt: string): (int, string)
 
 stopbutton(enable: int)
 {
-	state: string;
 	if (enable) {
-		tk->cmd(tktop, ".ctlf.stop configure -bg red -activebackground red -activeforeground white");
-		state = "normal";
+		tk->cmd(tktop, ".ctlf.stop configure -bg #fee2e2 -fg #dc2626 -activebackground #dc2626 -activeforeground #ffffff -state normal;update");
 	} else {
-		tk->cmd(tktop, ".ctlf.stop configure -bg #dddddd");
-		state = "disabled";
+		tk->cmd(tktop, ".ctlf.stop configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
-	tk->cmd(tktop, ".ctlf.stop configure -state " + state + ";update");
 }
 
 backbutton(enable: int)
 {
-	state: string;
 	if (enable) {
-		tk->cmd(tktop, ".ctlf.back configure -bg lime -activebackground lime -activeforeground red");
-		state = "normal";
+		tk->cmd(tktop, ".ctlf.back configure -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -state normal;update");
 	} else {
-		tk->cmd(tktop, ".ctlf.back configure -bg #dddddd");
-		state = "disabled";
+		tk->cmd(tktop, ".ctlf.back configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
-	tk->cmd(tktop, ".ctlf.back configure -state " + state + ";update");
 }
 
 fwdbutton(enable: int)
 {
-	state: string;
 	if (enable) {
-		tk->cmd(tktop, ".ctlf.fwd  configure -bg lime -activebackground lime -activeforeground red");
-		state = "normal";
+		tk->cmd(tktop, ".ctlf.fwd configure -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -state normal;update");
 	} else {
-		tk->cmd(tktop, ".ctlf.fwd configure -bg #dddddd");
-		state = "disabled";
+		tk->cmd(tktop, ".ctlf.fwd configure -bg #f4f4f5 -fg #a1a1aa -state disabled;update");
 	}
-	tk->cmd(tktop, ".ctlf.fwd configure -state " + state + ";update");
 }
 
 flush(r: Rect)
