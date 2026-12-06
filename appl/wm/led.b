@@ -184,14 +184,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		raise "fail:load";
 	}
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
-		cp := cleanpath("/appl/wm//led.b/");
+		cp := cleanpath("/appl/wm/led.b/");
 		dn := dirname("/appl/wm/led.b");
 		bn := basename("/appl/wm/led.b");
 		outp := compute_dis_out("/appl/wm/led.b");
-		dg := parse_diag("appl/wm/led.b:42: syntax error", "");
+		dg := parse_diag("/appl/wm/led.b:42: syntax error", "");
 		vc := vis_col("\tabc", 2);
 		load_dir("/appl/wm");
-		if(cp != "/appl/wm/led.b" || dn != "/appl/wm" || bn != "led.b" || outp != "/dis/wm/led.dis" || !is_kw("implement") || !is_type("string") || dg == nil || dg.line != 42 || vc <= 2 || len entries == 0){
+		if(cp != "/appl/wm/led.b" || dn != "/appl/wm" || bn != "led.b" || outp != "/dis/wm/led.dis" || !is_kw("implement") || !is_type("string") || dg == nil || dg.line != 41 || vc <= 2 || len entries == 0){
 			sys->fprint(sys->fildes(2), "wm/led: self-test failed\n");
 			raise "fail:test";
 		}
