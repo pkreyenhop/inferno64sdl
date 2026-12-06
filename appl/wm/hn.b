@@ -94,7 +94,7 @@ Comment: adt {
 # Pre-wrapped display line for the right-pane reader/comments view
 DocLine: adt {
 	text: string;
-	kind: int;	# 0=body, 1=meta/author, 2=heading, 3=spacer
+	kind: int;	# 0=body, 1=meta/author, 2=subheading, 3=spacer, 4=h1/h2, 5=code, 6=quote, 7=rule, 8=bullet
 	depth: int;
 };
 
@@ -112,9 +112,9 @@ FetchMsg: adt {
 # Globals
 ctxt_g: ref Draw->Context;
 display: ref Display;
-f_ui, f_uibd, f_sm, f_title: ref Font;
+f_ui, f_uibd, f_sm, f_title, f_h1, f_it, f_mono: ref Font;
 
-c_hnorg, c_barbg, c_border, c_subbdr, c_cream, c_white, c_selbg: ref Image;
+c_hnorg, c_barbg, c_border, c_subbdr, c_cream, c_white, c_selbg, c_codebg: ref Image;
 c_ink, c_body, c_muted, c_link, c_accentbg, c_accentfg, c_srchbg, c_srchact: ref Image;
 c_depths: array of ref Image;
 
@@ -251,6 +251,12 @@ init_resources()
 	if(f_sm == nil) f_sm = f_ui;
 	f_title = Font.open(display, "/fonts/vera/verabd/verabd.16.font");
 	if(f_title == nil) f_title = f_uibd;
+	f_h1 = Font.open(display, "/fonts/vera/verabd/verabd.18.font");
+	if(f_h1 == nil) f_h1 = f_title;
+	f_it = Font.open(display, "/fonts/vera/verait/verait.14.font");
+	if(f_it == nil) f_it = f_ui;
+	f_mono = Font.open(display, "/fonts/vera/veramono/veramono.12.font");
+	if(f_mono == nil) f_mono = f_sm;
 
 	c_hnorg    = display.color(C_HNORG);
 	c_barbg    = display.color(C_BARBG);
@@ -259,6 +265,7 @@ init_resources()
 	c_cream    = display.color(C_CREAM);
 	c_white    = display.color(C_WHITE);
 	c_selbg    = display.color(C_SELBG);
+	c_codebg   = display.color(int 16rF4F4F5FF);
 	c_ink      = display.color(C_INK);
 	c_body     = display.color(C_BODY);
 	c_muted    = display.color(C_MUTED);
@@ -307,7 +314,8 @@ run_curl(url: string, outfd: ref Sys->FD, donec: chan of string)
 		donec <-= "cannot load /dis/os.dis";
 		return;
 	}
-	args := "os" :: "curl" :: "-sSL" :: "--max-time" :: "15" :: "-A" :: "Inferno-HN/1.0" :: url :: nil;
+	ua := "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+	args := "os" :: "curl" :: "-sSL" :: "--compressed" :: "--max-time" :: "15" :: "-A" :: ua :: "-H" :: "Accept: text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8" :: url :: nil;
 	{
 		oscmd->init(nil, args);
 		donec <-= nil;
@@ -456,6 +464,12 @@ decode_entity(ent: string): string
 	"hellip"=> return "...";
 	"lsquo" or "rsquo" => return "'";
 	"ldquo" or "rdquo" => return "\"";
+	"bull"  => return "*";
+	"copy"  => return "(c)";
+	"trade" => return "(TM)";
+	"rarr"  => return "->";
+	"larr"  => return "<-";
+	"times" => return "x";
 	}
 	if(len ent >= 2 && ent[0] == '#'){
 		code := 0;
@@ -484,6 +498,8 @@ decode_entity(ent: string): string
 		if(code == 8220 || code == 8221) return "\"";
 		if(code == 8211) return "-";
 		if(code == 8212) return "--";
+		if(code == 8226) return "*";
+		if(code == 8230) return "...";
 		if(code == 160) return " ";
 	}
 	return nil;
@@ -501,64 +517,338 @@ lower_str(s: string): string
 	return out;
 }
 
-# Strip <script>, <style>, <nav>, <head> blocks and convert HTML webpage to readable plain text
-extract_article_text(html: string): string
+# Find largest <tag ...>...</tag> slice (case-insensitive) for main-content targeting
+extract_tag_region(html, tag: string): string
 {
-	if(html == nil || html == "")
-		return "(Empty response)";
-	# First pass: drop script/style/head/noscript/svg blocks
-	clean := "";
-	i := 0;
 	n := len html;
-	if(n > 180000) n = 180000;	# cap huge pages for speed
+	open_pat := "<" + tag;
+	close_pat := "</" + tag;
+	ol := len open_pat;
+	cl := len close_pat;
+	best := "";
+	i := 0;
+	while(i + ol < n){
+		if(html[i] == '<' && lower_str(html[i:i+ol]) == open_pat){
+			ch := html[i + ol];
+			if(ch == '>' || ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'){
+				# Advance past opening '>'
+				start := i + ol;
+				while(start < n && html[start] != '>')
+					start++;
+				start++;
+				# Track nesting depth for same tag
+				depth := 1;
+				k := start;
+				while(k < n && depth > 0){
+					if(html[k] == '<'){
+						if(k + cl < n && html[k+1] == '/' && lower_str(html[k:k+cl]) == close_pat){
+							depth--;
+							if(depth == 0){
+								cand := html[start:k];
+								if(len cand > len best)
+									best = cand;
+								break;
+							}
+						} else if(k + ol < n && lower_str(html[k:k+ol]) == open_pat){
+							ch2 := html[k + ol];
+							if(ch2 == '>' || ch2 == ' ' || ch2 == '\t' || ch2 == '\n' || ch2 == '\r')
+								depth++;
+						}
+					}
+					k++;
+				}
+				if(depth > 0 && n - start > len best)
+					best = html[start:n];
+				i = k + 1;
+				continue;
+			}
+		}
+		i++;
+	}
+	return best;
+}
+
+# Extract <meta name="description" content="..."> or og:description as SPA fallback
+extract_meta_desc(html: string): string
+{
+	n := len html;
+	if(n > 40000) n = 40000;
+	i := 0;
+	while(i + 5 < n){
+		if(html[i] == '<' && lower_str(html[i:i+5]) == "<meta"){
+			j := i + 5;
+			while(j < n && html[j] != '>')
+				j++;
+			tag := html[i:j];
+			lt := lower_str(tag);
+			if(str_contains(lt, "description") && str_contains(lt, "content=")){
+				# Extract content="..." or content='...'
+				ci := str_index(lt, "content=");
+				if(ci >= 0 && ci + 9 < len tag){
+					q := tag[ci + 8];
+					if(q == '"' || q == '\''){
+						s0 := ci + 9;
+						s1 := s0;
+						while(s1 < len tag && tag[s1] != q)
+							s1++;
+						if(s1 > s0)
+							return decode_html(tag[s0:s1]);
+					}
+				}
+			}
+			i = j + 1;
+			continue;
+		}
+		i++;
+	}
+	return "";
+}
+
+str_index(hay, needle: string): int
+{
+	nh := len hay;
+	nn := len needle;
+	if(nn == 0) return 0;
+	for(i := 0; i + nn <= nh; i++)
+		if(hay[i:i+nn] == needle)
+			return i;
+	return -1;
+}
+
+str_contains(hay, needle: string): int
+{
+	return str_index(hay, needle) >= 0;
+}
+
+# Convert an HTML slice to structured reader lines (@1 H1/H2, @2 H3/H4, @Q quote, @C code, @B bullet, @R rule)
+html_to_reader_blocks(src: string, drop_header: int): (string, int)
+{
+	out := "";
+	cur := "";
+	words := 0;
+	in_pre := 0;
+	in_quote := 0;
+	in_h1 := 0;
+	in_h2 := 0;
+	in_li := 0;
+	blanks := 0;
+
+	i := 0;
+	n := len src;
 	while(i < n){
-		if(html[i] == '<'){
-			skip := match_skip_block(html, i, n);
+		c := src[i];
+		if(c == '<'){
+			# Skip HTML comments <!-- ... -->
+			if(i + 3 < n && src[i+1] == '!' && src[i+2] == '-' && src[i+3] == '-'){
+				k := i + 4;
+				while(k + 2 < n && !(src[k] == '-' && src[k+1] == '-' && src[k+2] == '>'))
+					k++;
+				i = k + 3;
+				continue;
+			}
+			skip := match_skip_block(src, i, n, drop_header);
 			if(skip > i){
 				i = skip;
 				continue;
 			}
+			j := i + 1;
+			while(j < n && src[j] != '>')
+				j++;
+			rawtag := src[i+1:j];
+			# Extract tag name (strip leading / and attributes)
+			is_close := 0;
+			t0 := 0;
+			if(len rawtag > 0 && rawtag[0] == '/'){ is_close = 1; t0 = 1; }
+			while(t0 < len rawtag && (rawtag[t0] == ' ' || rawtag[t0] == '\t')) t0++;
+			t1 := t0;
+			while(t1 < len rawtag && rawtag[t1] != ' ' && rawtag[t1] != '\t' && rawtag[t1] != '\n' && rawtag[t1] != '\r' && rawtag[t1] != '/')
+				t1++;
+			tg := lower_str(rawtag[t0:t1]);
+
+			flush := 0;
+			add_blank := 0;
+			emit_rule := 0;
+
+			case tg {
+			"h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "pre" or "blockquote" or "ul" or "ol" or "table" =>
+				flush = 1;
+				add_blank = 1;
+			"li" or "br" or "div" or "tr" or "dt" or "dd" or "figcaption" =>
+				flush = 1;
+			"p" or "section" or "article" =>
+				flush = 1;
+				add_blank = 1;
+			"hr" =>
+				flush = 1;
+				emit_rule = 1;
+			"td" or "th" =>
+				if(!is_close && len cur > 0)
+					cur += "  |  ";
+			}
+
+			if(flush){
+				(out, words, blanks) = flush_reader_line(out, cur, in_pre, in_h1, in_h2, in_quote, in_li, words, blanks);
+				cur = "";
+			}
+			# Update block state AFTER flushing previous content
+			case tg {
+			"h1" or "h2" =>
+				if(!is_close) in_h1 = 1; else in_h1 = 0;
+			"h3" or "h4" or "h5" or "h6" =>
+				if(!is_close) in_h2 = 1; else in_h2 = 0;
+			"pre" =>
+				if(!is_close) in_pre = 1; else in_pre = 0;
+			"blockquote" =>
+				if(!is_close) in_quote = 1; else in_quote = 0;
+			"li" =>
+				if(!is_close) in_li = 1; else in_li = 0;
+			"p" or "br" =>
+				if(in_li) in_li = 0;
+			}
+			if(emit_rule && len out > 0){
+				out += "@R\n";
+				blanks = 0;
+			} else if(add_blank && blanks == 0 && len out > 0){
+				out += "\n";
+				blanks = 1;
+			}
+			i = j + 1;
+			continue;
 		}
-		clean[len clean] = html[i];
+		if(c == '&'){
+			j := i + 1;
+			while(j < n && j - i < 10 && src[j] != ';' && src[j] != ' ' && src[j] != '<')
+				j++;
+			if(j < n && src[j] == ';'){
+				rep := decode_entity(src[i+1:j]);
+				if(rep != nil){
+					cur += rep;
+					i = j + 1;
+					continue;
+				}
+			}
+		}
+		if(c == '\n' && in_pre){
+			(out, words, blanks) = flush_reader_line(out, cur, 1, 0, 0, 0, 0, words, blanks);
+			cur = "";
+			i++;
+			continue;
+		}
+		if(c == '\n' || c == '\r' || c == '\t'){
+			if(in_pre){
+				if(c == '\t') cur += "    ";
+			} else {
+				cur[len cur] = ' ';
+			}
+			i++;
+			continue;
+		}
+		cur[len cur] = c;
 		i++;
 	}
-	raw := decode_html(clean);
+	(out, words, blanks) = flush_reader_line(out, cur, in_pre, in_h1, in_h2, in_quote, in_li, words, blanks);
+	return (out, words);
+}
 
-	# Collapse excessive blank lines & trim leading/trailing spaces per line
+flush_reader_line(out, cur: string, in_pre, in_h1, in_h2, in_quote, in_li, words, blanks: int): (string, int, int)
+{
+	if(in_pre){
+		# Preserve leading indentation, strip trailing CR/spaces
+		b := len cur;
+		while(b > 0 && (cur[b-1] == ' ' || cur[b-1] == '\r'))
+			b--;
+		line := cur[0:b];
+		if(line == "")
+			return (out, words, blanks);
+		words += count_words(line);
+		return (out + "@C " + line + "\n", words, 0);
+	}
+	line := trim_ws(cur);
+	if(line == "")
+		return (out, words, blanks);
+	words += count_words(line);
+	pfx := "";
+	if(in_h1) pfx = "@1 ";
+	else if(in_h2) pfx = "@2 ";
+	else if(in_quote) pfx = "@Q ";
+	else if(in_li) pfx = "@B ";
+	return (out + pfx + line + "\n", words, 0);
+}
+
+count_words(s: string): int
+{
+	w := 0;
+	inw := 0;
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c == ' ' || c == '\t' || c == '\n' || c == '\r')
+			inw = 0;
+		else if(!inw){
+			w++;
+			inw = 1;
+		}
+	}
+	return w;
+}
+
+# Strip boilerplate blocks, target <article>/<main>, and convert HTML webpage to structured reader text
+extract_article_text(html: string): string
+{
+	if(html == nil || html == "")
+		return "(Empty response)";
+	n := len html;
+	if(n > 800000) html = html[0:800000];
+
+	# Prefer <article>, then <main>, then full document
 	out := "";
-	blanks := 0;
-	pos := 0;
-	rn := len raw;
-	while(pos < rn){
-		end := pos;
-		while(end < rn && raw[end] != '\n')
-			end++;
-		line := trim_ws(raw[pos:end]);
-		pos = end + 1;
-		if(line == ""){
-			blanks++;
-			if(blanks <= 1 && len out > 0)
-				out += "\n";
-		} else {
-			blanks = 0;
-			out += line + "\n";
+	words := 0;
+	region := extract_tag_region(html, "article");
+	if(len region > 200)
+		(out, words) = html_to_reader_blocks(region, 0);
+	if(words < 40){
+		mreg := extract_tag_region(html, "main");
+		if(len mreg > 200){
+			(mout, mw) := html_to_reader_blocks(mreg, 0);
+			if(mw > words){ out = mout; words = mw; }
+		}
+	}
+	if(words < 40){
+		(bout, bw) := html_to_reader_blocks(html, 1);
+		if(bw > words){ out = bout; words = bw; }
+	}
+
+	if(words < 15){
+		desc := trim_ws(extract_meta_desc(html));
+		if(desc != ""){
+			out = "@2 Summary (JavaScript-rendered page)\n\n" + desc + "\n";
+			words = count_words(desc);
 		}
 	}
 	if(out == "")
 		return "(Could not extract readable text — try opening in Charon)";
-	return out;
+
+	mins := (words + 199) / 200;
+	if(mins < 1) mins = 1;
+	meta := sys->sprint("@M ~%d min read  |  %d words\n@R\n", mins, words);
+	return meta + out;
 }
 
-match_skip_block(s: string, pos, n: int): int
+match_skip_block(s: string, pos, n, drop_header: int): int
 {
-	tags := array[] of { "script", "style", "head", "noscript", "svg" };
-	for(t := 0; t < len tags; t++){
+	tags := array[] of {
+		"script", "style", "head", "noscript", "svg",
+		"nav", "aside", "footer", "form", "button",
+		"select", "dialog", "template", "iframe", "menu",
+		"header"
+	};
+	lim := len tags;
+	if(!drop_header) lim--;
+	for(t := 0; t < lim; t++){
 		tg := tags[t];
 		tglen := len tg;
 		if(pos + 1 + tglen < n && lower_str(s[pos+1:pos+1+tglen]) == tg){
 			ch := s[pos + 1 + tglen];
 			if(ch == '>' || ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r'){
-				# Find closing </tag>
 				close := "</" + tg;
 				cl := len close;
 				k := pos + 1 + tglen;
@@ -900,6 +1190,66 @@ wrap_paragraph(text: string, f: ref Font, maxw: int, kind, depth: int, acc: list
 	return acc;
 }
 
+wrap_article_blocks(text: string, maxw: int, acc: list of ref DocLine): list of ref DocLine
+{
+	if(text == nil || text == "")
+		return acc;
+	# Cap reading measure for comfortable typography on wide displays
+	rmax := maxw;
+	if(rmax > 760) rmax = 760;
+
+	i := 0;
+	n := len text;
+	while(i < n){
+		end := i;
+		while(end < n && text[end] != '\n')
+			end++;
+		line := text[i:end];
+		i = end + 1;
+		if(line == ""){
+			acc = ref DocLine("", 3, 0) :: acc;
+			continue;
+		}
+		if(line == "@R"){
+			acc = ref DocLine("", 7, 0) :: acc;
+			continue;
+		}
+		if(len line >= 3 && line[0] == '@' && line[2] == ' '){
+			tag := line[1];
+			body := line[3:];
+			case tag {
+			'M' =>
+				acc = wrap_paragraph(body, f_sm, rmax, 1, 0, acc);
+			'1' =>
+				acc = wrap_paragraph(body, f_h1, rmax, 4, 0, acc);
+			'2' =>
+				acc = wrap_paragraph(body, f_uibd, rmax, 2, 0, acc);
+			'Q' =>
+				acc = wrap_paragraph(body, f_it, rmax - 24, 6, 0, acc);
+			'B' =>
+				acc = wrap_paragraph("* " + body, f_ui, rmax - 16, 8, 0, acc);
+			'C' =>
+				# Preserve code indentation; hard-wrap only if wider than box
+				cmax := rmax - 24;
+				if(cmax < 100) cmax = 100;
+				while(f_mono.width(body) > cmax && len body > 16){
+					cut := len body * cmax / f_mono.width(body);
+					if(cut < 8) cut = 8;
+					if(cut >= len body) cut = len body - 1;
+					acc = ref DocLine(body[0:cut], 5, 0) :: acc;
+					body = body[cut:];
+				}
+				acc = ref DocLine(body, 5, 0) :: acc;
+			* =>
+				acc = wrap_paragraph(body, f_ui, rmax, 0, 0, acc);
+			}
+			continue;
+		}
+		acc = wrap_paragraph(line, f_ui, rmax, 0, 0, acc);
+	}
+	return acc;
+}
+
 rebuild_doc_lines(pane_w: int)
 {
 	doc_wrap_w = pane_w;
@@ -916,7 +1266,7 @@ rebuild_doc_lines(pane_w: int)
 		if(loading_detail){
 			acc = ref DocLine("Fetching article...", 1, 0) :: acc;
 		} else {
-			acc = wrap_paragraph(cur_article, f_ui, usable, 0, 0, acc);
+			acc = wrap_article_blocks(cur_article, usable, acc);
 		}
 	} else {
 		if(cur_story_text != ""){
@@ -1121,13 +1471,20 @@ redraw(win: ref Window)
 		# Draw document lines
 		top_y := BAR_H + HDR_H;
 		bot_y := h - STAT_H;
-		line_h := f_ui.height + 5;
+		line_h := f_ui.height + 6;
 		dy := top_y + 10 - doc_scroll;
+		code_w := rw - 28;
+		if(code_w > 776) code_w = 776;
 
 		for(i := 0; i < len doc_lines; i++){
 			dl := doc_lines[i];
 			h_this := line_h;
-			if(dl.kind == 3) h_this = 8;
+			case dl.kind {
+			3 => h_this = 9;
+			4 => h_this = f_h1.height + 8;
+			5 => h_this = f_mono.height + 4;
+			7 => h_this = 14;
+			}
 			if(dy + h_this > top_y && dy < bot_y){
 				indent := dl.depth * 14;
 				if(indent > 84) indent = 84;
@@ -1141,10 +1498,29 @@ redraw(win: ref Window)
 					bufimg.draw(Rect((lx - 6, by1), (lx - 4, by2)), dc, nil, (0, 0));
 				}
 
-				if(dl.text != "" && dy >= top_y && dy + f_ui.height <= bot_y){
+				if(dl.kind == 7){
+					ry := dy + 6;
+					if(ry >= top_y && ry + 1 <= bot_y)
+						bufimg.draw(Rect((rx0 + 14, ry), (rx0 + 14 + code_w, ry + 1)), c_border, nil, (0, 0));
+				} else if(dl.kind == 5){
+					by1 := dy; if(by1 < top_y) by1 = top_y;
+					by2 := dy + h_this; if(by2 > bot_y) by2 = bot_y;
+					bufimg.draw(Rect((rx0 + 14, by1), (rx0 + 14 + code_w, by2)), c_codebg, nil, (0, 0));
+					bufimg.draw(Rect((rx0 + 14, by1), (rx0 + 17, by2)), c_border, nil, (0, 0));
+					if(dl.text != "" && dy >= top_y && dy + f_mono.height <= bot_y)
+						bufimg.text((rx0 + 24, dy + 2), c_ink, (0, 0), f_mono, dl.text);
+				} else if(dl.kind == 6){
+					by1 := dy; if(by1 < top_y) by1 = top_y;
+					by2 := dy + h_this; if(by2 > bot_y) by2 = bot_y;
+					bufimg.draw(Rect((rx0 + 18, by1), (rx0 + 21, by2)), c_hnorg, nil, (0, 0));
+					if(dl.text != "" && dy >= top_y && dy + f_it.height <= bot_y)
+						bufimg.text((rx0 + 30, dy), c_muted, (0, 0), f_it, dl.text);
+				} else if(dl.text != "" && dy >= top_y && dy + f_ui.height <= bot_y){
 					case dl.kind {
 					1 => bufimg.text((lx, dy), c_hnorg, (0, 0), f_sm, dl.text);
 					2 => bufimg.text((lx, dy), c_ink, (0, 0), f_uibd, dl.text);
+					4 => if(dy + f_h1.height <= bot_y) bufimg.text((lx, dy + 2), c_ink, (0, 0), f_h1, dl.text);
+					8 => bufimg.text((lx + 12, dy), c_body, (0, 0), f_ui, dl.text);
 					* => bufimg.text((lx, dy), c_body, (0, 0), f_ui, dl.text);
 					}
 				}
@@ -1423,6 +1799,24 @@ run_selftest()
 	u := url_encode("plan 9 & inferno");
 	if(u != "plan%209%20%26%20inferno"){
 		sys->fprint(sys->fildes(2), "FAIL url_encode: got %q\n", u);
+		raise "fail:test";
+	}
+
+	# 2b. Structured Article Reader extraction (<article> targeting, nav stripping, headings/quotes/code/bullets)
+	sample := "<html><head><title>T</title><script>var x=1;</script></head><body>" +
+		"<nav>Menu Home Login</nav>" +
+		"<article><h1>Main Title</h1><!-- hidden comment --><p>First paragraph with enough words to pass the threshold easily and verify clean extraction of body prose.</p>" +
+		"<h3>Subheading</h3><blockquote>A notable quote here.</blockquote>" +
+		"<pre>  fn main() {\n    print();\n  }</pre>" +
+		"<ul><li>Bullet one</li><li>Bullet two</li></ul><hr>" +
+		"<p>More body text so the article region exceeds forty words and proves that nav boilerplate is completely dropped from reader output while headings and code blocks are preserved.</p></article>" +
+		"<footer>Copyright 2026</footer></body></html>";
+	art := extract_article_text(sample);
+	if(!str_contains(art, "@M ") || !str_contains(art, "@1 Main Title") || !str_contains(art, "@2 Subheading") ||
+	   !str_contains(art, "@Q A notable quote here.") || !str_contains(art, "@C   fn main() {") ||
+	   !str_contains(art, "@B Bullet one") || !str_contains(art, "@R") ||
+	   str_contains(art, "Menu Home Login") || str_contains(art, "Copyright 2026")){
+		sys->fprint(sys->fildes(2), "FAIL extract_article_text:\n%s\n", art);
 		raise "fail:test";
 	}
 
