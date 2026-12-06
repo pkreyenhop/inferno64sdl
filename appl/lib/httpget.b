@@ -43,7 +43,7 @@ init()
 
 start_cs(done: chan of int)
 {
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->NEWFD, 0 :: 1 :: 2 :: nil);
 	cs := load Command "/dis/ndb/cs.dis";
 	if(cs != nil)
 		cs->init(nil, "ndb/cs" :: nil);

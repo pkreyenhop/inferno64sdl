@@ -1657,8 +1657,10 @@ handle_wheel(win: ref Window, screen_pt: Point, dir: int)
 
 handle_key(win: ref Window, k: int)
 {
-	if(k == 17)	# Ctrl+Q
+	if(k == 17){	# Ctrl+Q
+		win.wmctl("exit");
 		exit;
+	}
 
 	if(search_focus){
 		if(k == Keyboard->Esc){

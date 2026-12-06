@@ -12,6 +12,12 @@ if {! {~ wm ${loaded}}} {
 	raise usage
 }
 
+# Ensure DNS (/net/cs) and TLS (/dev/tls) are ready before any GUI app launches
+bind -a '#T' /dev >[2] /dev/null
+if {! ftest -e /net/cs} {
+	ndb/cs >[2] /dev/null
+}
+
 fn wmrun {
 	args := $*
 	{
