@@ -5,6 +5,8 @@ include "common.m";
 include "tk.m";
 include "tkclient.m";
 include "keyboard.m";
+include "httpget.m";
+	httpget: Httpget;
 
 include "dialog.m";
 	dialog: Dialog;
@@ -28,14 +30,20 @@ REQD: con ~0;
 
 FONT_UI: con "/fonts/vera/vera/vera.14.font";
 FONT_SM: con "/fonts/vera/vera/vera.12.font";
+BOOKMARKS_FILE: con "/usr/inferno/lib/bookmarks.html";
+READER_FILE: con "/tmp/charon_reader.html";
 
 cfg := array[] of {
 	(REQD,	"entry .ctlf.url -bg #ffffff -fg #09090b -bd 1 -relief sunken -font " + FONT_UI),
-	(REQD,	"button .ctlf.back -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl back} -state disabled -text {Back} -font " + FONT_UI),
-	(REQD,	"button .ctlf.fwd -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl fwd} -state disabled -text {Next} -font " + FONT_UI),
-	(REQD,	"button .ctlf.reload -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 8 -pady 3 -command {send gctl reload} -text {Reload} -font " + FONT_UI),
-	(REQD,	"button .ctlf.stop -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 8 -pady 3 -command {send gctl stop} -state disabled -text {Stop} -font " + FONT_UI),
-	(REQD,	"button .ctlf.go -bd 1 -relief raised -bg #2563eb -fg #ffffff -activebackground #1d4ed8 -activeforeground #ffffff -padx 10 -pady 3 -command {send gctl go} -text {Go} -font " + FONT_UI),
+	(REQD,	"button .ctlf.back -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 7 -pady 3 -command {send gctl back} -state disabled -text {Back} -font " + FONT_UI),
+	(REQD,	"button .ctlf.fwd -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 7 -pady 3 -command {send gctl fwd} -state disabled -text {Next} -font " + FONT_UI),
+	(REQD,	"button .ctlf.reload -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 7 -pady 3 -command {send gctl reload} -text {Reload} -font " + FONT_UI),
+	(REQD,	"button .ctlf.stop -bd 1 -relief raised -bg #f4f4f5 -fg #a1a1aa -padx 7 -pady 3 -command {send gctl stop} -state disabled -text {Stop} -font " + FONT_UI),
+	(REQD,	"button .ctlf.home -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 7 -pady 3 -command {send gctl home} -text {Home} -font " + FONT_UI),
+	(REQD,	"button .ctlf.go -bd 1 -relief raised -bg #2563eb -fg #ffffff -activebackground #1d4ed8 -activeforeground #ffffff -padx 9 -pady 3 -command {send gctl go} -text {Go} -font " + FONT_UI),
+	(REQD,	"button .ctlf.reader -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 7 -pady 3 -command {send gctl reader} -text {Reader} -font " + FONT_UI),
+	(REQD,	"button .ctlf.bm -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #fef3c7 -activeforeground #b45309 -padx 7 -pady 3 -command {send gctl bookmark} -text {Save} -font " + FONT_UI),
+	(REQD,	"button .ctlf.marks -bd 1 -relief raised -bg #ffffff -fg #09090b -activebackground #dbeafe -activeforeground #2563eb -padx 7 -pady 3 -command {send gctl marks} -text {Marks} -font " + FONT_UI),
 	(REQD,	"label .status.status -bd 0 -bg #f4f4f5 -fg #71717a -font " + FONT_SM + " -padx 8 -pady 4 -anchor w"),
 	(REQD,	"button .ctlf.exit -bd 1 -relief raised -bitmap exit.bit -command {send wm_title exit}"),
 	(REQD,	"frame .f -bd 0 -bg #ffffff"),
@@ -50,9 +58,9 @@ cfg := array[] of {
 	(CTLS,	"bind .ctlf.url <Key-\u0003> {send gctl copyurl}"),
 	(CTLS,	"bind .ctlf.url <Key-\u0016> {send gctl pasteurl}"),
 
-	(CTLS,	"pack .ctlf.back .ctlf.fwd .ctlf.reload .ctlf.stop -side left -padx 2 -pady 2"),
+	(CTLS,	"pack .ctlf.back .ctlf.fwd .ctlf.reload .ctlf.stop .ctlf.home -side left -padx 2 -pady 2"),
 	(CTLS,	"pack .ctlf.url -side left -padx 6 -pady 2 -fill x -expand 1"),
-	(CTLS,	"pack .ctlf.go -side left -padx 2 -pady 2"),
+	(CTLS,	"pack .ctlf.go .ctlf.reader .ctlf.bm .ctlf.marks -side left -padx 2 -pady 2"),
 	(EXIT,	"pack .ctlf.exit -side right -anchor e"),
 	(CTLS|EXIT,	"pack .ctlf -side top -fill x"),
 	(CTLS|EXIT,	"pack .ctlsep -side top -fill x"),
@@ -259,10 +267,20 @@ winpos(t: ref Tk->Toplevel): Point
 evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 {
 	lastb := 0;
+	readerc := chan of (string, string, string);	# (fileurl, title, err)
+	reader_src := "";
 	for(;;) {
 		ev: ref Event = nil;
 		dismisspopup := 1;
 		alt {
+		(rurl, rtitle, rerr) := <-readerc =>
+			tk->cmd(tktop, ".ctlf.reader configure -text {Reader} -bg #ffffff -fg #09090b; update");
+			if(rerr != nil){
+				setstatus("Reader error: " + rerr);
+			}else{
+				setstatus("Reader: " + rtitle);
+				ev = ref Event.Ego(rurl, nil, 0, E->EGnormal);
+			}
 		s := <-gctl =>
 			(nil, l) := sys->tokenize(s, " ");
 			case hd l {
@@ -298,9 +316,41 @@ evhandle(t: ref Tk->Toplevel, wmctl: chan of string, evchan: chan of ref Event)
 				ev = ref Event.Efwd;
 			"reload" =>
 				ev = ref Event.Ego(nil, nil, 0, E->EGreload);
+			"home" =>
+				ev = ref Event.Ego((CU->config).homeurl, nil, 0, E->EGnormal);
+			"marks" =>
+				ensure_bookmarks();
+				ev = ref Event.Ego("file:" + BOOKMARKS_FILE, nil, 0, E->EGnormal);
+			"bookmark" =>
+				url := trim_s(tk->cmd(tktop, ".ctlf.url get"));
+				if(url == "file:" + READER_FILE && reader_src != "")
+					url = reader_src;
+				if(url != ""){
+					berr := save_bookmark(url);
+					if(berr != nil)
+						setstatus("Bookmark error: " + berr);
+					else
+						setstatus("Bookmarked: " + url);
+				}
+			"reader" =>
+				url := trim_s(tk->cmd(tktop, ".ctlf.url get"));
+				if(url == "file:" + READER_FILE && reader_src != ""){
+					ev = ref Event.Ego(reader_src, nil, 0, E->EGnormal);
+					reader_src = "";
+				}else if(url != ""){
+					nurl := normalize_url(url);
+					if(len nurl >= 4 && nurl[0:4] == "http"){
+						reader_src = nurl;
+						tk->cmd(tktop, ".ctlf.reader configure -text {Reading...} -bg #dbeafe -fg #2563eb; update");
+						setstatus("Reader: fetching " + nurl + "...");
+						spawn reader_worker(nurl, readerc);
+					}else{
+						setstatus("Reader works on http:// and https:// URLs");
+					}
+				}
 			"go" =>
-				url := tk->cmd(tktop, ".ctlf.url get");
-				if (url != nil)
+				url := normalize_url(tk->cmd(tktop, ".ctlf.url get"));
+				if (url != nil && url != "")
 					ev = ref Event.Ego(url, nil, 0, E->EGnormal);
 			"copyurl" =>
 				url := tk->cmd(tktop, ".ctlf.url get");
@@ -583,4 +633,313 @@ Popup.flush(p: self ref Popup, r: Rect)
 	img := p.image;
 	if (win != nil && img != nil)
 		win.draw(r, img, nil, r.min);
+}
+
+# --- Smart Omnibox, Bookmarks & Reader Mode ---
+
+trim_s(s: string): string
+{
+	if(s == nil)
+		return "";
+	i := 0;
+	while(i < len s && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n'))
+		i++;
+	j := len s;
+	while(j > i && (s[j-1] == ' ' || s[j-1] == '\t' || s[j-1] == '\r' || s[j-1] == '\n'))
+		j--;
+	return s[i:j];
+}
+
+url_encode(s: string): string
+{
+	out := "";
+	b := array of byte s;
+	for(i := 0; i < len b; i++){
+		c := int b[i];
+		if((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~')
+			out[len out] = c;
+		else if(c == ' ')
+			out[len out] = '+';
+		else
+			out += sys->sprint("%%%02X", c);
+	}
+	return out;
+}
+
+normalize_url(raw: string): string
+{
+	s := trim_s(raw);
+	if(s == "")
+		return "";
+	# Already has scheme (http:, https:, gemini:, file:, ftp:, about:)
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c == ':' && i > 0)
+			return s;
+		if(!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'))
+			break;
+	}
+	if(s[0] == '/')
+		return "file:" + s;
+	# Check for spaces or dot (domain vs search query)
+	has_space := 0;
+	has_dot := 0;
+	for(i = 0; i < len s; i++){
+		if(s[i] == ' ' || s[i] == '\t') has_space = 1;
+		if(s[i] == '.') has_dot = 1;
+	}
+	if(!has_space && (has_dot || (len s >= 9 && s[0:9] == "localhost")))
+		return "https://" + s;
+	return "https://lite.duckduckgo.com/lite/?q=" + url_encode(s);
+}
+
+html_esc(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		case s[i] {
+		'&' => out += "&amp;";
+		'<' => out += "&lt;";
+		'>' => out += "&gt;";
+		'"' => out += "&quot;";
+		* =>   out[len out] = s[i];
+		}
+	}
+	return out;
+}
+
+ensure_bookmarks()
+{
+	(ok, nil) := sys->stat(BOOKMARKS_FILE);
+	if(ok >= 0)
+		return;
+	fd := sys->create(BOOKMARKS_FILE, Sys->OWRITE, 8r664);
+	if(fd == nil)
+		return;
+	hdr := "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">\n" +
+		"<html><head><title>Charon Bookmarks</title></head>\n" +
+		"<body bgcolor=\"#ffffff\" text=\"#09090b\" link=\"#2563eb\">\n" +
+		"<h2>Charon Bookmarks</h2>\n" +
+		"<p><a href=\"file:/services/webget/start.html\">Back to Start Page</a></p>\n" +
+		"<hr size=\"1\" noshade color=\"#d4d4d8\">\n<ul>\n";
+	d := array of byte hdr;
+	sys->write(fd, d, len d);
+}
+
+save_bookmark(url: string): string
+{
+	ensure_bookmarks();
+	fd := sys->open(BOOKMARKS_FILE, Sys->OWRITE);
+	if(fd == nil)
+		return sys->sprint("%r");
+	sys->seek(fd, big 0, Sys->SEEKEND);
+	eu := html_esc(url);
+	line := "<li><a href=\"" + eu + "\">" + eu + "</a></li>\n";
+	d := array of byte line;
+	if(sys->write(fd, d, len d) < 0)
+		return sys->sprint("%r");
+	return nil;
+}
+
+to_lower(s: string): string
+{
+	out := s;
+	for(i := 0; i < len out; i++){
+		if(out[i] >= 'A' && out[i] <= 'Z')
+			out[i] = out[i] + ('a' - 'A');
+	}
+	return out;
+}
+
+find_sub(s, sub: string, start: int): int
+{
+	ns := len s;
+	nsub := len sub;
+	if(nsub == 0 || start < 0 || start + nsub > ns)
+		return -1;
+	for(i := start; i <= ns - nsub; i++){
+		if(s[i] == sub[0] && s[i:i+nsub] == sub)
+			return i;
+	}
+	return -1;
+}
+
+strip_tag_block(s, lo, tag: string): (string, string)
+{
+	open := "<" + tag;
+	close := "</" + tag + ">";
+	out := "";
+	outlo := "";
+	pos := 0;
+	while(pos < len s){
+		i := find_sub(lo, open, pos);
+		if(i < 0){
+			out += s[pos:];
+			outlo += lo[pos:];
+			break;
+		}
+		# Ensure tag boundary
+		nc := ' ';
+		if(i + len open < len lo)
+			nc = lo[i + len open];
+		if(nc != '>' && nc != ' ' && nc != '\t' && nc != '\n' && nc != '\r' && nc != '/'){
+			out += s[pos:i+1];
+			outlo += lo[pos:i+1];
+			pos = i + 1;
+			continue;
+		}
+		out += s[pos:i];
+		outlo += lo[pos:i];
+		j := find_sub(lo, close, i);
+		if(j < 0)
+			break;
+		pos = j + len close;
+	}
+	return (out, outlo);
+}
+
+extract_reader_html(raw, url: string): (string, string)
+{
+	lo := to_lower(raw);
+	# Extract <title>
+	title := url;
+	t0 := find_sub(lo, "<title", 0);
+	if(t0 >= 0){
+		gt := find_sub(lo, ">", t0);
+		t1 := find_sub(lo, "</title>", gt);
+		if(gt >= 0 && t1 > gt)
+			title = trim_s(raw[gt+1:t1]);
+	}
+
+	# Prefer <article> or <main> if substantial
+	body := raw;
+	blo := lo;
+	for(k := 0; k < 2; k++){
+		tag := "<article";
+		ctag := "</article>";
+		if(k == 1){ tag = "<main"; ctag = "</main>"; }
+		a0 := find_sub(blo, tag, 0);
+		if(a0 >= 0){
+			agt := find_sub(blo, ">", a0);
+			a1 := find_sub(blo, ctag, agt);
+			if(agt >= 0 && a1 > agt + 200){
+				body = body[agt+1:a1];
+				blo = blo[agt+1:a1];
+				break;
+			}
+		}
+	}
+	if(len body == len raw){
+		b0 := find_sub(blo, "<body", 0);
+		if(b0 >= 0){
+			bgt := find_sub(blo, ">", b0);
+			b1 := find_sub(blo, "</body>", bgt);
+			if(bgt >= 0 && b1 > bgt){
+				body = body[bgt+1:b1];
+				blo = blo[bgt+1:b1];
+			}
+		}
+	}
+
+	# Strip noisy blocks
+	noisy := array[] of {"script", "style", "noscript", "svg", "nav", "header", "footer", "aside", "form", "iframe"};
+	for(ni := 0; ni < len noisy; ni++)
+		(body, blo) = strip_tag_block(body, blo, noisy[ni]);
+
+	# Emit clean HTML keeping only safe structural & formatting tags
+	clean := "";
+	i := 0;
+	n := len body;
+	while(i < n){
+		if(body[i] == '<'){
+			j := find_sub(body, ">", i);
+			if(j < 0)
+				break;
+			inner := trim_s(blo[i+1:j]);
+			rawin := trim_s(body[i+1:j]);
+			if(len inner > 0 && inner[0] != '!'){
+				closing := 0;
+				ti := 0;
+				if(inner[0] == '/'){ closing = 1; ti = 1; }
+				te := ti;
+				while(te < len inner && ((inner[te] >= 'a' && inner[te] <= 'z') || (inner[te] >= '0' && inner[te] <= '9')))
+					te++;
+				tname := inner[ti:te];
+				case tname {
+				"h1" or "h2" or "h3" or "h4" or "p" or "ul" or "ol" or "li" or "blockquote" or "pre" or "code" or "b" or "strong" or "i" or "em" or "hr" or "br" =>
+					if(closing) clean += "</" + tname + ">";
+					else clean += "<" + tname + ">";
+				"a" =>
+					if(closing){
+						clean += "</a>";
+					}else{
+						hi := find_sub(inner, "href=", te);
+						if(hi >= 0){
+							hv := trim_s(rawin[hi+5:]);
+							href := "";
+							if(len hv > 0 && (hv[0] == '"' || hv[0] == '\'')){
+								q := hv[0];
+								qi := 1;
+								while(qi < len hv && hv[qi] != q) qi++;
+								href = hv[1:qi];
+							}else{
+								qi := 0;
+								while(qi < len hv && hv[qi] != ' ' && hv[qi] != '\t' && hv[qi] != '>') qi++;
+								href = hv[0:qi];
+							}
+							if(len href > 0 && (len href < 11 || to_lower(href[0:11]) != "javascript:"))
+								clean += "<a href=\"" + html_esc(href) + "\">";
+							else
+								clean += "<a>";
+						}
+					}
+				}
+			}
+			i = j + 1;
+		}else{
+			clean[len clean] = body[i];
+			i++;
+		}
+	}
+
+	eu := html_esc(url);
+	et := html_esc(title);
+	doc := "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\">\n" +
+		"<html><head><title>Reader: " + et + "</title></head>\n" +
+		"<body bgcolor=\"#ffffff\" text=\"#18181b\" link=\"#2563eb\" vlink=\"#6d28d9\">\n" +
+		"<table width=\"100%\" cellpadding=\"10\" cellspacing=\"0\" border=\"0\" bgcolor=\"#f8fafc\"><tr><td>" +
+		"<b>Reader Mode</b> &middot; <a href=\"" + eu + "\">View Original</a></td></tr></table>\n" +
+		"<hr size=\"1\" noshade color=\"#d4d4d8\">\n" +
+		"<table width=\"760\" align=\"center\" cellpadding=\"16\" cellspacing=\"0\" border=\"0\"><tr><td>\n" +
+		"<h1>" + et + "</h1>\n" +
+		clean +
+		"\n</td></tr></table></body></html>\n";
+	return (title, doc);
+}
+
+reader_worker(url: string, donec: chan of (string, string, string))
+{
+	if(httpget == nil){
+		httpget = load Httpget Httpget->PATH;
+		if(httpget == nil){
+			donec <-= (nil, nil, "cannot load httpget");
+			return;
+		}
+		httpget->init();
+	}
+	(resp, err) := httpget->get(url, nil, 1024 * 1024);
+	if(err != nil || resp == nil){
+		if(err == nil) err = "empty response";
+		donec <-= (nil, nil, err);
+		return;
+	}
+	(title, doc) := extract_reader_html(string resp.body, resp.final_url);
+	fd := sys->create(READER_FILE, Sys->OWRITE, 8r664);
+	if(fd == nil){
+		donec <-= (nil, nil, sys->sprint("write %s: %r", READER_FILE));
+		return;
+	}
+	b := array of byte doc;
+	sys->write(fd, b, len b);
+	donec <-= ("file:" + READER_FILE, title, nil);
 }

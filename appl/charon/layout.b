@@ -54,29 +54,29 @@ Fontinfo : adt {
 };
 
 fonts := array[NumFnt] of {
-	FntR*NumSize+Tiny => Fontinfo("/fonts/charon/plain.tiny.font", nil, 0),
-	FntR*NumSize+Small => ("/fonts/charon/plain.small.font", nil, 0),
-	FntR*NumSize+Normal => ("/fonts/charon/plain.normal.font", nil, 0),
-	FntR*NumSize+Large => ("/fonts/charon/plain.large.font", nil, 0),
-	FntR*NumSize+Verylarge => ("/fonts/charon/plain.vlarge.font", nil, 0),
+	FntR*NumSize+Tiny => Fontinfo("/fonts/vera/vera/vera.12.font", nil, 0),
+	FntR*NumSize+Small => ("/fonts/vera/vera/vera.14.font", nil, 0),
+	FntR*NumSize+Normal => ("/fonts/vera/vera/vera.16.font", nil, 0),
+	FntR*NumSize+Large => ("/fonts/vera/vera/vera.18.font", nil, 0),
+	FntR*NumSize+Verylarge => ("/fonts/vera/vera/vera.20.font", nil, 0),
 	
-	FntI*NumSize+Tiny => ("/fonts/charon/italic.tiny.font", nil, 0),
-	FntI*NumSize+Small => ("/fonts/charon/italic.small.font", nil, 0),
-	FntI*NumSize+Normal => ("/fonts/charon/italic.normal.font", nil, 0),
-	FntI*NumSize+Large => ("/fonts/charon/italic.large.font", nil, 0),
-	FntI*NumSize+Verylarge => ("/fonts/charon/italic.vlarge.font", nil, 0),
+	FntI*NumSize+Tiny => ("/fonts/vera/verait/verait.12.font", nil, 0),
+	FntI*NumSize+Small => ("/fonts/vera/verait/verait.14.font", nil, 0),
+	FntI*NumSize+Normal => ("/fonts/vera/verait/verait.16.font", nil, 0),
+	FntI*NumSize+Large => ("/fonts/vera/verait/verait.18.font", nil, 0),
+	FntI*NumSize+Verylarge => ("/fonts/vera/verait/verait.20.font", nil, 0),
 	
-	FntB*NumSize+Tiny => ("/fonts/charon/bold.tiny.font", nil, 0),
-	FntB*NumSize+Small => ("/fonts/charon/bold.small.font", nil, 0),
-	FntB*NumSize+Normal => ("/fonts/charon/bold.normal.font", nil, 0),
-	FntB*NumSize+Large => ("/fonts/charon/bold.large.font", nil, 0),
-	FntB*NumSize+Verylarge => ("/fonts/charon/bold.vlarge.font", nil, 0),
+	FntB*NumSize+Tiny => ("/fonts/vera/verabd/verabd.12.font", nil, 0),
+	FntB*NumSize+Small => ("/fonts/vera/verabd/verabd.14.font", nil, 0),
+	FntB*NumSize+Normal => ("/fonts/vera/verabd/verabd.16.font", nil, 0),
+	FntB*NumSize+Large => ("/fonts/vera/verabd/verabd.18.font", nil, 0),
+	FntB*NumSize+Verylarge => ("/fonts/vera/verabd/verabd.20.font", nil, 0),
 	
-	FntT*NumSize+Tiny => ("/fonts/charon/cw.tiny.font", nil, 0),
-	FntT*NumSize+Small => ("/fonts/charon/cw.small.font", nil, 0),
-	FntT*NumSize+Normal => ("/fonts/charon/cw.normal.font", nil, 0),
-	FntT*NumSize+Large => ("/fonts/charon/cw.large.font", nil, 0),
-	FntT*NumSize+Verylarge => ("/fonts/charon/cw.vlarge.font", nil, 0)
+	FntT*NumSize+Tiny => ("/fonts/vera/veramono/veramono.12.font", nil, 0),
+	FntT*NumSize+Small => ("/fonts/vera/veramono/veramono.14.font", nil, 0),
+	FntT*NumSize+Normal => ("/fonts/vera/veramono/veramono.16.font", nil, 0),
+	FntT*NumSize+Large => ("/fonts/vera/veramono/veramono.18.font", nil, 0),
+	FntT*NumSize+Verylarge => ("/fonts/vera/veramono/veramono.20.font", nil, 0)
 };
 
 # Seems better to use a slightly smaller font in Controls, to match other browsers
