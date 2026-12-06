@@ -626,6 +626,14 @@ gather:
 							pcdstate = nil;
 							a[ai++] = tok;
 						}
+					Tstyle =>
+						pcdstate = state;
+						pcdai = ai-1;
+						tok = gettagdata(ts, Tstyle, 0);
+						if(tok != nil) {
+							pcdstate = nil;
+							a[ai++] = tok;
+						}
 					Txmp =>
 						pcdstate = nil;
 						ts.inxmp = 1;
@@ -928,9 +936,6 @@ gettag(ts: ref TokenSource): ref Token
 			"article" or "section" or "main" or "header" or "footer" or "nav" or "aside" or "figure" or "figcaption" or "details" or "summary" =>
 				fnd = 1;
 				tag = Tdiv;
-			"svg" or "template" =>
-				fnd = 1;
-				tag = Tstyle;
 			}
 		}
 		if(fnd)
