@@ -1727,38 +1727,72 @@ initcolors(d: ref Display)
 	}
 }
 
+autofit_sheet(sh: ref Sheet)
+{
+	if(font == nil || hdrfont == nil)
+		return;
+	nc := sh.ncols;
+	if(nc < 12) nc = 12;
+	sh.colw = array[nc] of int;
+	maxcap := 440;
+	if(sh.ncols <= 1)
+		maxcap = 1400;
+
+	sheet_has_data := 0;
+	for(c := 0; c < nc; c++){
+		best := 0;
+		has_data := 0;
+		for(r := 0; r < sh.nrows; r++){
+			if(sh.rows[r] != nil && c < len sh.rows[r] && sh.rows[r][c] != nil){
+				s := sh.rows[r][c].disp;
+				if(len s > 0){
+					has_data = 1;
+					sheet_has_data = 1;
+					w := font.width(s) + 20;
+					if(w > best) best = w;
+				}
+			}
+		}
+		if(!has_data){
+			sh.colw[c] = 104;
+		}else{
+			minw := hdrfont.width(colname(c)) + 28;
+			if(minw < 64) minw = 64;
+			if(best < minw) best = minw;
+			if(best > maxcap) best = maxcap;
+			sh.colw[c] = best;
+		}
+	}
+	# Narrow left margin column only when col A is completely empty on a populated multi-column sheet
+	if(sheet_has_data && sh.ncols > 1 && sh.colw[0] == 104){
+		c0_empty := 1;
+		for(r := 0; r < sh.nrows; r++){
+			if(sh.rows[r] != nil && len sh.rows[r] > 0 && sh.rows[r][0] != nil && len sh.rows[r][0].disp > 0){
+				c0_empty = 0;
+				break;
+			}
+		}
+		if(c0_empty)
+			sh.colw[0] = 36;
+	}
+}
+
 colwidth(sh: ref Sheet, c: int): int
 {
+	if(sh.colw == nil && font != nil && hdrfont != nil)
+		autofit_sheet(sh);
 	if(sh.colw != nil && c >= 0 && c < len sh.colw && sh.colw[c] > 0)
 		return sh.colw[c];
-	if(sh.ncols <= 1)
-		return 760;
-	if(sh.name == "Inputs and quick look outputs"){
-		if(c == 0) return 26;
-		if(c == 1) return 310;
-		if(c == 5) return 420;
-		return 115;
-	}
-	if(sh.name == "Formula cheat sheet"){
-		if(c == 0) return 240;
-		if(c == 1) return 310;
-		return 180;
-	}
-	if(sh.name == "Spending"){
-		if(c == 0) return 220;
-		if(c == 1) return 85;
-		return 100;
-	}
-	if(c == 41) # Status message column AP on Playground
-		return 320;
 	return 104;
 }
 
 set_colwidth(sh: ref Sheet, c, w: int)
 {
 	if(c < 0) return;
-	if(w < 36) w = 36;
-	if(w > 700) w = 700;
+	if(w < 32) w = 32;
+	if(w > 2000) w = 2000;
+	if(sh.colw == nil && font != nil && hdrfont != nil)
+		autofit_sheet(sh);
 	if(sh.colw == nil || c >= len sh.colw){
 		nw := c + 16;
 		a := array[nw] of int;
@@ -1770,17 +1804,20 @@ set_colwidth(sh: ref Sheet, c, w: int)
 
 autofit_col(sh: ref Sheet, c: int)
 {
-	best := hdrfont.width(colname(c)) + 20;
+	if(font == nil || hdrfont == nil)
+		return;
+	best := hdrfont.width(colname(c)) + 28;
+	if(best < 64) best = 64;
 	for(r := 0; r < sh.nrows; r++){
 		if(sh.rows[r] != nil && c < len sh.rows[r] && sh.rows[r][c] != nil){
 			s := sh.rows[r][c].disp;
 			if(len s > 0){
-				w := font.width(s) + 18;
+				w := font.width(s) + 20;
 				if(w > best) best = w;
 			}
 		}
 	}
-	if(best > 480) best = 480;
+	if(best > 1600) best = 1600;
 	set_colwidth(sh, c, best);
 }
 
