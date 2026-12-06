@@ -30,20 +30,29 @@ DEF_ADDR: con "tcp!127.0.0.1!19900";
 QROOT, QSUMMARY, QINPUTS, QOUTPUTS, QCTL, QEVENT: con iota;
 FIRE_FS_NAMES := array[] of { "", "summary", "inputs", "outputs", "ctl", "event" };
 
+EvWaiter: adt {
+	srv: ref Styxserver;
+	msg: ref Tmsg.Read;
+};
+
 FsReq: adt {
 	qpath: big;
 	offset: big;
 	count: int;
 	data: array of byte;
 	iswrite: int;
+	evop: int;
+	evsrv: ref Styxserver;
 	evmsg: ref Tmsg.Read;
+	evid: int;
 	rreply: chan of (array of byte, string);
 	wreply: chan of (int, string);
 };
 
 firesrv: ref Styxserver;
-evwaiters: list of ref Tmsg.Read;
+evwaiters: list of ref EvWaiter;
 evqueue: list of string;
+fire_closing := 0;
 last_rg := "";
 last_p1_1 := "";
 last_p2_1 := "";
@@ -574,6 +583,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		}
 	s := <-top.ctxt.kbd =>
 		if(s == 17 || s == 'q' || s == 'Q'){	# Ctrl+Q or q
+			fire_closing = 1;
+			evwaiters = nil;
 			sys->unmount(nil, MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
@@ -586,6 +597,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	s = <-top.wreq or
 	s = <-titlectl =>
 		if(s == "exit"){
+			fire_closing = 1;
+			evwaiters = nil;
 			sys->unmount(nil, MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
@@ -786,7 +799,17 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 	while((gm := <-tchan) != nil){
 		pick m := gm {
 		Readerror =>
-			return;
+			break;
+		Flush =>
+			ack := chan of (int, string);
+			reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 2, srv, nil, m.oldtag, nil, ack);
+			<-ack;
+			srv.default(gm);
+		Clunk =>
+			ack := chan of (int, string);
+			reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 3, srv, nil, m.fid, nil, ack);
+			<-ack;
+			srv.default(gm);
 		Read =>
 			(c, err) := srv.canread(m);
 			if(c == nil){
@@ -798,11 +821,11 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 				continue;
 			}
 			if(int c.path == QEVENT){
-				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, m, nil, nil);
+				reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, 1, srv, m, 0, nil, nil);
 				continue;
 			}
 			rc := chan of (array of byte, string);
-			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, nil, rc, nil);
+			reqc <-= ref FsReq(c.path, m.offset, m.count, nil, 0, 0, nil, nil, 0, rc, nil);
 			(data, rerr) := <-rc;
 			if(rerr != nil) srv.reply(ref Rmsg.Error(m.tag, rerr));
 			else srv.reply(styxservers->readbytes(m, data));
@@ -813,7 +836,7 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 				continue;
 			}
 			wc := chan of (int, string);
-			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, nil, nil, wc);
+			reqc <-= ref FsReq(c.path, m.offset, len m.data, m.data, 1, 0, nil, nil, 0, nil, wc);
 			(nw, werr) := <-wc;
 			if(werr != nil) srv.reply(ref Rmsg.Error(m.tag, werr));
 			else srv.reply(ref Rmsg.Write(m.tag, nw));
@@ -821,18 +844,37 @@ styx_fire_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref F
 			srv.default(gm);
 		}
 	}
+	if(!fire_closing)
+		reqc <-= ref FsReq(big 0, big 0, 0, nil, 0, 4, srv, nil, 0, nil, nil);
+}
+
+drop_fire_evwaiters(srv: ref Styxserver, op: int, id: int)
+{
+	kept: list of ref EvWaiter;
+	for(l := evwaiters; l != nil; l = tl l){
+		w := hd l;
+		drop := 0;
+		if(w.srv == srv){
+			if(op == 4) drop = 1;
+			else if(op == 2 && w.msg != nil && w.msg.tag == id) drop = 1;
+			else if(op == 3 && w.msg != nil && w.msg.fid == id) drop = 1;
+		}
+		if(!drop) kept = w :: kept;
+	}
+	evwaiters = kept;
 }
 
 emit_fire_event(srv: ref Styxserver, line: string)
 {
-	if(srv == nil) return;
+	if(srv == nil || fire_closing) return;
 	if(evwaiters != nil){
 		data := array of byte line;
 		for(l := evwaiters; l != nil; l = tl l){
-			m := hd l;
+			w := hd l;
+			if(w.srv == nil || w.msg == nil) continue;
 			d := data;
-			if(len d > m.count) d = d[0:m.count];
-			srv.reply(ref Rmsg.Read(m.tag, d));
+			if(len d > w.msg.count) d = d[0:w.msg.count];
+			w.srv.reply(ref Rmsg.Read(w.msg.tag, d));
 		}
 		evwaiters = nil;
 		return;
@@ -843,16 +885,23 @@ emit_fire_event(srv: ref Styxserver, line: string)
 
 handle_fire_fsreq(srv: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (int, string), req: ref FsReq)
 {
+	if(req.evop >= 2){
+		drop_fire_evwaiters(req.evsrv, req.evop, req.evid);
+		if(req.wreply != nil) req.wreply <-= (0, nil);
+		return;
+	}
 	q := int req.qpath;
 	if(!req.iswrite){
-		if(q == QEVENT && req.evmsg != nil){
+		if(req.evop == 1 && q == QEVENT && req.evmsg != nil){
+			target := req.evsrv;
+			if(target == nil) target = srv;
 			if(evqueue != nil){
 				ev := hd evqueue; evqueue = tl evqueue;
 				d := array of byte ev;
 				if(len d > req.evmsg.count) d = d[0:req.evmsg.count];
-				srv.reply(ref Rmsg.Read(req.evmsg.tag, d));
+				target.reply(ref Rmsg.Read(req.evmsg.tag, d));
 			} else {
-				evwaiters = req.evmsg :: evwaiters;
+				evwaiters = ref EvWaiter(target, req.evmsg) :: evwaiters;
 			}
 			return;
 		}
