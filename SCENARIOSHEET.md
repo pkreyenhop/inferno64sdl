@@ -37,3 +37,26 @@ Run the self-test:
 ```sh
 ./MacOSX/arm64/bin/emu -r. -g800x600 /dis/sh.dis -c 'wm/scenariosheet -t; echo halt > /dev/sysctl'
 ```
+
+## Practical Scenario Walkthrough (House Sales, Salaries & FIRE Timing)
+
+1. **Import your base model**: Click **Import** and select your `.ods` workbook (loaded as **Base**, Scenario 0).
+2. **Create scenarios**: Click **`+ New`** (from Base) or **`Clone`** (from the active scenario) on the `SCENARIOS` strip and name them, e.g.:
+   - `Sell WLG @ 850k`
+   - `Sell WLG @ 780k`
+   - `Sell Dunedin First`
+   - `Work +1 Yr`
+   - `Stop Earning Now`
+3. **Override inputs per scenario**:
+   - **Different house sale prices or timing**: edit the sale proceeds cell in the target year (and set the original year's sale cell to `0` if moving the sale).
+   - **Different salaries or stopping work**: enter revised salary values or `0` starting in the year earned income stops.
+   - **Formula vs. value edits**: typing a constant value (e.g. `0`, `850000`, `110000`) while inside a scenario records a **sparse override** for that scenario only—even if Base has a formula in that cell—leaving Base and all other scenarios untouched. Typing a formula (`=...`) updates the **shared Base formula** across all scenarios.
+   - Overridden cells are highlighted in amber with a top-right corner marker and listed as clickable chips in the bottom **Active Overrides** inspector. Press `Ctrl+R` to revert any selected cell(s) back to Base.
+4. **Compare side by side**: Click **`Compare`** to evaluate every scenario in one pass and view all overridden inputs (house prices, salaries, etc.) alongside all Quick Look Outputs & Named Ranges with blue diff highlighting. Click any scenario column header to activate it and return to the grid.
+5. **Save & script via 9P**: Click **Save** to persist Base + all scenarios in one flat `.ss9` file, or drive scenarios from the shell via `/mnt/scenariosheet`:
+   ```sh
+   cat /mnt/scenariosheet/scenarios
+   echo 'newscenario Sell WLG @ 850k' > /mnt/scenariosheet/ctl
+   echo 95000 > /mnt/scenariosheet/names/annual_spend
+   echo 'scenario 0' > /mnt/scenariosheet/ctl
+   ```

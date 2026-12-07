@@ -265,6 +265,7 @@ sh-string sh-string
 sh-test sh-test
 sh-tk sh-tk
 sha1sum sum
+scenariosheet wm-scenariosheet
 sheet wm-sheet
 sieve math-misc
 sig man
@@ -357,6 +358,7 @@ wm-pleasant wm-pleasant
 wm-property wm-property
 wm-redactle wm-redactle
 wm-reddit wm-reddit
+wm-scenariosheet wm-scenariosheet
 wm-sh wm-sh
 wm-sheet wm-sheet
 wm-spend wm-spend
