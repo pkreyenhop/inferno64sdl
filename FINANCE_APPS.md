@@ -16,11 +16,11 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 | App | Source | Mountpoint | Addr File | Port Range | Data / Cache |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Sheet** | `appl/wm/sheet.b` | `/mnt/sheet` | `/tmp/sheet.addr` | `19900–19909` | `.ods` / `.csv` / `.s9` workbooks + Scenarios |
+| **Sheet** | `appl/wm/sheet.b` | `/mnt/improv` | `/tmp/improv.addr` | `19900–19909` | `.ods` / `.csv` / `.s9` workbooks + Scenarios |
 | **Improv** | `appl/improv/` | `/mnt/improv` | `/tmp/improv.addr` | `19910–19919` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` |
 | **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv` |
 | **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv` |
-| **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/sheet`, `/mnt/networth`, `/mnt/vt` |
+| **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/improv`, `/mnt/networth`, `/mnt/vt` |
 | **Property** | `appl/wm/property.b` | `/mnt/property` | `/tmp/property.addr` | `19940–19949` | `/usr/inferno/lib/property_{history,adj}.tsv` |
 | **Spending** | `appl/wm/spend.b` | `/mnt/spend` | `/tmp/spend.addr` | `19950–19959` | `/lib/spend_rules.json`, `/usr/inferno/lib/spend_files.txt` |
 | *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19960–19969` | `/usr/inferno/lib/<app>.tsv` |
@@ -31,9 +31,9 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 - **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
 - **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/sheet` (`Playground!K5`)**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth (preserving prior dated snapshots) and into `Playground!K5` (`home_realistic`) in `wm/sheet`.
-- **`wm/networth` (`/mnt/networth`) → `wm/sheet` (`Playground!E4:G4`)**: Syncs `Investments` (`E4`), `Kiwisaver Peter` (`F4`), and `Kiwisaver Babette` (`G4`) automatically on `wm/sheet` startup (with `/usr/inferno/lib/networth.tsv` cache fallback), via the **Sync 9P** toolbar button, or via `echo sync > /mnt/sheet/ctl`, recalculating `Playground!L4` (`Total stocks`) and the full 60-year projection.
-- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/sheet`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/sheet` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Sheet**).
-- **`wm/sheet` (`/mnt/sheet`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P; `wm/fire` watches `/mnt/sheet/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/sheet` syncs or recalculates.
+- **`wm/networth` (`/mnt/networth`) → `wm/sheet` (`Playground!E4:G4`)**: Syncs `Investments` (`E4`), `Kiwisaver Peter` (`F4`), and `Kiwisaver Babette` (`G4`) automatically on `wm/sheet` startup (with `/usr/inferno/lib/networth.tsv` cache fallback), via the **Sync 9P** toolbar button, or via `echo sync > /mnt/improv/ctl`, recalculating `Playground!L4` (`Total stocks`) and the full 60-year projection.
+- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/improv`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/sheet` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
+- **`wm/sheet` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/sheet` syncs or recalculates.
 - **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ---

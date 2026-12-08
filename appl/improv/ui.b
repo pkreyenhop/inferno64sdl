@@ -41,7 +41,7 @@ new_state(): ref State
 		0, 0, 0, "", 0, 0, "", 0, 0, "", "", 0, 0,
 		0, "", "/usr/inferno", nil, 0, 0, 0,
 		0, 0, 0, 0, nil,
-		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
+		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		nil, nil,
@@ -343,6 +343,7 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	ew := hdrfont.width("Export") + 18;
 	iw := hdrfont.width("Import") + 18;
 	nw := hdrfont.width("New") + 18;
+	syw := hdrfont.width("Sync 9P") + 18;
 	save_st := 2;
 	if(st.dlg_mode == 2) save_st = 1;
 	st.r_save   = draw_btn(img, w - 8 - sw, by, "Save", save_st);
@@ -350,17 +351,18 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	st.r_export = draw_btn(img, st.r_open.min.x - 6 - ew, by, "Export", st.dlg_mode == 3);
 	st.r_import = draw_btn(img, st.r_export.min.x - 6 - iw, by, "Import", st.dlg_mode == 4);
 	st.r_new    = draw_btn(img, st.r_import.min.x - 6 - nw, by, "New", 0);
+	st.r_sync   = draw_btn(img, st.r_new.min.x - 6 - syw, by, "Sync 9P", 1);
 
 	title := base_of_path(b.filename);
 	if(title == "") title = "untitled.ss9";
 	if(st.dirty) title += " *";
-	max_t := st.r_new.min.x - 20;
+	max_t := st.r_sync.min.x - 20;
 	if(max_t > 40){
 		img.text((10, (TBAR_H - uifont.height) / 2), c_text, (0, 0), uifont, clipf(uifont, title, max_t));
 		if(st.bar_notice != ""){
 			nx := 18 + uifont.width(title);
-			if(nx + 40 < st.r_new.min.x)
-				img.text((nx, (TBAR_H - smfont.height) / 2), c_sel, (0, 0), smfont, clipf(smfont, st.bar_notice, st.r_new.min.x - nx - 10));
+			if(nx + 40 < st.r_sync.min.x)
+				img.text((nx, (TBAR_H - smfont.height) / 2), c_sel, (0, 0), smfont, clipf(smfont, st.bar_notice, st.r_sync.min.x - nx - 10));
 		}
 	}
 

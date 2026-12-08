@@ -58,7 +58,7 @@ UI: module
 		cmp_rows:     array of ref Model->CmpRow;
 
 		# Hit-test rectangles updated by redraw()
-		r_new, r_import, r_export, r_open, r_save: Draw->Rect;
+		r_new, r_import, r_export, r_open, r_save, r_sync: Draw->Rect;
 		r_sc_add, r_sc_cln, r_sc_mgr, r_cmp, r_addsheet: Draw->Rect;
 		r_pin, r_cmp_delta, r_cmp_export: Draw->Rect;
 		r_scen_pills: array of Draw->Rect;

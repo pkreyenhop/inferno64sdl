@@ -11,16 +11,16 @@ fire \- FIRE Scenario Explorer driving wm/sheet over 9P/Styx
 is a Limbo/Tk client that connects to a running
 .IR wm-sheet (1)
 instance over loopback 9P/Styx
-.RB ( /tmp/sheet.addr
+.RB ( /tmp/improv.addr
 mounted at
-.BR /mnt/sheet ).
+.BR /mnt/improv ).
 It provides real-time sliders for Stock Growth, Inflation, Withdrawal Rate,
 and Annual Spending, one-click scenario presets, live outcome readouts,
 and sensitivity sweeps.
 .PP
 .I Fire
 watches
-.B /mnt/sheet/event
+.B /mnt/improv/event
 to stay automatically synchronized whenever
 .I sheet
 recalculates, switches scenarios (via the
@@ -28,7 +28,7 @@ recalculates, switches scenarios (via the
 Scenario Manager,
 .BR Ctrl+] ,
 or
-.BR "/mnt/sheet/ctl" ),
+.BR "/mnt/improv/ctl" ),
 or syncs 9P peers, and exposes its own synthetic filesystem at
 .BR /mnt/fire .
 .PP
@@ -38,7 +38,7 @@ option runs the headless self-test.
 .SH FILES
 .TF /mnt/fire/{summary,inputs,outputs,ctl,event}
 .TP
-.B /tmp/sheet.addr
+.B /tmp/improv.addr
 Loopback address of the target
 .I wm/sheet
 instance.

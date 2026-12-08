@@ -22,10 +22,10 @@ WmFire: module
 	init: fn(ctxt: ref Draw->Context, argv: list of string);
 };
 
-MNT: con "/mnt/sheet";
+MNT: con "/mnt/improv";
 FIRE_MNT: con "/mnt/fire";
-ADDR_FILE: con "/tmp/sheet.addr";
-DEF_ADDR: con "tcp!127.0.0.1!19900";
+ADDR_FILE: con "/tmp/improv.addr";
+DEF_ADDR: con "tcp!127.0.0.1!19910";
 
 QROOT, QSUMMARY, QINPUTS, QOUTPUTS, QCTL, QEVENT: con iota;
 FIRE_FS_NAMES := array[] of { "", "summary", "inputs", "outputs", "ctl", "event" };
@@ -185,7 +185,7 @@ connect_worker(force: int, donec: chan of (int, string))
 		if(i + 1 < tries)
 			sys->sleep(400);
 	}
-	donec <-= (0, "open Sheet, then click Connect");
+	donec <-= (0, "open Improv, then click Connect");
 }
 
 start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
@@ -193,7 +193,7 @@ start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
 	if(connecting)
 		return;
 	connecting = 1;
-	cmd(top, ".st configure -text {Connecting to /mnt/sheet...} -fg #2563eb");
+	cmd(top, ".st configure -text {Connecting to /mnt/improv...} -fg #2563eb");
 	cmd(top, "update");
 	spawn connect_worker(force, connc);
 }
@@ -228,7 +228,7 @@ color_for_outcome(s: string): string
 refresh_outputs(top: ref Tk->Toplevel)
 {
 	if(!connected){
-		msg := "Not connected — open Sheet, then click Connect";
+		msg := "Not connected — open Improv, then click Connect";
 		cmd(top, ".st configure -text {" + msg + "} -fg #dc2626");
 		cmd(top, "update");
 		return;
@@ -240,7 +240,7 @@ refresh_outputs(top: ref Tk->Toplevel)
 	p2_all := readfile(MNT + "/sheets/1/val/E22");
 	if(rg == nil){
 		connected = 0;
-		cmd(top, ".st configure -text {Lost connection to /mnt/sheet — click Connect} -fg #dc2626");
+		cmd(top, ".st configure -text {Lost connection to /mnt/improv — click Connect} -fg #dc2626");
 		cmd(top, "update");
 		return;
 	}
@@ -251,7 +251,7 @@ refresh_outputs(top: ref Tk->Toplevel)
 	last_p1_all = p1_all;
 	last_p2_all = p2_all;
 
-	st := "9P: /mnt/fire <-> /mnt/sheet";
+	st := "9P: /mnt/fire <-> /mnt/improv";
 	nwt := readfile("/mnt/networth/total");
 	if(nwt != nil && len nwt > 0)
 		st += "  |  NW: NZ$" + fmt_commas(int real nwt);
@@ -418,7 +418,7 @@ tkcfg := array[] of {
 	"pack .hdr.conn -side right -padx 6",
 	"pack .hdr -fill x",
 
-	"label .st -text {Connecting to /mnt/sheet...} -anchor w -font " + FONT_UI + " -bg #f4f4f5 -fg #71717a -padx 10 -pady 5",
+	"label .st -text {Connecting to /mnt/improv...} -anchor w -font " + FONT_UI + " -bg #f4f4f5 -fg #71717a -padx 10 -pady 5",
 	"pack .st -fill x",
 
 	# Presets bar
@@ -613,7 +613,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		tkclient->wmctl(top, s);
 
 	msg := <-cmdc =>
-		# Coalesce rapid slider drags so only the latest value hits /mnt/sheet
+		# Coalesce rapid slider drags so only the latest value hits /mnt/improv
 	Drain:
 		for(;;){
 			alt{

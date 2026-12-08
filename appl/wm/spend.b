@@ -17,7 +17,7 @@ implement WmSpend;
 #       /mnt/spend/summary        Key-value summary
 #       /mnt/spend/categories     TSV per-category last-month, annual, total, pct, count
 #       /mnt/spend/transactions   TSV classified transactions
-#       /mnt/spend/ctl            Write: load <csv> | clear | reload | sync_sheet
+#       /mnt/spend/ctl            Write: load <csv> | clear | reload | sync_improv
 #       /mnt/spend/event          Blocking stream emitting "update\n"
 #
 
@@ -1021,35 +1021,35 @@ cat_comes_before(a, b: ref CatStat): int
 	return a.annual_nzd > b.annual_nzd;
 }
 
-# --- Sync to wm/sheet over 9P/Styx ---
+# --- Sync to wm/improv over 9P/Styx ---
 
-sync_to_sheet(): string
+sync_to_improv(): string
 {
 	if(fire_annual_spend <= 0.0)
-		return "Load CSV data before syncing to Sheet";
+		return "Load CSV data before syncing to Improv";
 	addr := "";
-	fd := sys->open("/tmp/sheet.addr", Sys->OREAD);
+	fd := sys->open("/tmp/improv.addr", Sys->OREAD);
 	if(fd != nil){
 		buf := array[128] of byte;
 		n := sys->read(fd, buf, len buf);
 		if(n > 0) addr = trim_str(string buf[0:n]);
 	}
 	if(addr == "")
-		return "Sheet not running (/tmp/sheet.addr not found)";
-	sys->unmount(nil, "/mnt/sheet");
+		return "Improv not running (/tmp/improv.addr not found)";
+	sys->unmount(nil, "/mnt/improv");
 	(ok, c) := sys->dial(addr, nil);
 	if(ok < 0)
-		return sys->sprint("cannot dial Sheet: %r");
-	if(sys->mount(c.dfd, nil, "/mnt/sheet", Sys->MREPL, nil) < 0)
-		return sys->sprint("cannot mount /mnt/sheet: %r");
-	wfd := sys->open("/mnt/sheet/names/annual_spend", Sys->OWRITE);
+		return sys->sprint("cannot dial Improv: %r");
+	if(sys->mount(c.dfd, nil, "/mnt/improv", Sys->MREPL, nil) < 0)
+		return sys->sprint("cannot mount /mnt/improv: %r");
+	wfd := sys->open("/mnt/improv/names/annual_spend", Sys->OWRITE);
 	if(wfd == nil)
-		return "cannot open /mnt/sheet/names/annual_spend";
+		return "cannot open /mnt/improv/names/annual_spend";
 	val := sys->sprint("%.0f\n", fire_annual_spend);
 	b := array of byte val;
 	if(sys->write(wfd, b, len b) != len b)
-		return "write to Sheet failed";
-	return sys->sprint("Synced annual_spend = %s to Sheet (/mnt/sheet)", fmt_nzd(fire_annual_spend));
+		return "write to Improv failed";
+	return sys->sprint("Synced annual_spend = %s to Improv (/mnt/improv)", fmt_nzd(fire_annual_spend));
 }
 
 # --- 9P / Styx Filesystem (/mnt/spend + TCP 19950..19959) ---
@@ -1282,8 +1282,8 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		recompute_metrics();
 		emit_event(srv, "update\n");
 		changed = 1;
-	"sync_sheet" =>
-		status_msg = sync_to_sheet();
+	"sync_improv" or "sync_sheet" =>
+		status_msg = sync_to_improv();
 		changed = 1;
 	* =>
 		req.wreply <-= (0, "unknown ctl command: " + op);
@@ -1526,7 +1526,7 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 		return;
 	}
 	if(in_rect(lx, ly, r_btn_sync)){
-		status_msg = sync_to_sheet();
+		status_msg = sync_to_improv();
 		redraw(win);
 		return;
 	}
@@ -1574,7 +1574,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		emit_event(srv, "update\n");
 		redraw(win);
 	's' or 'S' =>
-		status_msg = sync_to_sheet();
+		status_msg = sync_to_improv();
 		redraw(win);
 	'\t' =>
 		active_tab = 1 - active_tab;
@@ -1640,10 +1640,10 @@ draw_hero(img: ref Image, w: int)
 	img.draw(Rect((0, HERO_H - 1), (w, HERO_H)), c_border, nil, (0, 0));
 
 	# Action buttons on right
-	sw := f_uibd.width("Sync Sheet") + 20;
+	sw := f_uibd.width("Sync Improv") + 20;
 	cw := f_uibd.width("Clear") + 20;
 	lw := f_uibd.width("+ Load CSV") + 20;
-	r_btn_sync  = draw_btn(img, w - 12 - sw, 10, "Sync Sheet", 0);
+	r_btn_sync  = draw_btn(img, w - 12 - sw, 10, "Sync Improv", 0);
 	r_btn_clear = draw_btn(img, r_btn_sync.min.x - 8 - cw, 10, "Clear", 0);
 	r_btn_load  = draw_btn(img, r_btn_clear.min.x - 8 - lw, 10, "+ Load CSV", 1);
 
@@ -1912,7 +1912,7 @@ draw_statusbar(img: ref Image, w, h: int)
 	img.draw(Rect((0, y0), (w, y0 + 1)), c_border, nil, (0, 0));
 	ty := y0 + (STAT_H - f_sm.height) / 2;
 	img.text((12, ty), c_muted, (0, 0), f_sm, status_msg);
-	hint := "O: Load CSV   Tab: View   S: Sync Sheet   Q: Quit";
+	hint := "O: Load CSV   Tab: View   S: Sync Improv   Q: Quit";
 	hw := f_sm.width(hint);
 	if(12 + f_sm.width(status_msg) + 20 + hw < w)
 		img.text((w - 12 - hw, ty), c_muted, (0, 0), f_sm, hint);

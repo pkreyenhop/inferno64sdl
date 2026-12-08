@@ -777,3 +777,199 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 	req.wreply <-= (0, Styxservers->Eperm);
 	return (b, cur_sheet, 0);
 }
+
+# ---------------------------------------------------------------------------
+# 9P Sync from Net Worth (/mnt/networth), Property (/mnt/property), Spend (/mnt/spend)
+# ---------------------------------------------------------------------------
+
+read_small_file(path: string): string
+{
+	fd := sys->open(path, Sys->OREAD);
+	if(fd == nil) return "";
+	buf := array[4096] of byte;
+	n := sys->read(fd, buf, len buf);
+	if(n <= 0) return "";
+	return string buf[0:n];
+}
+
+parse_nw_components(txt: string): (int, string, string, string)
+{
+	inv := ""; ks_p := ""; ks_b := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			k := M->tolower(M->trim(hd flds));
+			v := M->trim(hd tl flds);
+			if(k == "investments") inv = v;
+			else if(k == "retirement 1") ks_p = v;
+			else if(k == "retirement 2") ks_b = v;
+		}
+	}
+	if(inv != "" && ks_p != "" && ks_b != "")
+		return (1, inv, ks_p, ks_b);
+	return (0, "", "", "");
+}
+
+parse_nw_tsv_fallback(path: string): (int, string, string, string)
+{
+	txt := read_small_file(path);
+	if(txt == "") return (0, "", "", "");
+	last := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln > 0 && ln[0] != '#') last = ln;
+	}
+	if(last == "") return (0, "", "", "");
+	(nf, flds) := sys->tokenize(last, "\t");
+	if(nf < 5) return (0, "", "", "");
+	flds = tl flds;
+	ks_p := M->trim(hd flds); flds = tl flds;
+	ks_b := M->trim(hd flds); flds = tl flds;
+	flds = tl flds;
+	inv := M->trim(hd flds);
+	if(inv != "" && ks_p != "" && ks_b != "")
+		return (1, inv, ks_p, ks_b);
+	return (0, "", "", "");
+}
+
+parse_prop_summary(txt: string): (int, string)
+{
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2 && M->tolower(M->trim(hd flds)) == "home_realistic"){
+			v := M->trim(hd tl flds);
+			if(v != "" && real v > 0.0) return (1, v);
+		}
+	}
+	return (0, "");
+}
+
+parse_prop_history_fallback(path: string): (int, string)
+{
+	txt := read_small_file(path);
+	if(txt == "") return (0, "");
+	val := "";
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 7){
+			flds = tl flds;
+			key := M->tolower(M->trim(hd flds)); flds = tl flds;
+			if(key == "karori"){
+				flds = tl tl tl tl flds;
+				val = M->trim(hd flds);
+			}
+		}
+	}
+	if(val != "" && real val > 0.0) return (1, val);
+	return (0, "");
+}
+
+sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
+{
+	if(delay_ms > 0)
+		sys->sleep(delay_ms);
+
+	have_nw := 0; inv := ""; ks_p := ""; ks_b := ""; nw_src := "";
+	nwaddr := M->trim(read_small_file("/tmp/networth.addr"));
+	if(nwaddr != ""){
+		sys->unmount(nil, "/mnt/networth");
+		(ok, c) := sys->dial(nwaddr, nil);
+		if(ok >= 0 && sys->mount(c.dfd, nil, "/mnt/networth", Sys->MREPL, nil) >= 0){
+			(have_nw, inv, ks_p, ks_b) = parse_nw_components(read_small_file("/mnt/networth/components"));
+			if(have_nw) nw_src = "/mnt/networth";
+		}
+	}
+	if(!have_nw){
+		(have_nw, inv, ks_p, ks_b) = parse_nw_tsv_fallback("/usr/inferno/lib/networth.tsv");
+		if(have_nw) nw_src = "networth.tsv";
+	}
+
+	have_prop := 0; home_val := ""; prop_src := "";
+	paddr := M->trim(read_small_file("/tmp/property.addr"));
+	if(paddr != ""){
+		sys->unmount(nil, "/mnt/property");
+		(okp, cp) := sys->dial(paddr, nil);
+		if(okp >= 0 && sys->mount(cp.dfd, nil, "/mnt/property", Sys->MREPL, nil) >= 0){
+			(have_prop, home_val) = parse_prop_summary(read_small_file("/mnt/property/summary"));
+			if(have_prop) prop_src = "/mnt/property";
+		}
+	}
+	if(!have_prop){
+		(have_prop, home_val) = parse_prop_history_fallback("/usr/inferno/lib/property_history.tsv");
+		if(have_prop) prop_src = "property_history.tsv";
+	}
+
+	have_sp := 0; spend := "";
+	spaddr := M->trim(read_small_file("/tmp/spend.addr"));
+	if(spaddr != ""){
+		sys->unmount(nil, "/mnt/spend");
+		(ok2, c2) := sys->dial(spaddr, nil);
+		if(ok2 >= 0 && sys->mount(c2.dfd, nil, "/mnt/spend", Sys->MREPL, nil) >= 0){
+			val := M->trim(read_small_file("/mnt/spend/annual_spend"));
+			if(val != "" && real val > 0.0){
+				have_sp = 1;
+				spend = val;
+			}
+		}
+	}
+
+	outc <-= ref Sync9pMsg(have_nw, inv, ks_p, ks_b, nw_src, have_prop, home_val, prop_src, have_sp, spend);
+}
+
+apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, string)
+{
+	if(b == nil || msg == nil)
+		return (0, "");
+	orig_scen := b.cur_scen;
+	if(orig_scen > 0)
+		M->apply_scenario_raw(b, 0);
+
+	changed := 0;
+	parts := "";
+	psi := M->findsheet(b, "Playground");
+	if(msg.have_nw && psi >= 0){
+		M->commit_cell_raw(b, psi, 3, 4, msg.inv);
+		M->commit_cell_raw(b, psi, 3, 5, msg.ks_p);
+		M->commit_cell_raw(b, psi, 3, 6, msg.ks_b);
+		changed = 1;
+		parts = sys->sprint("E4:G4 ($%s/$%s/$%s)", msg.inv, msg.ks_p, msg.ks_b);
+	}
+	if(msg.have_prop && psi >= 0){
+		M->commit_cell_raw(b, psi, 4, 10, msg.home_val);
+		changed = 1;
+		if(parts != "") parts += " + ";
+		parts += "K5=$" + msg.home_val;
+	}
+	if(msg.have_sp){
+		for(l := b.names; l != nil; l = tl l){
+			nr := hd l;
+			if(M->tolower(nr.name) == "annual_spend" && nr.sheetidx >= 0){
+				M->commit_cell_raw(b, nr.sheetidx, nr.row, nr.col, msg.spend);
+				changed = 1;
+				if(parts != "") parts += " + ";
+				parts += "spend=$" + msg.spend;
+				break;
+			}
+		}
+	}
+
+	if(orig_scen > 0 && b.scenarios != nil && orig_scen < len b.scenarios)
+		M->apply_scenario_raw(b, orig_scen);
+
+	if(changed){
+		F->recalc(b);
+		emit_event(srv, "recalc\n");
+		return (1, "Synced " + parts);
+	}
+	return (0, "No 9P peers ready (start Net Worth, Property, or Spending)");
+}

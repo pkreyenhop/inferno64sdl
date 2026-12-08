@@ -25,7 +25,7 @@ include "io.m";
 	IO: SheetIO;
 include "styxfs.m";
 	FS: StyxFS;
-	FsReq: import FS;
+	FsReq, Sync9pMsg: import FS;
 include "ui.m";
 	U: UI;
 	State, OvChip: import U;
@@ -42,6 +42,7 @@ DEFAULT_MNT:  con "/mnt/improv";
 
 undo_stk: list of ref UndoOp;
 redo_stk: list of ref UndoOp;
+syncc:    chan of ref Sync9pMsg;
 
 # ---------------------------------------------------------------------------
 # Path & Undo / Clipboard helpers
@@ -690,6 +691,11 @@ handle_top_click(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet, l
 	if(ly < TBAR_H){
 		if(st.editing){ commit_undo(b, cur_sheet, sh.cur_r, sh.cur_c, st.editbuf, 1, st); st.editing = 0; }
 		st.confirm_action = 0;
+		if(pt_in(st.r_sync, lx, ly)){
+			st.bar_notice = "Syncing from /mnt/networth, /mnt/property & /mnt/spend...";
+			if(syncc != nil) spawn FS->sync_9p_worker(0, syncc);
+			return (b, cur_sheet, 1);
+		}
 		if(pt_in(st.r_new, lx, ly)){
 			if(st.dirty){ st.confirm_action = 1; return (b, cur_sheet, 1); }
 			st.dlg_mode = 0; st.find_mode = 0; st.ren_mode = 0; st.compare_mode = 0; st.dirty = 0;
@@ -986,9 +992,22 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	last_tab_ms := 0;
 	last_tab_idx := -1;
 
+	syncc = chan of ref Sync9pMsg;
+	spawn FS->sync_9p_worker(600, syncc);
+
 	U->redraw(win, book, cur_sheet, st);
 
 	for(;;) alt{
+	smsg := <-syncc =>
+		(chgd, msg) := FS->apply_9p_sync(book, srv, smsg);
+		if(msg != "") st.bar_notice = msg;
+		if(chgd){
+			if(st.compare_mode) st.cmp_rows = F->build_compare_matrix(book);
+			U->redraw(win, book, cur_sheet, st);
+		}else if(msg != ""){
+			U->redraw(win, book, cur_sheet, st);
+		}
+
 	op := <-navc =>
 		FS->handle_navop(book, op);
 
