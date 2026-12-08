@@ -402,7 +402,7 @@ swap_sib(root, cur: ref Node, dir: int): (ref Node, ref Node)
 }
 
 # Pull the next sibling right after list `cur` into the end of `cur`
-slurp_right(root, cur: ref Node): (ref Node, ref Node)
+extend_right(root, cur: ref Node): (ref Node, ref Node)
 {
 	if(cur == nil) return (root, cur);
 	lst := cur;
@@ -433,7 +433,7 @@ slurp_right(root, cur: ref Node): (ref Node, ref Node)
 }
 
 # Push the last child of list `cur` out to become the next sibling after `cur`
-barf_right(root, cur: ref Node): (ref Node, ref Node)
+shrink_right(root, cur: ref Node): (ref Node, ref Node)
 {
 	if(cur == nil) return (root, cur);
 	lst := cur;

@@ -135,13 +135,13 @@ selftest(): string
 	(root, cur) = T->unwrap_splice(root, cur.parent);
 	if(T->to_str(root) != src) return "unwrap restore failed: " + T->to_str(root);
 
-	# 6. Slurp & Barf
+	# 6. Extend & Shrink list boundaries
 	(r2, e2) := T->parse("(a (b c) d e)");
-	if(e2 != nil) return "parse slurp failed";
-	(r2, nil) = T->slurp_right(r2, r2.children[1]);
-	if(T->to_str(r2) != "(a (b c d) e)") return "slurp_right failed: " + T->to_str(r2);
-	(r2, nil) = T->barf_right(r2, r2.children[1]);
-	if(T->to_str(r2) != "(a (b c) d e)") return "barf_right failed: " + T->to_str(r2);
+	if(e2 != nil) return "parse extend failed";
+	(r2, nil) = T->extend_right(r2, r2.children[1]);
+	if(T->to_str(r2) != "(a (b c d) e)") return "extend_right failed: " + T->to_str(r2);
+	(r2, nil) = T->shrink_right(r2, r2.children[1]);
+	if(T->to_str(r2) != "(a (b c) d e)") return "shrink_right failed: " + T->to_str(r2);
 
 	return nil;
 }
@@ -208,7 +208,7 @@ EdUI: adt {
 
 	# Hit-test rects
 	r_done, r_abort, r_defs, r_undo: Rect;
-	r_wrap, r_unwrap, r_insb, r_insa, r_swl, r_swr, r_slurp, r_barf, r_del: Rect;
+	r_wrap, r_unwrap, r_insb, r_insa, r_swl, r_swr, r_extend, r_shrink, r_del: Rect;
 	r_pbox, r_pnew, r_pclose, r_plist: Rect;
 };
 
@@ -319,8 +319,8 @@ redraw(win: ref Window, eu: ref EdUI)
 	eu.r_insa   = draw_btn(img, ax, ay, "Ins After", 0);    ax = eu.r_insa.max.x + 5;
 	eu.r_swl    = draw_btn(img, ax, ay, "Swap <", 0);       ax = eu.r_swl.max.x + 5;
 	eu.r_swr    = draw_btn(img, ax, ay, "Swap >", 0);       ax = eu.r_swr.max.x + 5;
-	eu.r_slurp  = draw_btn(img, ax, ay, "Slurp >", 0);      ax = eu.r_slurp.max.x + 5;
-	eu.r_barf   = draw_btn(img, ax, ay, "Barf <", 0);       ax = eu.r_barf.max.x + 5;
+	eu.r_extend = draw_btn(img, ax, ay, "Extend >", 0);     ax = eu.r_extend.max.x + 5;
+	eu.r_shrink = draw_btn(img, ax, ay, "Shrink <", 0);     ax = eu.r_shrink.max.x + 5;
 	eu.r_del    = draw_btn(img, ax, ay, "Delete", 0);
 
 	# Main Pretty-Printed S-Expression Canvas
@@ -379,7 +379,7 @@ redraw(win: ref Window, eu: ref EdUI)
 	}
 	sel_info := sys->sprint("%s · depth %d · %s", kind_s, T->node_depth(eu.cur), T->to_str(eu.cur));
 	img.text((10, cy1 + 5), c_sel, (0, 0), hdrfont, clipf(hdrfont, sel_info, w - 20));
-	hints := "Arrows: navigate tree   Enter: edit atom   (: wrap   u: unwrap   a/i: insert after/before   d: delete   s/b: slurp/barf   Ctrl+Z: undo   Ctrl+S: done";
+	hints := "Arrows: navigate tree   Enter: edit atom   (: wrap   u: unwrap   a/i: insert after/before   d: delete   ]/[: extend/shrink   Ctrl+Z: undo   Ctrl+S: done";
 	img.text((10, cy1 + 24), c_muted, (0, 0), smfont, clipf(smfont, hints, w - 20));
 
 	# Definitions Picker Modal (when invoked via (ed) or clicking Defs)
@@ -637,12 +637,12 @@ edit_proc(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefIte
 					}else if(pt_in(eu.r_swr, lx, ly)){
 						push_undo(eu);
 						(eu.root, eu.cur) = T->swap_sib(eu.root, eu.cur, 1);
-					}else if(pt_in(eu.r_slurp, lx, ly)){
+					}else if(pt_in(eu.r_extend, lx, ly)){
 						push_undo(eu);
-						(eu.root, eu.cur) = T->slurp_right(eu.root, eu.cur);
-					}else if(pt_in(eu.r_barf, lx, ly)){
+						(eu.root, eu.cur) = T->extend_right(eu.root, eu.cur);
+					}else if(pt_in(eu.r_shrink, lx, ly)){
 						push_undo(eu);
-						(eu.root, eu.cur) = T->barf_right(eu.root, eu.cur);
+						(eu.root, eu.cur) = T->shrink_right(eu.root, eu.cur);
 					}else if(pt_in(eu.r_del, lx, ly)){
 						push_undo(eu);
 						(eu.root, eu.cur) = T->delete_node(eu.root, eu.cur);
@@ -761,12 +761,12 @@ edit_proc(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefIte
 			'>' =>
 				push_undo(eu);
 				(eu.root, eu.cur) = T->swap_sib(eu.root, eu.cur, 1);
-			's' =>
+			']' =>
 				push_undo(eu);
-				(eu.root, eu.cur) = T->slurp_right(eu.root, eu.cur);
-			'b' =>
+				(eu.root, eu.cur) = T->extend_right(eu.root, eu.cur);
+			'[' =>
 				push_undo(eu);
-				(eu.root, eu.cur) = T->barf_right(eu.root, eu.cur);
+				(eu.root, eu.cur) = T->shrink_right(eu.root, eu.cur);
 			Keyboard->APP | 'c' =>
 				wmclient->snarfput(T->to_str(eu.cur));
 				eu.notice = "Copied S-expression";
@@ -806,7 +806,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			sys->fprint(sys->fildes(2), "sedit: self-test FAILED: %s\n", terr);
 			raise "fail:test";
 		}
-		sys->print("sedit: self-test passed (parse, pretty-print, wrap/unwrap, insert/delete, swap, slurp/barf)\n");
+		sys->print("sedit: self-test passed (parse, pretty-print, wrap/unwrap, insert/delete, swap, extend/shrink)\n");
 		return;
 	}
 	src := "(define (fact n) (if (= n 0) 1 (* n (fact (- n 1)))))";

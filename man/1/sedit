@@ -81,11 +81,11 @@ Delete the selected node.
 .B "< / >"
 Swap the selected node with its previous or next sibling.
 .TP
-.B "s / b"
-Slurp the next sibling into the end of the current list
-.RB ( s ),
-or barf (eject) the last child out to the right
-.RB ( b ).
+.B "] / ["
+Extend the current list right to pull in the next sibling
+.RB ( ] ),
+or shrink it left to push the last child out
+.RB ( [ ).
 .TP
 .B "Cmd/Alt+C / Cmd/Alt+V"
 Copy or paste whole S-expressions via

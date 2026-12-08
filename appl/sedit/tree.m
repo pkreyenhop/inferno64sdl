@@ -38,7 +38,7 @@ SeditTree: module
 	insert_child:  fn(root, cur: ref Node, text: string): (ref Node, ref Node);
 	delete_node:   fn(root, cur: ref Node): (ref Node, ref Node);
 	swap_sib:      fn(root, cur: ref Node, dir: int): (ref Node, ref Node);
-	slurp_right:   fn(root, cur: ref Node): (ref Node, ref Node);
-	barf_right:    fn(root, cur: ref Node): (ref Node, ref Node);
+	extend_right:  fn(root, cur: ref Node): (ref Node, ref Node);
+	shrink_right:  fn(root, cur: ref Node): (ref Node, ref Node);
 	set_atom_text: fn(cur: ref Node, text: string): ref Node;
 };
