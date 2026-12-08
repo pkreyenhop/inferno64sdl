@@ -16,12 +16,12 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 | App | Source | Mountpoint | Addr File | Port Range | Data / Cache |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Improv** | `appl/improv/` | `/mnt/improv` | `/tmp/improv.addr` | `19910–19919` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` |
-| **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv` |
-| **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv` |
-| **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/improv`, `/mnt/networth`, `/mnt/vt` |
-| **Property** | `appl/wm/property.b` | `/mnt/property` | `/tmp/property.addr` | `19940–19949` | `/usr/inferno/lib/property_{history,adj}.tsv` |
-| **Spending** | `appl/wm/spend.b` | `/mnt/spend` | `/tmp/spend.addr` | `19950–19959` | `/lib/spend_rules.json`, `/usr/inferno/lib/spend_files.txt` |
+| **Improv** | `appl/improv/` | `/mnt/improv` | `/tmp/improv.addr` | `19900–19909` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` + `/usr/inferno/lib/improv_sync.tsv` |
+| **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv`, `/usr/inferno/lib/ticker.conf` |
+| **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv`, `/usr/inferno/lib/networth_accounts.tsv` |
+| **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/improv`, `/mnt/networth`, `/mnt/vt`; `/usr/inferno/lib/fire.conf` |
+| **Property** | `appl/wm/property.b` | `/mnt/property` | `/tmp/property.addr` | `19940–19949` | `/usr/inferno/lib/properties.tsv`, `/usr/inferno/lib/property_{history,adj}.tsv` |
+| **Spending** | `appl/wm/spend.b` | `/mnt/spend` | `/tmp/spend.addr` | `19950–19959` | `/usr/inferno/lib/spend_rules.json` (fallback `/lib/spend_rules.json`), `/usr/inferno/lib/spend_files.txt` |
 | *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19960–19969` | `/usr/inferno/lib/<app>.tsv` |
 
 > **Single source of truth for market/FX data:** `wm/vtstock` is the market-data daemon—it fetches live `VT` quotes and ECB `NZD → USD/EUR/GBP` rates, exposes `/mnt/vt/price` and `/mnt/vt/rates`, and caches FX rates to `/usr/inferno/lib/fx_rates.tsv`. Other apps (like `wm/networth`) read `/mnt/vt/rates` over 9P and fall back to `/usr/inferno/lib/fx_rates.tsv` when `wm/vtstock` is closed.
@@ -29,8 +29,11 @@ Each Finance app is a self-contained Limbo GUI app that:
 ### Cross-App 9P Data Flows
 
 - **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
-- **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/improv` (`Playground!K5`)**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth (preserving prior dated snapshots) and into `Playground!K5` (`home_realistic`) in `wm/improv`.
+- **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/improv`**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth and into any cell mapped in `/usr/inferno/lib/improv_sync.tsv`.
 - **`wm/networth` (`/mnt/networth`) → `wm/improv`**: Syncs configured accounts (`/usr/inferno/lib/networth_accounts.tsv`, with `/usr/inferno/lib/networth.tsv` cache fallback) into workbook cells defined in `/usr/inferno/lib/improv_sync.tsv` automatically on `wm/improv` startup or via the **Sync 9P** toolbar button.
+- **`wm/spend` (`/mnt/spend`) ↔ `wm/improv` (`/mnt/improv`)**: Bank & Credit Card CSV classification (`/usr/inferno/lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/improv` syncs `annual_spend` automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
+- **`wm/improv` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/improv` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/improv` syncs or recalculates.
+- **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ### Personal Configuration & Privacy (`/lib/finance/` → `/usr/inferno/lib/`)
 
@@ -42,9 +45,6 @@ All personal finance data and mappings live in `/usr/inferno/lib/` (excluded fro
 - `/lib/finance/improv_sync.tsv.example` → `/usr/inferno/lib/improv_sync.tsv` (9P source/field → workbook sheet/cell or named range)
 - `/lib/finance/fire.conf.example` → `/usr/inferno/lib/fire.conf` (FIRE slider inputs & output cell paths)
 - `/lib/finance/ticker.conf.example` → `/usr/inferno/lib/ticker.conf` (ETF/stock ticker symbol & name)
-- **`wm/spend` (`/mnt/spend`) ↔ `wm/improv` (`/mnt/improv`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/improv` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
-- **`wm/improv` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/improv` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/improv` syncs or recalculates.
-- **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ---
 

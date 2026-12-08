@@ -6,18 +6,22 @@
 - **Improv / Quantrix UI**:
   - **Dimension Tray & Scenario Pill Strip** right below the toolbar (`SCENARIOS` category tile + clickable scenario pills + `+ New`, `Clone`, `Manage`, `Compare`).
   - **Bottom Split Formula & Override Inspector** showing the active cell's shared formula (and Base value if overridden) alongside clickable chips for every override in the active scenario.
-  - **Side-by-Side Quantrix Comparison Matrix** (`Compare`) evaluating all scenarios in one pass (`INPUTS (SCENARIO OVERRIDES)` + `KEY OUTPUTS & NAMED RANGES`) with blue diff highlighting.
+  - **Side-by-Side Quantrix Comparison Matrix** (`Compare`) evaluating all scenarios in one pass (`INPUTS (SCENARIO OVERRIDES)` + `KEY OUTPUTS, PINNED & NAMED RANGES`) with blue diff highlighting, **`Delta` / `Values` toggle** (`Δ vs Base` with `%Δ` / `pp`), **Pin KPI** (`Ctrl+K` or `Pin KPI` button), **Compare CSV export** (`CSV` button), horizontal column scrolling (`Left`/`Right`), and click-row-to-jump.
+- **Financial & Modeling Engine**:
+  - 35+ OpenFormula / Excel functions: `SUM`, `AVERAGE`, `MIN`, `MAX`, `COUNT`, `COUNTA`, `SUMIF`, `COUNTIF`, `ABS`, `ROUND`, `SQRT`, `LN`, `EXP`, `LOG`, `INT`, `FLOOR`, `CEILING`, `MOD`, `IF`, `IFNA`, `IFERROR`, `AND`, `OR`, `NOT`, `ISBLANK`, `TRUE`, `FALSE`, `MATCH` (types `1`/`0`/`-1`), `INDEX`, `VLOOKUP`, `HLOOKUP`, `PMT`, `FV`, `PV`, `NPV`, `IRR`, `NPER`, `RATE`.
+  - Strict error propagation (`#DIV/0!`, `#VALUE!`, `#NUM!`, `#REF!`, `#NAME?`, `#N/A`), Excel-style cross-sheet references (`Sheet2!A1`, `'Cash Flow'!A1:A10`), multi-cell Named Ranges, scenario-scoped Undo/Redo (`Ctrl+Z`/`Ctrl+Y`), unsaved-changes guard (`*` indicator + confirmation prompt), and automatic reopening of the last loaded/saved file (`/usr/inferno/.improv.last`).
+  - Modeling shortcuts: `F2` / `Enter` (edit), `Ctrl+S` (quick save), `Ctrl+K` (Pin KPI), `Ctrl+D` (Fill Down with formula shifting), `Ctrl+E` (Fill Right), `Ctrl+L` (Insert Row), `Ctrl+W` (Delete Row), `Ctrl+N` (Define Name), `Ctrl+P` (Scenario Manager), `Ctrl+]` (next scenario), `Ctrl+R` (revert override to Base).
 - **ODS / CSV Import & Export + Flat `.ss9` Internal Format**: Import existing `.ods` (100% compatible with OpenFormula multi-sheet workbooks) or `.csv` files, build scenarios on top, and save/load in a diff-friendly flat tab-separated `.ss9` format (compatible with `.s9`).
-- **Live Styx/9P Filesystem (`/mnt/improv`)**: Exposes `ctl`, `scenarios`, `event`, `index`, `apply`, `names/*`, and `sheets/*` locally and over loopback TCP (`/tmp/improv.addr`, ports `19910–19919`).
+- **Live Styx/9P Filesystem (`/mnt/improv`) & `Sync 9P`**: Exposes `ctl`, `scenarios`, `event`, `index`, `apply`, `names/*`, and `sheets/*` locally and over loopback TCP (`/tmp/improv.addr`, ports `19900–19909`), and syncs live totals from `/mnt/networth`, `/mnt/property`, and `/mnt/spend` via `/usr/inferno/lib/improv_sync.tsv`.
 
 ## Module Architecture (`appl/improv/`)
 
 | File | Responsibility |
 | :--- | :--- |
 | `model.m` / `model.b` | Core ADTs (`Book`, `Sheet`, `Cell`, `Scenario`, `CellOverride`, `CmpRow`), coordinate/string helpers, Vera glyph sanitizer, formatting, and sparse Scenario overlay engine |
-| `formula.m` / `formula.b` | OpenFormula / Excel recursive-descent evaluator (20+ functions), memoized `recalc()`, scenario switching, and multi-scenario `build_compare_matrix()` |
-| `io.m` / `io.b` | Flat `.ss9`/`.s9` reader/writer, `.ods` ZIP/XML importer & ODF 1.2 exporter, `.csv` importer & exporter |
-| `styxfs.m` / `styxfs.b` | Live 9P/Styx filesystem (`/mnt/improv`), dedicated `ev_loop`, loopback TCP listener, and `ctl` scenario commands |
+| `formula.m` / `formula.b` | OpenFormula / Excel recursive-descent evaluator (35+ financial/math/lookup functions), memoized `recalc()`, scenario switching, and multi-scenario `build_compare_matrix()` |
+| `io.m` / `io.b` | Flat `.ss9`/`.s9` reader/writer (including pinned KPIs & multi-cell named ranges), `.ods` ZIP/XML importer & ODF 1.2 exporter, `.csv` & Compare Matrix CSV exporter |
+| `styxfs.m` / `styxfs.b` | Live 9P/Styx filesystem (`/mnt/improv`), dedicated `ev_loop`, loopback TCP listener (`19900–19909`), `ctl` scenario commands, and config-driven `Sync 9P` worker |
 | `ui.m` / `ui.b` | Neutral Modern Light Improv/Quantrix GUI renderer (Toolbar, Dimension Tray, Formula Bar, Grid, Formula/Override Inspector, Comparison Matrix, Modals) |
 | `main.b` | Entry point (`/dis/wm/improv.dis`), CLI flags (`-t`, `-s`, `-m`), self-test suite, and `wmclient` event loop |
 | `mkfile` | Inferno `mk` build file |
