@@ -1,0 +1,22 @@
+<../../mkconfig
+
+TARG=\
+	tree.dis\
+	pretty.dis\
+	sedit.dis\
+
+MODULES=\
+	tree.m\
+	pretty.m\
+	sedit.m\
+
+SYSMODULES=\
+	sys.m\
+	draw.m\
+	keyboard.m\
+	tk.m\
+	wmclient.m\
+
+DISBIN=$ROOT/dis/sedit
+
+<$ROOT/mkfiles/mkdis

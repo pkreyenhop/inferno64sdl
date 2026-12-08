@@ -21,13 +21,26 @@ higher-order list primitives
 .BR filter ,
 .BR foldl ,
 .BR apply ),
-strings, math, and Inferno 9P file I/O
+strings, math, Inferno 9P file I/O
 .RB ( read-file ,
 .BR write-file ,
-.BR load ).
+.BR load ),
+and an Interlisp-D
+.IR sedit (1)
+structural editor invoked directly from the REPL via
+.BR "(ed 'fn)" ,
+.BR (ed) ,
+or
+.BR "(pp 'fn)" .
+Both
+.B (define (f args...) body...)
+and
+.B (defun f (args...) body...)
+are supported.
 .SH SOURCE
 .B /appl/cmd/lisp.b
 .SH "SEE ALSO"
+.IR sedit (1),
 .IR forth (1),
 .IR mira (1),
 .IR wm-bsh (1)

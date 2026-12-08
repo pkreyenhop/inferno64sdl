@@ -1,0 +1,109 @@
+.TH SEDIT 1
+.SH NAME
+sedit \- Interlisp-D style structural S-expression editor for Inferno Lisp
+.SH SYNOPSIS
+.B /dis/sedit/sedit.dis
+[
+.B -t
+|
+.I file.scm
+]
+.br
+In
+.IR lisp (1):
+.B (ed '\fIfn\fP)
+or
+.B (ed)
+or
+.B (pp '\fIfn\fP)
+.SH DESCRIPTION
+.I SEdit
+is a multi-file graphical structural S-expression editor modeled after
+Interlisp-D's SEdit.
+Instead of editing raw text and balancing parentheses manually, you navigate and
+transform the parsed S-expression tree directly while viewing always-pretty-printed,
+syntax-styled Lisp code.
+.PP
+Invoking
+.B (ed '\fIfn\fP)
+from the
+.IR lisp (1)
+REPL opens
+.I SEdit
+on the current definition of
+.I fn
+(or a new
+.B (define (\fIfn\fP x) x)
+template if unbound).
+Clicking
+.B Done
+(or pressing
+.BR Ctrl+S )
+evaluates and installs the edited definition directly back into the live Lisp environment.
+Invoking
+.B (ed)
+with no arguments opens the
+.B Definitions Picker
+listing all user-defined functions, macros, and variables (with a
+.B "+ New Function"
+option).
+.SH CONTROLS
+.TP
+.B "Click atom / parenthesis"
+Click any atom to select it; click an opening or closing parenthesis to select the
+entire enclosing list expression. Double-click an atom to edit it inline.
+.TP
+.B "Up / Down / Left / Right"
+Navigate structurally: parent, first child, previous sibling, next sibling.
+.TP
+.B Enter
+Edit the selected atom inline (or insert a new child inside a selected list).
+Typing a compound expression like
+.B "(+ 1 2)"
+parses and splices it into the tree.
+.TP
+.B (
+Wrap the selected expression in a new parenthesized list and edit the new head operator.
+.TP
+.B u
+Unwrap (splice) the selected list into its parent.
+.TP
+.B "a / i"
+Insert a new sibling after
+.RB ( a )
+or before
+.RB ( i )
+the selected expression and edit it inline.
+.TP
+.B "d / Del / Backspace"
+Delete the selected node.
+.TP
+.B "< / >"
+Swap the selected node with its previous or next sibling.
+.TP
+.B "s / b"
+Slurp the next sibling into the end of the current list
+.RB ( s ),
+or barf (eject) the last child out to the right
+.RB ( b ).
+.TP
+.B "Cmd/Alt+C / Cmd/Alt+V"
+Copy or paste whole S-expressions via
+.BR /dev/snarf .
+.TP
+.B "Ctrl+Z / Ctrl+Y"
+Tree-level Undo and Redo.
+.TP
+.B "Ctrl+S / Done"
+Save, evaluate, and install the edited definition into the Lisp environment.
+.TP
+.B "Ctrl+Q / Abort"
+Close without modifying the Lisp environment.
+.SH SOURCE
+.B /appl/sedit/
+.RB ( tree.{m,b} ,
+.BR pretty.{m,b} ,
+.BR sedit.{m,b} ,
+.BR mkfile )
+.SH "SEE ALSO"
+.IR lisp (1)

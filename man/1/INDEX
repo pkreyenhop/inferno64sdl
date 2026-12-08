@@ -266,6 +266,7 @@ sh-test sh-test
 sh-tk sh-tk
 sha1sum sum
 scenariosheet wm-scenariosheet
+sedit sedit
 sheet wm-sheet
 sieve math-misc
 sig man

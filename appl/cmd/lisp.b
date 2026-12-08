@@ -17,6 +17,8 @@ include "math.m";
 include "bufio.m";
 	bufio: Bufio;
 	Iobuf: import bufio;
+include "sedit.m";
+	sedit: SEdit;
 
 Lisp: module
 {
@@ -70,7 +72,7 @@ PR_NULLP, PR_PAIRP, PR_NUMP, PR_STRP, PR_SYMP, PR_PROCP, PR_BOOLP,
 PR_MAP, PR_FILTER, PR_APPLY,
 PR_STRAPP, PR_STRLEN, PR_SUBSTR, PR_NUM2STR, PR_STR2NUM, PR_SYM2STR, PR_STR2SYM,
 PR_DISP, PR_PRINTLN, PR_NL, PR_LOAD, PR_READFILE, PR_WRITEFILE,
-PR_TIME, PR_SLEEP, PR_EXIT, PR_ENV: con iota;
+PR_TIME, PR_SLEEP, PR_EXIT, PR_ENV, PR_ED, PR_PP: con iota;
 
 # Singleton values
 v_nil: ref Val;
@@ -78,17 +80,19 @@ v_true: ref Val;
 v_false: ref Val;
 
 global_env: ref Env;
+draw_ctxt: ref Draw->Context;
 quit_flag := 0;
 
 # Reader state
 rsrc := "";
 rpos := 0;
 
-init(nil: ref Draw->Context, argv: list of string)
+init(ctxt: ref Draw->Context, argv: list of string)
 {
 	sys = load Sys Sys->PATH;
 	math = load Math Math->PATH;
 	bufio = load Bufio Bufio->PATH;
+	draw_ctxt = ctxt;
 	if(bufio == nil || math == nil){
 		sys->fprint(sys->fildes(2), "lisp: failed to load bufio/math\n");
 		raise "fail:load";
@@ -285,6 +289,9 @@ init_env(): ref Env
 	add_p(e, "exit", PR_EXIT);
 	add_p(e, "quit", PR_EXIT);
 	add_p(e, "env", PR_ENV);
+	add_p(e, "ed", PR_ED);
+	add_p(e, "sedit", PR_ED);
+	add_p(e, "pp", PR_PP);
 
 	# Standard library helpers written in Lisp itself!
 	eval_string(
@@ -791,6 +798,19 @@ eval(expr: ref Val, e: ref Env): (ref Val, string)
 						}
 					* =>
 						return (nil, "define: invalid target");
+					}
+
+				"defun" =>
+					(args, err) := list_to_arr(x.cdr);
+					if(err != nil || len args < 3)
+						return (nil, "defun expects (defun name (params...) body...)");
+					pick fnm := args[0] {
+					Sym =>
+						body := make_begin(args[2:]);
+						cl := ref Val.Closure(args[1], body, e, 0);
+						env_define(e, fnm.name, cl);
+						return (cl, nil);
+					* => return (nil, "defun: function name must be a symbol");
 					}
 
 				"set!" =>
@@ -1340,6 +1360,124 @@ apply_prim(id: int, args: array of ref Val, e: ref Env): (ref Val, string)
 		}
 		sys->print("\n");
 		return (v_nil, nil);
+
+	PR_PP =>
+		if(n != 1) return (nil, "pp expects (pp 'name)");
+		nm := "";
+		pick s := args[0] {
+		Sym => nm = s.name;
+		Str => nm = s.s;
+		* => return (nil, "pp expects a symbol name");
+		}
+		(v, ok) := env_lookup(global_env, nm);
+		if(!ok) return (nil, "pp: unbound symbol: " + nm);
+		src := def_to_src(nm, v);
+		if(sedit == nil) sedit = load SEdit SEdit->PATH;
+		if(sedit != nil) sys->print("%s\n", sedit->pretty_format(src));
+		else sys->print("%s\n", src);
+		return (v_nil, nil);
+
+	PR_ED =>
+		if(n > 1) return (nil, "ed expects (ed) or (ed 'name)");
+		if(sedit == nil) sedit = load SEdit SEdit->PATH;
+		if(sedit == nil) return (nil, sys->sprint("ed: cannot load %s: %r", SEdit->PATH));
+
+		title := "";
+		src := "";
+		if(n == 1){
+			pick s := args[0] {
+			Sym => title = s.name;
+			Str => title = s.s;
+			* => return (nil, "ed expects a symbol name, e.g. (ed 'fact)");
+			}
+			(v, ok) := env_lookup(global_env, title);
+			if(ok)
+				src = def_to_src(title, v);
+			else
+				src = "(define (" + title + " x) x)";
+		}
+		defs := collect_user_defs();
+		(saved, out, eerr) := sedit->edit(draw_ctxt, title, src, defs);
+		if(eerr != nil)
+			return (nil, eerr);
+		if(!saved)
+			return (v_nil, nil);
+		(rv, rerr) := eval_string(out, global_env);
+		if(rerr != nil)
+			return (nil, "ed eval error: " + rerr);
+		if(len title > 0)
+			return (ref Val.Sym(title), nil);
+		return (rv, nil);
 	}
 	return (nil, "unknown primitive");
+}
+
+body_to_str(body: ref Val): string
+{
+	if(body == nil) return "";
+	pick p := body {
+	Pair =>
+		pick h := p.car {
+		Sym =>
+			if(h.name == "begin"){
+				(arr, err) := list_to_arr(p.cdr);
+				if(err == nil && len arr > 0){
+					out := "";
+					for(i := 0; i < len arr; i++){
+						if(i > 0) out += " ";
+						out += val_to_str(arr[i], 1);
+					}
+					return out;
+				}
+			}
+		}
+	}
+	return val_to_str(body, 1);
+}
+
+def_to_src(name: string, v: ref Val): string
+{
+	if(v == nil) return "(define (" + name + " x) x)";
+	pick c := v {
+	Closure =>
+		bstr := body_to_str(c.body);
+		if(c.ismacro)
+			return "(defmacro " + name + " " + val_to_str(c.params, 1) + " " + bstr + ")";
+		# Format as (define (name params...) body...) when params is a proper list
+		(parr, perr) := list_to_arr(c.params);
+		if(perr == nil){
+			hdr := "(" + name;
+			for(i := 0; i < len parr; i++)
+				hdr += " " + val_to_str(parr[i], 1);
+			hdr += ")";
+			return "(define " + hdr + " " + bstr + ")";
+		}
+		return "(define " + name + " (lambda " + val_to_str(c.params, 1) + " " + bstr + "))";
+	* =>
+		return "(define " + name + " " + val_to_str(v, 1) + ")";
+	}
+}
+
+collect_user_defs(): array of ref SEdit->DefItem
+{
+	acc: list of ref SEdit->DefItem;
+	for(b := global_env.vars; b != nil; b = b.next){
+		if(b.val == nil) continue;
+		pick v := b.val {
+		Prim =>
+			continue;
+		Closure =>
+			acc = ref SEdit->DefItem(b.name, def_to_src(b.name, b.val)) :: acc;
+		* =>
+			if(b.name != "nil" && b.name != "true" && b.name != "false" && b.name != "pi")
+				acc = ref SEdit->DefItem(b.name, def_to_src(b.name, b.val)) :: acc;
+		}
+	}
+	n := len acc;
+	arr := array[n] of ref SEdit->DefItem;
+	for(i := n - 1; i >= 0; i--){
+		arr[i] = hd acc;
+		acc = tl acc;
+	}
+	return arr;
 }
