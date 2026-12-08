@@ -293,7 +293,7 @@ launch_cmd(ctxt: ref Draw->Context, cmd: string)
 	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 	sh := load Sh Sh->PATH;
 	if(sh == nil) return;
-	script := "fn wmapp { /lib/wmapp $* }; fn wmrun { $* & }; " + cmd;
+	script := "load std; home=/usr/^\"{cat /dev/user}; fn wmapp { /lib/wmapp $* & }; fn wmrun { $* & }; " + cmd;
 	sh->run(ctxt, "/dis/sh.dis" :: "-c" :: script :: nil);
 }
 
