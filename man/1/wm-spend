@@ -1,6 +1,6 @@
 .TH WM-SPEND 1
 .SH NAME
-spend \- Westpac Bank & Credit Card CSV spending classifier and 9P service
+spend \- Bank & Credit Card CSV spending classifier and 9P service
 .SH SYNOPSIS
 .B wm/spend
 [
@@ -10,9 +10,11 @@ spend \- Westpac Bank & Credit Card CSV spending classifier and 9P service
 ]
 .SH DESCRIPTION
 .I Spend
-auto-detects and merges Westpac Bank (7-column) and Credit Card (8-column)
-CSV exports, classifies every transaction via rules in
-.BR /lib/spend_rules.json ,
+auto-detects and merges Bank (7-column) and Credit Card (8-column)
+CSV exports, classifies every transaction via JSON rules in
+.B /usr/inferno/lib/spend_rules.json
+(falling back to the generic ruleset in
+.BR /lib/spend_rules.json ),
 computes FIRE Annual/Monthly spend, Savings Rate, and per-category
 Last Month and Per Year totals, and exposes
 .B /mnt/spend
@@ -25,17 +27,32 @@ with two-way sync to
 .PP
 The
 .B -t
-option runs the headless classification and CSV self-test.
+option runs the headless classification and CSV self-test against the generic tracked ruleset.
+.SH CONFIGURATION
+Copy
+.B /lib/finance/spend_rules.json.example
+(or
+.BR /lib/spend_rules.json )
+to
+.B /usr/inferno/lib/spend_rules.json
+and add your own bank account numbers, merchant keywords, or exclusions.
+Files under
+.B /usr/inferno/lib/
+are excluded from git so personal financial rules stay private.
 .SH FILES
-.TF /usr/inferno/lib/spend_files.txt
+.TF /usr/inferno/lib/spend_rules.json
+.TP
+.B /usr/inferno/lib/spend_rules.json
+Personal transaction classification rules (loaded first if present).
 .TP
 .B /lib/spend_rules.json
-Transaction classification rules.
+Generic fallback classification rules (also templated at
+.BR /lib/finance/spend_rules.json.example ).
 .TP
 .B /usr/inferno/lib/spend_files.txt
 Remembered CSV file paths.
 .TP
-.B /mnt/spend/{summary,categories,transactions,ctl}
+.B /mnt/spend/{annual_spend,monthly_spend,savings_rate,summary,categories,transactions,ctl,event}
 Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/spend.b

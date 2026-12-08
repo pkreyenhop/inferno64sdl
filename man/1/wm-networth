@@ -31,13 +31,44 @@ for
 The
 .B -t
 option runs the headless self-test.
+.SH CONFIGURATION
+Account keys and display labels are configured in
+.B /usr/inferno/lib/networth_accounts.tsv
+(copy from
+.BR /lib/finance/networth_accounts.tsv.example ).
+Each non-comment line contains tab-separated fields:
+.EX
+key	label	category	property_type
+.EE
+where
+.I category
+is
+.B liquid
+or
+.B property ,
+and optional
+.I property_type
+.RB ( home
+or
+.BR rental )
+maps automatic updates from
+.BR /mnt/property/summary .
 .SH FILES
-.TF /usr/inferno/lib/networth.tsv
+.TF /usr/inferno/lib/networth_accounts.tsv
+.TP
+.B /usr/inferno/lib/networth_accounts.tsv
+Personal account keys and labels (template:
+.BR /lib/finance/networth_accounts.tsv.example ).
 .TP
 .B /usr/inferno/lib/networth.tsv
 Dated net worth snapshots.
 .TP
-.B /mnt/networth/{summary,latest,history,ctl}
+.B /usr/inferno/lib/fx_rates.tsv
+Cached FX rates (fallback when
+.IR wm-vtstock (1)
+is not running).
+.TP
+.B /mnt/networth/{total,summary,components,distribution,milestones,rates,history,ctl,event}
 Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/networth.b

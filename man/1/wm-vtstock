@@ -1,16 +1,20 @@
 .TH WM-VTSTOCK 1
 .SH NAME
-vtstock \- Vanguard VT ETF chart and ECB FX rate 9P daemon
+vtstock \- configurable ETF/stock chart and ECB FX rate 9P daemon
 .SH SYNOPSIS
 .B wm/vtstock
 [
 .B -t
+] [
+.I TICKER
 ]
 .SH DESCRIPTION
 .I Vtstock
-displays an interactive Vanguard Total World Stock ETF
-.RB ( VT )
-price chart across
+displays an interactive ETF or stock price chart (defaulting to
+.BR VT ,
+Vanguard Total World Stock ETF, or any ticker configured in
+.B /usr/inferno/lib/ticker.conf
+or passed on the command line) across
 .BR 1D / 1M / 3M / 1Y / 2Y / 5Y / 10Y / All
 timeframes using native HTTPS
 .RI ( httpget (2)),
@@ -30,6 +34,21 @@ published in
 The
 .B -t
 option runs the headless self-test.
+.SH CONFIGURATION
+The default ticker symbol and display name can be configured in
+.B /usr/inferno/lib/ticker.conf
+(copy from
+.BR /lib/finance/ticker.conf.example ):
+.EX
+ticker=VT
+name=Vanguard Total World Stock ETF
+base_currency=NZD
+fx_targets=USD,EUR,GBP
+.EE
+Passing a
+.I TICKER
+argument on the command line overrides
+.BR ticker.conf .
 .SH CONTROLS
 .TP
 .B 1\-8
@@ -40,7 +59,11 @@ Refresh live quotes or quit.
 .SH FILES
 .TF /usr/inferno/lib/fx_rates.tsv
 .TP
-.B /mnt/vt/{price,rates,ctl}
+.B /usr/inferno/lib/ticker.conf
+Personal ETF/stock ticker configuration (template:
+.BR /lib/finance/ticker.conf.example ).
+.TP
+.B /mnt/vt/{price,summary,history,rates,ctl,event}
 Synthetic 9P filesystem served by
 .IR vtstock .
 .TP

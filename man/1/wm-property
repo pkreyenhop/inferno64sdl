@@ -30,8 +30,41 @@ and
 The
 .B -t
 option runs the headless self-test.
+.SH CONFIGURATION
+Properties are configured in
+.B /usr/inferno/lib/properties.tsv
+(copy from
+.BR /lib/finance/properties.tsv.example ).
+Any number of properties of any type
+.RB ( home ,
+.BR rental ,
+.BR commercial ,
+.BR land )
+may be defined.
+Each non-comment line contains tab-separated fields:
+.EX
+key	type	label	address	qv_id	qv_url	homes_url	oneroof_url	rv	rv_note	seed_qv	seed_homes	seed_oneroof
+.EE
+Each configured
+.I key
+is exposed dynamically at
+.BI /mnt/property/ key ,
+and
+.B /mnt/property/summary
+aggregates totals by
+.I type
+.RB ( home_realistic ,
+.BR rental_realistic ,
+.BR total_realistic )
+as well as per-key
+.IB key _realistic
+lines.
 .SH FILES
 .TF /usr/inferno/lib/property_history.tsv
+.TP
+.B /usr/inferno/lib/properties.tsv
+Personal property list and portal URLs (template:
+.BR /lib/finance/properties.tsv.example ).
 .TP
 .B /usr/inferno/lib/property_history.tsv
 Historical valuation snapshots.
@@ -40,11 +73,6 @@ Historical valuation snapshots.
 Per-property condition adjustments.
 .TP
 .B /mnt/property/{total,summary,<key>,history,ctl,event}
-.PP
-Properties are configured in
-.B /usr/inferno/lib/properties.tsv
-(copy from
-.BR /lib/finance/properties.tsv.example ).
 Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/property.b

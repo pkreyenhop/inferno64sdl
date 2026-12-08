@@ -22,9 +22,9 @@ and sensitivity sweeps.
 watches
 .B /mnt/improv/event
 to stay automatically synchronized whenever
-.I sheet
+.I Improv
 recalculates, switches scenarios (via the
-.I sheet
+.I Improv
 Scenario Manager,
 .BR Ctrl+] ,
 or
@@ -35,8 +35,30 @@ or syncs 9P peers, and exposes its own synthetic filesystem at
 The
 .B -t
 option runs the headless self-test.
+.SH CONFIGURATION
+Workbook input names and output cell paths are configured in
+.B /usr/inferno/lib/fire.conf
+(copy from
+.BR /lib/finance/fire.conf.example )
+using
+.IB key = value
+lines:
+.EX
+input_growth=stock_growth
+input_inflation=inflation
+input_withdrawal=Withdrawal_rate
+input_spend=annual_spend
+out_p1_1=sheets/1/val/C20
+out_p2_1=sheets/1/val/E20
+out_p1_all=sheets/1/val/C22
+out_p2_all=sheets/1/val/E22
+.EE
 .SH FILES
 .TF /mnt/fire/{summary,inputs,outputs,ctl,event}
+.TP
+.B /usr/inferno/lib/fire.conf
+Personal workbook cell and named-range mapping (template:
+.BR /lib/finance/fire.conf.example ).
 .TP
 .B /tmp/improv.addr
 Loopback address of the target

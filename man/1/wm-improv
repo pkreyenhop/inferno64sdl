@@ -92,10 +92,92 @@ Click
 to evaluate all scenarios in a single pass and view a full-pane side-by-side matrix of
 .B "INPUTS (SCENARIO OVERRIDES)"
 and
-.BR "KEY OUTPUTS & NAMED RANGES" .
-Values differing from Base are highlighted in blue; click any scenario column header to
-activate that scenario and return to the grid (or press
+.BR "KEY OUTPUTS, PINNED & NAMED RANGES" .
+Values differing from Base are highlighted in blue.
+Use the
+.B Delta / Values
+button to toggle
+.B "\(*D vs Base"
+(showing numeric and percentage differences), click
+.B CSV
+to export the matrix to
+.IB model _compare.csv ,
+press
+.B Left / Right
+to scroll scenario columns horizontally, click any data row to jump straight to that cell in the grid,
+or click a scenario column header to activate it and return to the grid (or press
 .BR Esc ).
+.SH "MODELING & KEYBOARD SHORTCUTS"
+.I Improv
+supports 35+ OpenFormula and Excel functions
+.RB ( SUM ,
+.BR AVERAGE ,
+.BR MIN ,
+.BR MAX ,
+.BR COUNT ,
+.BR COUNTA ,
+.BR SUMIF ,
+.BR COUNTIF ,
+.BR ABS ,
+.BR ROUND ,
+.BR SQRT ,
+.BR LN ,
+.BR EXP ,
+.BR LOG ,
+.BR INT ,
+.BR FLOOR ,
+.BR CEILING ,
+.BR MOD ,
+.BR IF ,
+.BR IFNA ,
+.BR IFERROR ,
+.BR AND ,
+.BR OR ,
+.BR NOT ,
+.BR ISBLANK ,
+.BR MATCH ,
+.BR INDEX ,
+.BR VLOOKUP ,
+.BR HLOOKUP ,
+.BR PMT ,
+.BR FV ,
+.BR PV ,
+.BR NPV ,
+.BR IRR ,
+.BR NPER ,
+.BR RATE ),
+Excel-style cross-sheet references
+.RB ( Sheet2!A1 ,
+.BR "'Cash Flow'!A1:A10" ),
+multi-cell named ranges, strict error propagation, and scenario-scoped Undo/Redo.
+.TP
+.B F2 / Enter
+Edit the current cell.
+.TP
+.B Ctrl+S
+Quick-save in place (when already a
+.B .ss9
+file) or open Save As.
+.TP
+.B Ctrl+K
+Pin or unpin the current cell as a KPI in the Comparison Matrix (also via the
+.B "Pin KPI"
+button).
+.TP
+.B Ctrl+D / Ctrl+E
+Fill Down / Fill Right with relative A1 formula reference shifting.
+.TP
+.B Ctrl+L / Ctrl+W
+Insert Row / Delete Row at cursor, automatically shifting formulas, named ranges, pins, and overrides.
+.TP
+.B Ctrl+N
+Define, update, or remove a Named Range for the current cell or selection.
+.TP
+.B Ctrl+P / Ctrl+] / Ctrl+R
+Open Scenario Manager / cycle to next scenario / revert selected cell(s) to Base.
+.TP
+.B Ctrl+Z / Ctrl+Y / Ctrl+F
+Scenario-scoped Undo / Redo / Find.
 .SH "FLAT FILE FORMAT (.ss9)"
 .I Improv
 saves and opens native workbooks in a plain-text, tab-separated flat format
@@ -107,10 +189,40 @@ storing
 .BR name ,
 .BR cell ,
 .BR scenario ,
+.BR override ,
 and
-.B override
+.B pin
 records.
 Base values are always preserved cleanly even when saving while viewing a non-Base scenario.
+.SH CONFIGURATION
+On startup (with no explicit file argument),
+.I Improv
+reopens the last opened, imported, or saved workbook recorded in
+.BR /usr/inferno/.improv.last .
+.PP
+Live 9P synchronization
+.RB ( "Sync 9P"
+button and automatic startup sync) is driven by
+.B /usr/inferno/lib/improv_sync.tsv
+(copy from
+.BR /lib/finance/improv_sync.tsv.example ).
+Each non-comment line has four tab-separated fields:
+.EX
+source	field	target_sheet	target_cell_or_name
+.EE
+where
+.I source
+is
+.BR networth ,
+.BR property ,
+or
+.BR spend ,
+and
+.I target_sheet
+is either a sheet name (with an A1 cell target) or
+.B *
+(to target a Named Range).
+Synced values are written to Base without creating spurious scenario overrides.
 .SH FILES
 .TF /mnt/improv/sheets/id/{name,tsv,raw,val/*,cell/*}
 .TP
@@ -146,7 +258,14 @@ Per-sheet data and evaluated/raw cells.
 .TP
 .B /tmp/improv.addr
 Loopback TCP 9P dial address
-.RB ( 19910\-19919 ).
+.RB ( 19900\-19909 ).
+.TP
+.B /usr/inferno/.improv.last
+Path of the last opened, imported, or saved workbook (reopened on next launch).
+.TP
+.B /usr/inferno/lib/improv_sync.tsv
+Personal 9P sync mapping (template:
+.BR /lib/finance/improv_sync.tsv.example ).
 .SH SOURCE
 .B /appl/improv/
 .RB ( model.{m,b} ,
