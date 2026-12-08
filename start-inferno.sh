@@ -106,10 +106,20 @@ if [ "$MODE" = "shell" ]; then
     exec "$EMU" -r "$ROOT" "$@"
 fi
 
-if [ ! -f "$ROOT/dis/wm/wm.dis" ]; then
-    echo "Error: window manager module not found at $ROOT/dis/wm/wm.dis" >&2
-    echo "Build it with ./build.sh --dis-only" >&2
-    exit 1
+if [ ! -f "$ROOT/dis/wm/wm.dis" ] || [ ! -f "$ROOT/dis/wm/improv.dis" ]; then
+    echo "==> Required window manager applications are missing; building the Dis applications..."
+    if ! "$ROOT/build.sh" --dis-only; then
+        echo "Error: failed to build the window manager applications" >&2
+        exit 1
+    fi
+    if [ ! -f "$ROOT/dis/wm/wm.dis" ]; then
+        echo "Error: build completed but window manager module is still missing at $ROOT/dis/wm/wm.dis" >&2
+        exit 1
+    fi
+    if [ ! -f "$ROOT/dis/wm/improv.dis" ]; then
+        echo "Error: build completed but Improv is still missing at $ROOT/dis/wm/improv.dis" >&2
+        exit 1
+    fi
 fi
 
 HAS_GEOM=0

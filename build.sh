@@ -55,7 +55,7 @@ Linux (Omarchy/Arch, Debian/Ubuntu) with native SDL3.
 
 Options:
   --deps      Install required system packages (brew, pacman, or apt-get)
-  --dis-only  Rebuild only Limbo/Dis apps (appl/lib, appl/cmd, appl/wm, appl/acme)
+  --dis-only  Rebuild only Limbo/Dis apps (including Improv)
   --emu-only  Rebuild only emu ($SYSHOST/$objtype)
   --clean-mk  Force re-bootstrapping mk via ./makemk.sh
   -h, --help  Show this help message
@@ -122,7 +122,12 @@ fi
 
 if [ "$DIS_ONLY" -eq 1 ]; then
     echo "==> Rebuilding Limbo/Dis targets ($SYSHOST/$objtype)..."
+    (cd "$ROOT" && mk mkdirs)
+    mkdir -p "$ROOT/dis/sedit" "$ROOT/dis/improv"
     (cd "$ROOT/appl/lib" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
+    (cd "$ROOT/appl/sedit" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
+    cp "$ROOT/appl/sedit/sedit.m" "$ROOT/module/sedit.m"
+    (cd "$ROOT/appl/improv" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
     (cd "$ROOT/appl/cmd" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
     (cd "$ROOT/appl/wm" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
     (cd "$ROOT/appl/acme" && mk ROOT="$ROOT" SYSHOST="$SYSHOST" OBJTYPE="$objtype" install)
