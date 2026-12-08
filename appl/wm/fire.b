@@ -25,7 +25,7 @@ WmFire: module
 MNT: con "/mnt/improv";
 FIRE_MNT: con "/mnt/fire";
 ADDR_FILE: con "/tmp/improv.addr";
-DEF_ADDR: con "tcp!127.0.0.1!19910";
+DEF_ADDR: con "tcp!127.0.0.1!19900";
 FIRE_CONF: con "/usr/inferno/lib/fire.conf";
 DEF_FIRE_CONF: con "/lib/finance/fire.conf.example";
 

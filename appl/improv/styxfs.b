@@ -540,7 +540,7 @@ start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 	spawn mount_bg(fds[1], mountpt);
 	fds[1] = nil;
 
-	for(port := 19910; port < 19920; port++){
+	for(port := 19900; port < 19910; port++){
 		addr := sys->sprint("tcp!127.0.0.1!%d", port);
 		(ok, ac) := sys->announce(addr);
 		if(ok >= 0){
@@ -586,6 +586,7 @@ shutdown(mountpt: string)
 	}
 	tcp_cfds = nil;
 	sys->unmount(nil, mountpt);
+	sys->sleep(50);
 }
 
 handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): (ref Book, int, int)
@@ -903,6 +904,7 @@ collect_prop_summary(txt: string, acc: list of ref SyncKV): (int, list of ref Sy
 
 sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 {
+	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	if(delay_ms > 0)
 		sys->sleep(delay_ms);
 

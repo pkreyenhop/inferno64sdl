@@ -706,6 +706,7 @@ parse_property_summary(path: string): (real, real, int)
 
 sync_fx_worker(delay_ms: int)
 {
+	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	if(delay_ms > 0)
 		sys->sleep(delay_ms);
 	# 1. Mount /mnt/vt from /tmp/vt.addr if not mounted in our private namespace

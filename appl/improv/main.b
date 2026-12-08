@@ -965,7 +965,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
-	sys->pctl(Sys->NEWPGRP, nil);
+	sys->pctl(Sys->NEWPGRP | Sys->FORKNS | Sys->FORKFD, nil);
 
 	cur_sheet := M->findsheet(book, "Inputs and quick look outputs");
 	if(cur_sheet < 0) cur_sheet = 0;
