@@ -6,9 +6,10 @@
 
 ## How to Launch Applications
 
-1. **Start Menu**: Click the **Inferno** button in the bottom-left taskbar.
-2. **Workspace Browser (`Apps`)**: Click **Inferno → Apps** (opens `wm/browser /Apps`, the NeXTSTEP-style Miller-columns file manager) and double-click any `!App` folder.
-3. **Inferno Shell**:
+1. **App Starter (`Cmd+K` / `Ctrl+Space`)**: Press **`Cmd+K`** (macOS) or **`Ctrl+Space`** (Linux/Omarchy) from anywhere in `wm` to open `wm/launcher`, type a prefix (e.g. `a` for `Acme`, `i` for `Improv`), and press `Enter` to launch immediately.
+2. **Start Menu**: Click the **Inferno** button in the bottom-left taskbar.
+3. **Workspace Browser (`Apps`)**: Click **Inferno → Apps** (opens `wm/browser /Apps`, the NeXTSTEP-style Miller-columns file manager) and double-click any `!App` folder.
+4. **Inferno Shell**:
    - Launch a `!App` bundle (sets up `$approot`, `!Boot` namespace, and session tracking):
      ```sh
      wmapp /Apps/!Improv
@@ -18,7 +19,7 @@
      wm/mandelbrot
      fib 20
      ```
-4. **Session Persistence**: Any app launched from the Start menu or `wmapp` / `wmrun` is automatically saved to `/usr/inferno/lib/wmsession` and restored at its exact position and size across **Restart** and **Exit / reopen**.
+5. **Session Persistence**: Any app launched from the Start menu, App Starter, or `wmapp` / `wmrun` is automatically saved to `/usr/inferno/lib/wmsession` and restored at its exact position and size across **Restart** and **Exit / reopen**.
 
 ---
 
@@ -26,6 +27,7 @@
 
 | App | Launch | Source | Description |
 | :--- | :--- | :--- | :--- |
+| **App Starter (`wm/launcher`)** | **`Cmd+K`** (macOS) / **`Ctrl+Space`** (Linux), or `wm/launcher` | `appl/wm/launcher.b` | Omarchy-style keyboard-first app launcher: dynamically discovers all apps from `/lib/wmsetup` and `/Apps/!*`, filters with prefix-first matching, auto-selects the top match (instant launch on `Enter`), and supports `Up`/`Down`/`Tab` navigation and `Esc` dismiss. |
 | **Bsh (`wm/bsh`)** | Start → **Bsh**, `wmapp /Apps/!Bsh`, or `wm/bsh [-c cmd]` | `appl/wm/bsh.b` | Native GUI shell with persistent `Up`/`Down` command history (`/usr/inferno/lib/bsh_history`), dedicated per-child interactive history (e.g. for `limborepl`), `Tab` completion for commands & filenames, full line editing (`Ctrl+A/E/U/K/W/L/C/Q`, `Cmd/Alt+C/V`), and mouse-wheel scrollback. |
 | **Workspace Browser (`wm/browser`)** | Start → **Files** / **Apps**, `wmapp /Apps/!Files [dir]`, or `wm/browser [dir]` | `appl/wm/browser.b` | NeXTSTEP Workspace Manager–inspired Miller-columns file manager with a top quick-jump Shelf (`/`, `Home`, `Apps`, `appl`, `mnt`, `doc`, `tmp`), side-by-side scrollable columns, right-hand Inspector with live text preview, smart file/`!App` launching, New Folder / Rename / Delete modals, Copy Path to `/dev/snarf`, and full keyboard navigation. |
 | **Led (`wm/led`)** | Start → **Led**, `wmapp /Apps/!Led`, or `wm/led [file\|dir]` | `appl/wm/led.b` | Lightweight Zed-inspired Limbo IDE with directory tree sidebar, multi-tab editing, Limbo syntax highlighting, auto-indent, clipboard (`Cmd/Alt+C/V/X`), `Ctrl+Q` quit, and integrated `/dis/limbo.dis` compilation (`Ctrl+B`) with clickable error diagnostics. |
@@ -36,12 +38,12 @@
 | **Document / PDF Viewer (`wm/pdf`)** | Start → **PDF**, `wmapp /Apps/!Pdf`, or `wm/pdf [file\|dir]` | `appl/wm/pdf.b` | Native pure-Limbo Xerox Cedar / Tioga-inspired document viewer supporting **PDF** (`FlateDecode` + 2D text/vector), **Markdown** (`.md`), **plain text** (`.txt`), **Inferno manual pages** (`/man/`), **Limbo** (`.b`/`.m`), and **`mkfile`s** (syntax highlighted), with quick-jump `/doc`, `/man`, `/appl`, `/` sidebar, Tioga left scrollbar, zoom/fit-to-width, and `-t` CLI self-test. |
 | **EPUB Reader (`wm/epub`)** | Start → **EPUB**, `wmapp /Apps/!EPub`, or `wm/epub [book.epub]` | `appl/wm/epub.b` | Native pure-Limbo EPUB 2/3 e-book reader (`/dis/lib/zip.dis` + OPF/NCX/XHTML parser) with Paper/Sepia/Night themes, 4 font sizes (`12–18pt`), toggleable Chapters/Files/**Store** sidebar featuring a built-in **Standard Ebooks (`standardebooks.org`)** catalog, search (`/`), and one-click `.epub` downloader (saves to `/usr/inferno/books/` and opens immediately). |
 | **Finance Suite Launcher** | Start → **Finance → Launch All**, or `wmapp /Apps/!Finance` | `Apps/!Finance/!Run` | Launches all 6 Finance 9P/Styx apps together (`wm/improv`, `wm/fire`, `wm/vtstock`, `wm/networth`, `wm/property`, `wm/spend`). See [FINANCE_APPS.md](FINANCE_APPS.md). |
-| **Improv (`wm/improv`)** | Start → **Finance → Improv**, `wmapp /Apps/!Improv`, or `wm/improv [file.ss9\|file.ods\|file.csv]` | `appl/improv/` | Modular 6-file Lotus Improv / Quantrix-inspired spreadsheet with a dedicated `SCENARIOS` Dimension Tray & pill strip, bottom Formula & Override Inspector, side-by-side Quantrix Comparison Matrix, `.ods`/`.csv` Import & Export, flat `.ss9` format, and a live **9P/Styx filesystem at `/mnt/improv`** (`19910–19919`, `-s` server, `-t` self-test). See [IMPROV.md](IMPROV.md). |
+| **Improv (`wm/improv`)** | Start → **Finance → Improv**, `wmapp /Apps/!Improv`, or `wm/improv [file.ss9\|file.ods\|file.csv]` | `appl/improv/` | Modular 6-file Lotus Improv / Quantrix-inspired spreadsheet with 35+ financial/lookup functions, `SCENARIOS` Dimension Tray & pill strip, bottom Formula & Override Inspector, side-by-side Comparison Matrix (`Delta`/`Values` toggle, `Pin KPI`, CSV export), auto-select-all on cell edit, `.ods`/`.csv` Import & Export, flat `.ss9` format, and a live **9P/Styx filesystem at `/mnt/improv`** (`19900–19909`, `-s` server, `-t` self-test). See [IMPROV.md](IMPROV.md). |
 | **FIRE Scenario Explorer (`wm/fire`)** | Start → **Finance → FIRE**, `wmapp /Apps/!Fire`, or `wm/fire` | `appl/wm/fire.b` | Interactive Limbo/Tk client that drives `wm/improv` live over 9P/Styx (`/tmp/improv.addr` → `/mnt/improv`) with real-time sliders (Stock Growth, Inflation, Withdrawal Rate, Annual Spending), presets, live outcome readouts, and spending/growth/withdrawal sensitivity sweeps. |
 | **Vanguard VT (`wm/vtstock`)** | Start → **Finance → Vanguard VT**, `wmapp /Apps/!VT`, or `wm/vtstock` | `appl/wm/vtstock.b` | Live Vanguard Total World Stock ETF (`VT`) price chart (`1D`–`All`) via Yahoo Finance plus live ECB `NZD → USD/EUR/GBP` FX rates cached to `/usr/inferno/lib/fx_rates.tsv` and served over 9P at `/mnt/vt`. |
 | **Net Worth Tracker (`wm/networth`)** | Start → **Finance → Net Worth**, `wmapp /Apps/!NetWorth`, or `wm/networth` | `appl/wm/networth.b` | Tracks 6 asset components in `/usr/inferno/lib/networth.tsv`, Investments vs Property split, and 1M NZD/USD/EUR/GBP milestones (showing NZD gap/surplus), syncing live FX rates from `/mnt/vt/rates` and Home/Rental valuations from `/mnt/property/summary`, and serving `/mnt/networth`. |
 | **Property Tracker (`wm/property`)** | Start → **Finance → Property**, `wmapp /Apps/!Property`, or `wm/property` | `appl/wm/property.b`, `/lib/finance/properties.tsv.example` | Live 3-portal valuation (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) for any number of configured properties (`/usr/inferno/lib/properties.tsv`) with per-property condition adjustments (`adj_pct`, `adj_fixed`), confidence bands, longitudinal history (`/usr/inferno/lib/property_history.tsv`), and `/mnt/property` 9P FS. |
-| **Spending & Savings (`wm/spend`)** | Start → **Finance → Spending**, `wmapp /Apps/!Spend`, or `wm/spend` | `appl/wm/spend.b`, `lib/spend_rules.json` | Auto-detects Westpac Bank (7-col) & Credit Card (8-col) CSVs, classifies transactions via 20-rule JSON, computes FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals, exposes `/mnt/spend` 9P FS, and syncs two-way with `wm/improv`. |
+| **Spending & Savings (`wm/spend`)** | Start → **Finance → Spending**, `wmapp /Apps/!Spend`, or `wm/spend` | `appl/wm/spend.b`, `/lib/spend_rules.json` | Auto-detects Bank (7-col) & Credit Card (8-col) CSV exports, classifies transactions via JSON rules (`/usr/inferno/lib/spend_rules.json` with `/lib/spend_rules.json` generic fallback), computes FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals, exposes `/mnt/spend` 9P FS, and syncs two-way with `wm/improv`. |
 | **Hacker News (`wm/hn`)** | Start → **Hacker News**, `wmapp /Apps/!HN`, or `wm/hn` | `appl/wm/hn.b` | Native Limbo Hacker News browser, reader, and search app: browse Top/New/Ask/Show feeds, full-text Algolia search (`/`), nested comment threads with colored depth bars, built-in Article Reader mode, and one-click Open in Charon. |
 | **Reddit (`wm/reddit`)** | Start → **Reddit**, `wmapp /Apps/!Reddit`, or `wm/reddit` | `appl/wm/reddit.b` | Native Limbo Reddit browser, reader, and search app via Reddit's official OAuth2 API (`oauth.reddit.com`, credentials in `/usr/inferno/lib/reddit_auth`): browse any `r/subreddit` (Hot/New/Top), full-text search (`/`), nested comment threads, built-in Article Reader, and Open in Charon. |
 | **Mandelbrot (`wm/mandelbrot`)** | `wm/mandelbrot` | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot fractal explorer with left-click zoom in, right-click zoom out, `+`/`-` iteration control, `r` reset, and live window resize. |
@@ -67,7 +69,7 @@ All built-in `wm/*` applications below share the Neutral Modern Light UI theme (
 
 | App | Bundle | Command | Description |
 | :--- | :--- | :--- | :--- |
-| **Shell** | `Apps/!Shell` | `wm/sh` | Interactive Inferno `sh` terminal with host clipboard (`Cmd/Alt+C` / `Cmd/Alt+V`) and automatic `/mnt/improv` mounting when Sheet is running. |
+| **Shell** | `Apps/!Shell` | `wm/sh` | Interactive Inferno `sh` terminal with host clipboard (`Cmd/Alt+C` / `Cmd/Alt+V`) and automatic `/mnt/improv` mounting when Improv is running. |
 | **Acme** | `Apps/!Acme` | `acme` | Plan 9 / Inferno programmer's editor & shell environment with mouse chording, host clipboard (`Cmd/Alt+C` / `Cmd/Alt+V`), and automatic `/mnt/improv` mounting. |
 | **Edit** | `Apps/!Edit` | `wm/edit` | Lightweight GUI text editor. |
 | **Vixen** | `Apps/!Vixen` | `wm/vixen` | Vi-style modal text editor inside `wm`. |

@@ -153,6 +153,18 @@ multi-cell named ranges, strict error propagation, and scenario-scoped Undo/Redo
 .TP
 .B F2 / Enter
 Edit the current cell.
+The entire existing value is automatically selected (highlighted in blue) so typing or pasting
+overwrites it immediately; press
+.BR Left ,
+.BR Right ,
+.BR Home ,
+or
+.B End
+to deselect and edit character-by-character,
+.B Ctrl+A
+to select all, or
+.B Ctrl+U
+to clear the field.
 .TP
 .B Ctrl+S
 Quick-save in place (when already a
