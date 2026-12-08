@@ -213,6 +213,98 @@ add_new_sheet(b: ref Book): int
 	return idx;
 }
 
+replace_all_str(s, old, nw: string): string
+{
+	if(len old == 0 || len s < len old)
+		return s;
+	out := "";
+	i := 0;
+	n := len s;
+	m := len old;
+	while(i <= n - m){
+		if(s[i:i + m] == old){
+			out += nw;
+			i += m;
+		}else{
+			out[len out] = s[i];
+			i++;
+		}
+	}
+	if(i < n)
+		out += s[i:];
+	return out;
+}
+
+needs_sheet_quote(name: string): int
+{
+	for(i := 0; i < len name; i++){
+		c := name[i];
+		if(!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
+			return 1;
+	}
+	return 0;
+}
+
+rewrite_formula_sheet(f, oldname, newname: string): string
+{
+	if(len f == 0)
+		return f;
+	nq := newname;
+	if(needs_sheet_quote(newname))
+		nq = "'" + newname + "'";
+	# ODF quoted & unquoted references
+	f = replace_all_str(f, "[$'" + oldname + "'.", "[$" + nq + ".");
+	f = replace_all_str(f, ":$'" + oldname + "'.", ":$" + nq + ".");
+	if(!needs_sheet_quote(oldname)){
+		f = replace_all_str(f, "[$" + oldname + ".", "[$" + nq + ".");
+		f = replace_all_str(f, ":$" + oldname + ".", ":$" + nq + ".");
+	}
+	# Excel-style Sheet! and 'Sheet Name'! references
+	f = replace_all_str(f, "'" + oldname + "'!", nq + "!");
+	if(!needs_sheet_quote(oldname))
+		f = replace_all_str(f, oldname + "!", nq + "!");
+	return f;
+}
+
+rename_sheet(b: ref Book, sidx: int, newname: string): int
+{
+	nn := trim(newname);
+	if(b == nil || sidx < 0 || sidx >= len b.sheets || len nn == 0)
+		return 0;
+	oldname := b.sheets[sidx].name;
+	if(oldname == nn)
+		return 1;
+	b.sheets[sidx].name = nn;
+	for(si := 0; si < len b.sheets; si++){
+		sh := b.sheets[si];
+		for(r := 0; r < sh.nrows && r < len sh.rows; r++){
+			row := sh.rows[r];
+			if(row == nil) continue;
+			for(c := 0; c < len row; c++){
+				cl := row[c];
+				if(cl != nil && len cl.formula > 0)
+					cl.formula = rewrite_formula_sheet(cl.formula, oldname, nn);
+			}
+		}
+	}
+	for(l := b.base_snap; l != nil; l = tl l){
+		ov := hd l;
+		if(len ov.raw > 0 && ov.raw[0] == '=')
+			ov.raw = rewrite_formula_sheet(ov.raw, oldname, nn);
+	}
+	if(b.scenarios != nil){
+		for(k := 1; k < len b.scenarios; k++){
+			if(b.scenarios[k] == nil) continue;
+			for(ol := b.scenarios[k].overrides; ol != nil; ol = tl ol){
+				ov := hd ol;
+				if(len ov.raw > 0 && ov.raw[0] == '=')
+					ov.raw = rewrite_formula_sheet(ov.raw, oldname, nn);
+			}
+		}
+	}
+	return 1;
+}
+
 getcell(b: ref Book, sidx, r, c: int): ref Cell
 {
 	if(b == nil || sidx < 0 || sidx >= len b.sheets)
@@ -250,6 +342,69 @@ ensurecell(sh: ref Sheet, r, c: int): ref Cell
 	return sh.rows[r][c];
 }
 
+parse_numeric_str(s: string): (int, real)
+{
+	t := trim(s);
+	if(len t == 0)
+		return (0, 0.0);
+	i := 0;
+	n := len t;
+	neg := 0;
+	if(i < n && (t[i] == '-' || t[i] == '+')){
+		if(t[i] == '-') neg = 1;
+		i++;
+	}
+	# Strip optional currency prefix ($, NZ$, US$, AU$, £, €)
+	if(i + 2 < n && t[i + 2] == '$'){
+		p2 := tolower(t[i:i + 2]);
+		if(p2 == "nz" || p2 == "us" || p2 == "au")
+			i += 3;
+	}else if(i < n && (t[i] == '$' || t[i] == '£' || t[i] == '€')){
+		i++;
+	}
+	if(!neg && i < n && (t[i] == '-' || t[i] == '+')){
+		if(t[i] == '-') neg = 1;
+		i++;
+	}
+	while(i < n && t[i] == ' ')
+		i++;
+	if(i >= n)
+		return (0, 0.0);
+
+	clean := "";
+	if(neg) clean = "-";
+	hasdig := 0;
+	dots := 0;
+	in_exp := 0;
+	exp_digs := 0;
+	for(; i < n; i++){
+		ch := t[i];
+		if(ch >= '0' && ch <= '9'){
+			if(in_exp) exp_digs = 1;
+			else hasdig = 1;
+			clean[len clean] = ch;
+		}else if(ch == '.' && !in_exp){
+			dots++;
+			if(dots > 1) return (0, 0.0);
+			clean[len clean] = ch;
+		}else if(ch == ',' && !in_exp && dots == 0 && hasdig){
+			;
+		}else if((ch == 'e' || ch == 'E') && hasdig && !in_exp){
+			in_exp = 1;
+			clean[len clean] = ch;
+			if(i + 1 < n && (t[i + 1] == '+' || t[i + 1] == '-')){
+				i++;
+				clean[len clean] = t[i];
+			}
+		}else{
+			return (0, 0.0);
+		}
+	}
+	if(!hasdig || (in_exp && !exp_digs))
+		return (0, 0.0);
+	return (1, real clean);
+}
+
 commit_cell_raw(b: ref Book, sidx, r, c: int, text: string)
 {
 	if(b == nil || sidx < 0 || sidx >= len b.sheets)
@@ -268,31 +423,20 @@ commit_cell_raw(b: ref Book, sidx, r, c: int, text: string)
 		cell.formula = t;
 		if(cell.vtype != "percentage")
 			cell.vtype = "float";
-	}else if(t[len t - 1] == '%'){
-		cell.vtype = "percentage";
-		cell.raw_num = real t[0:len t - 1] / 100.0;
-	}else{
-		isnum := 1;
-		hasdig := 0;
-		clean := "";
-		for(i := 0; i < len t; i++){
-			ch := t[i];
-			if(ch >= '0' && ch <= '9'){
-				hasdig = 1;
-				clean[len clean] = ch;
-			}else if(ch == '-' && i == 0){
-				clean[len clean] = ch;
-			}else if(ch == '.'){
-				clean[len clean] = ch;
-			}else if(ch == ','){
-				;
-			}else{
-				isnum = 0;
-			}
+	}else if(len t >= 2 && t[len t - 1] == '%'){
+		(pok, pnum) := parse_numeric_str(t[0:len t - 1]);
+		if(pok){
+			cell.vtype = "percentage";
+			cell.raw_num = pnum / 100.0;
+		}else{
+			cell.vtype = "string";
+			cell.raw_str = t;
 		}
-		if(isnum && hasdig){
+	}else{
+		(nok, num) := parse_numeric_str(t);
+		if(nok){
 			cell.vtype = "float";
-			cell.raw_num = real clean;
+			cell.raw_num = num;
 		}else{
 			cell.vtype = "string";
 			cell.raw_str = t;
@@ -466,16 +610,21 @@ format_cell(cell: ref Cell): string
 		if(cell.vtype == "percentage"){
 			pct := v.num * 100.0;
 			ip := int math->rint(pct);
-			if(math->fabs(pct - real ip) < 0.005)
+			if(math->fabs(pct - real ip) < 1e-6)
 				return sys->sprint("%d%%", ip);
-			return sys->sprint("%.1f%%", pct);
+			p1 := math->rint(pct * 10.0) / 10.0;
+			if(math->fabs(pct - p1) < 1e-4)
+				return sys->sprint("%.1f%%", pct);
+			return sys->sprint("%.2f%%", pct);
 		}
 		iv := big math->rint(v.num);
-		if(math->fabs(v.num - real iv) < 0.005){
+		if(math->fabs(v.num - real iv) < 1e-6){
 			if(iv >= big 1900 && iv <= big 2200)
 				return string iv;
 			return format_int_commas(iv);
 		}
+		if(v.num != 0.0 && math->fabs(v.num) < 0.01)
+			return sys->sprint("%.4f", v.num);
 		return sys->sprint("%.2f", v.num);
 	}
 	return "";
@@ -499,12 +648,12 @@ format_plain(cell: ref Cell): string
 		if(cell.vtype == "percentage"){
 			pct := v.num * 100.0;
 			ip := int math->rint(pct);
-			if(math->fabs(pct - real ip) < 0.005)
+			if(math->fabs(pct - real ip) < 1e-9)
 				return sys->sprint("%d%%", ip);
 			return sys->sprint("%.10g%%", pct);
 		}
 		iv := big math->rint(v.num);
-		if(math->fabs(v.num - real iv) < 0.005)
+		if(math->fabs(v.num - real iv) < 1e-9)
 			return string iv;
 		return sys->sprint("%.15g", v.num);
 	}
@@ -596,8 +745,14 @@ ensure_base_snap(b: ref Book, sidx, r, c: int)
 {
 	if(find_override(b.base_snap, sidx, r, c) != nil)
 		return;
-	raw := cell_raw_text(b, sidx, r, c);
-	b.base_snap = ref CellOverride(sidx, r, c, raw) :: b.base_snap;
+	cl := getcell(b, sidx, r, c);
+	raw := "";
+	vt := "";
+	if(cl != nil){
+		raw = format_raw(cl);
+		vt = cl.vtype;
+	}
+	b.base_snap = ref CellOverride(sidx, r, c, raw, vt) :: b.base_snap;
 }
 
 remove_override_from(ovs: list of ref CellOverride, sidx, r, c: int): (list of ref CellOverride, int)
@@ -626,7 +781,7 @@ set_scen_override(b: ref Book, scen_idx, sidx, r, c: int, raw: string)
 	if(ov != nil)
 		ov.raw = raw;
 	else
-		sc.overrides = ref CellOverride(sidx, r, c, raw) :: sc.overrides;
+		sc.overrides = ref CellOverride(sidx, r, c, raw, "") :: sc.overrides;
 }
 
 del_scen_override(b: ref Book, scen_idx, sidx, r, c: int): int
@@ -647,6 +802,10 @@ apply_scenario_raw(b: ref Book, target: int): int
 	for(l := b.base_snap; l != nil; l = tl l){
 		ov := hd l;
 		commit_cell_raw(b, ov.sidx, ov.r, ov.c, ov.raw);
+		if(ov.vtype == "percentage"){
+			cl := getcell(b, ov.sidx, ov.r, ov.c);
+			if(cl != nil) cl.vtype = "percentage";
+		}
 	}
 	b.base_snap = nil;
 	b.cur_scen = target;
@@ -671,7 +830,7 @@ add_scenario(b: ref Book, name: string, clone_cur: int): int
 	if(clone_cur && b.cur_scen > 0 && b.cur_scen < n && b.scenarios[b.cur_scen] != nil){
 		for(l := b.scenarios[b.cur_scen].overrides; l != nil; l = tl l){
 			ov := hd l;
-			ovs = ref CellOverride(ov.sidx, ov.r, ov.c, ov.raw) :: ovs;
+			ovs = ref CellOverride(ov.sidx, ov.r, ov.c, ov.raw, ov.vtype) :: ovs;
 		}
 	}
 	na := array[n + 1] of ref Scenario;
@@ -721,6 +880,10 @@ revert_cell_raw(b: ref Book, sidx, r, c: int): int
 	snap := find_override(b.base_snap, sidx, r, c);
 	if(snap != nil){
 		commit_cell_raw(b, sidx, r, c, snap.raw);
+		if(snap.vtype == "percentage"){
+			cl := getcell(b, sidx, r, c);
+			if(cl != nil) cl.vtype = "percentage";
+		}
 		(nb, nil) := remove_override_from(b.base_snap, sidx, r, c);
 		b.base_snap = nb;
 	}

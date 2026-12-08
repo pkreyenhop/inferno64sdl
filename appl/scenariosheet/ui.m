@@ -38,6 +38,8 @@ UI: module
 		ren_sheet:    int;
 		ren_buf:      string;
 		bar_notice:   string;
+		dirty:        int;
+		confirm_action: int; # 0=none, 1=new, 2=open, 3=import, 4=quit
 
 		# Modal / dialog state
 		dlg_mode:     int;  # 0=none, 1=open (.ss9/.s9), 2=save (.ss9), 3=export (.ods/.csv), 4=import (.ods/.csv), 5=scenarios

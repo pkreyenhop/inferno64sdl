@@ -46,13 +46,16 @@ Model: module
 		sheetidx:  int;
 		row:       int;
 		col:       int;
+		row2:      int;
+		col2:      int;
 	};
 
 	CellOverride: adt {
-		sidx: int;
-		r:    int;
-		c:    int;
-		raw:  string;
+		sidx:  int;
+		r:     int;
+		c:     int;
+		raw:   string;
+		vtype: string;
 	};
 
 	Scenario: adt {
@@ -70,6 +73,9 @@ Model: module
 	};
 
 	UndoOp: adt {
+		scen_idx:   int;
+		was_ovd:    int;
+		old_vtype:  string;
 		sidx, r, c: int;
 		old_raw, new_raw: string;
 	};
@@ -101,8 +107,10 @@ Model: module
 	default_scenarios: fn(): array of ref Scenario;
 	new_blank_book:    fn(dir: string): ref Book;
 	add_new_sheet:     fn(b: ref Book): int;
+	rename_sheet:      fn(b: ref Book, sidx: int, newname: string): int;
 	getcell:           fn(b: ref Book, sidx, r, c: int): ref Cell;
 	ensurecell:        fn(sh: ref Sheet, r, c: int): ref Cell;
+	parse_numeric_str: fn(s: string): (int, real);
 	commit_cell_raw:   fn(b: ref Book, sidx, r, c: int, text: string);
 	find_name_for_cell: fn(b: ref Book, sidx, r, c: int): string;
 	cell_label_for:    fn(b: ref Book, sidx, r, c: int): string;

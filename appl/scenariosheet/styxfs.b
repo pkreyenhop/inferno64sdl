@@ -686,7 +686,12 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 			req.wreply <-= (nw, nil);
 			return (b, cur_sheet, dirty);
 		QTOP_APPLY =>
+			prev_scen := b.cur_scen;
+			if(prev_scen > 0)
+				M->apply_scenario_raw(b, 0);
 			(nil, aerr) := IO->apply_flat_text(b, txt);
+			if(prev_scen > 0 && b.scenarios != nil && prev_scen < len b.scenarios)
+				M->apply_scenario_raw(b, prev_scen);
 			if(aerr != nil){ req.wreply <-= (0, aerr); return (b, cur_sheet, 0); }
 			if(!batch_mode){
 				F->recalc(b);

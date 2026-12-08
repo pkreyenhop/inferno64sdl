@@ -181,8 +181,12 @@ book_to_flat(b: ref Book): string
 	out += "\n";
 	for(nl := b.names; nl != nil; nl = tl nl){
 		nr := hd nl;
-		if(nr.sheetidx >= 0)
-			out += sys->sprint("name\t%s\t%d!%s\n", nr.name, nr.sheetidx, M->celladdr(nr.row, nr.col));
+		if(nr.sheetidx >= 0){
+			addr := M->celladdr(nr.row, nr.col);
+			if(nr.row2 > nr.row || nr.col2 > nr.col)
+				addr += ":" + M->celladdr(nr.row2, nr.col2);
+			out += sys->sprint("name\t%s\t%d!%s\n", nr.name, nr.sheetidx, addr);
+		}
 	}
 	out += "\n";
 	for(si = 0; si < len b.sheets; si++)
@@ -240,19 +244,34 @@ apply_flat_text(b: ref Book, text: string): (int, string)
 			applied++;
 		"name" =>
 			if(len f < 3) continue;
-			(sidx, r, c, ok) := M->parse_s9_addr(b, f[2]);
+			naddr := f[2];
+			colon := -1;
+			for(ci := 0; ci < len naddr; ci++)
+				if(naddr[ci] == ':'){ colon = ci; break; }
+			p1 := naddr;
+			if(colon >= 0) p1 = naddr[0:colon];
+			(sidx, r, c, ok) := M->parse_s9_addr(b, p1);
 			if(ok){
+				r2 := r; c2 := c;
+				if(colon >= 0){
+					(rr2, cc2, ok2) := M->parse_a1(naddr[colon + 1:]);
+					if(ok2){
+						if(rr2 < r){ t := r; r = rr2; rr2 = t; }
+						if(cc2 < c){ t := c; c = cc2; cc2 = t; }
+						r2 = rr2; c2 = cc2;
+					}
+				}
 				found := 0;
 				for(nl := b.names; nl != nil; nl = tl nl){
 					nr := hd nl;
 					if(M->tolower(nr.name) == M->tolower(f[1])){
-						nr.sheetidx = sidx; nr.row = r; nr.col = c;
+						nr.sheetidx = sidx; nr.row = r; nr.col = c; nr.row2 = r2; nr.col2 = c2;
 						found = 1;
 						break;
 					}
 				}
 				if(!found)
-					b.names = ref NamedRange(f[1], f[2], sidx, r, c) :: b.names;
+					b.names = ref NamedRange(f[1], f[2], sidx, r, c, r2, c2) :: b.names;
 				applied++;
 			}
 		"cell" =>
@@ -433,11 +452,30 @@ load_ods(path: string): (ref Book, string)
 
 	for(nl := book.names; nl != nil; nl = tl nl){
 		nr := hd nl;
-		(sidx, r, c, ok) := M->parse_odf_addr(book, 0, nr.sheetname);
+		colon := -1;
+		inquote := 0;
+		for(ci := 0; ci < len nr.sheetname; ci++){
+			if(nr.sheetname[ci] == '\'') inquote = !inquote;
+			else if(nr.sheetname[ci] == ':' && !inquote){ colon = ci; break; }
+		}
+		p1 := nr.sheetname;
+		if(colon >= 0) p1 = nr.sheetname[0:colon];
+		(sidx, r, c, ok) := M->parse_odf_addr(book, 0, p1);
 		if(ok){
+			r2 := r; c2 := c;
+			if(colon >= 0){
+				(nil, rr2, cc2, ok2) := M->parse_odf_addr(book, sidx, nr.sheetname[colon + 1:]);
+				if(ok2){
+					if(rr2 < r){ t := r; r = rr2; rr2 = t; }
+					if(cc2 < c){ t := c; c = cc2; cc2 = t; }
+					r2 = rr2; c2 = cc2;
+				}
+			}
 			nr.sheetidx = sidx;
 			nr.row = r;
 			nr.col = c;
+			nr.row2 = r2;
+			nr.col2 = c2;
 		}
 	}
 
@@ -458,7 +496,7 @@ parse_named_exprs(p: ref Parser, book: ref Book)
 				nm := t.attrs.get("table:name");
 				addr := t.attrs.get("table:cell-range-address");
 				if(nm != nil && addr != nil){
-					nr := ref NamedRange(nm, addr, -1, 0, 0);
+					nr := ref NamedRange(nm, addr, -1, 0, 0, 0, 0);
 					book.names = nr :: book.names;
 				}
 			}
@@ -489,8 +527,18 @@ parse_table(p: ref Parser, name: string): ref Sheet
 				if(hasdata){
 					cnt := rrep;
 					if(cnt > 200) cnt = 200;
-					for(k := 0; k < cnt; k++)
-						rows_rev = (cur_row + k, rowcells) :: rows_rev;
+					for(k := 0; k < cnt; k++){
+						rc := rowcells;
+						if(k > 0 && rowcells != nil){
+							rc = array[len rowcells] of ref Cell;
+							for(ci := 0; ci < len rowcells; ci++){
+								oc := rowcells[ci];
+								if(oc != nil)
+									rc[ci] = ref Cell(oc.formula, oc.vtype, oc.raw_num, oc.raw_str, oc.cached_num, oc.cached_str, oc.has_cached, oc.val, oc.disp, oc.state);
+							}
+						}
+						rows_rev = (cur_row + k, rc) :: rows_rev;
+					}
 					if(cur_row + cnt > max_row) max_row = cur_row + cnt;
 					if(rowmaxcol > max_col) max_col = rowmaxcol;
 				}
@@ -774,6 +822,8 @@ ods_content_xml(b: ref Book): string
 			if(nr.sheetidx >= 0 && nr.sheetidx < len b.sheets){
 				sn := b.sheets[nr.sheetidx].name;
 				addr := sys->sprint("$'%s'.$%s$%d", sn, M->colname(nr.col), nr.row + 1);
+				if(nr.row2 > nr.row || nr.col2 > nr.col)
+					addr += sys->sprint(":$'%s'.$%s$%d", sn, M->colname(nr.col2), nr.row2 + 1);
 				out += "<table:named-range table:name=\"" + xml_esc(nr.name) + "\" table:cell-range-address=\"" + xml_esc(addr) + "\"/>\n";
 			}
 		}

@@ -234,10 +234,40 @@ skipws(e: ref Expr)
 	}
 }
 
+is_err(v: Val): int
+{
+	return v.kind == VNA || v.kind == VERR;
+}
+
+chk_num(x: real): Val
+{
+	if(math->isnan(x))
+		return Val(VERR, 0.0, "#NUM!");
+	if(!math->finite(x))
+		return Val(VERR, 0.0, "#DIV/0!");
+	return Val(VNUM, x, "");
+}
+
+to_num(v: Val): (real, Val)
+{
+	if(v.kind == VNUM) return (v.num, Val(VNUM, v.num, ""));
+	if(v.kind == VEMPTY) return (0.0, Val(VNUM, 0.0, ""));
+	if(is_err(v)) return (0.0, v);
+	if(v.kind == VSTR){
+		(ok, num) := M->parse_numeric_str(v.s);
+		if(ok) return (num, Val(VNUM, num, ""));
+		return (0.0, Val(VERR, 0.0, "#VALUE!"));
+	}
+	return (0.0, Val(VERR, 0.0, "#VALUE!"));
+}
+
 valnum(v: Val): real
 {
 	if(v.kind == VNUM) return v.num;
-	if(v.kind == VSTR) return real v.s;
+	if(v.kind == VSTR){
+		(ok, num) := M->parse_numeric_str(v.s);
+		if(ok) return num;
+	}
 	return 0.0;
 }
 
@@ -246,6 +276,27 @@ valtruthy(v: Val): int
 	if(v.kind == VNUM) return v.num != 0.0;
 	if(v.kind == VSTR) return len v.s > 0;
 	return 0;
+}
+
+parse_a1_or_range(sidx: int, tok: string): Range
+{
+	colon := -1;
+	for(i := 0; i < len tok; i++)
+		if(tok[i] == ':'){ colon = i; break; }
+	if(colon >= 0){
+		(r0, c0, ok0) := M->parse_a1(tok[0:colon]);
+		(r1, c1, ok1) := M->parse_a1(tok[colon+1:]);
+		if(ok0 && ok1){
+			if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
+			if(c0 > c1){ t := c0; c0 = c1; c1 = t; }
+			return Range(1, sidx, r0, c0, r1, c1);
+		}
+		return Range(0, 0, 0, 0, 0, 0);
+	}
+	(r0, c0, ok0) := M->parse_a1(tok);
+	if(ok0)
+		return Range(1, sidx, r0, c0, r0, c0);
+	return Range(0, 0, 0, 0, 0, 0);
 }
 
 try_parse_range(e: ref Expr): Range
@@ -285,26 +336,91 @@ try_parse_range(e: ref Expr): Range
 		e.pos = save;
 		return Range(0, 0, 0, 0, 0, 0);
 	}
+	# Quoted Excel-style sheet reference: 'Sheet Name'!A1 or 'Sheet Name'!A1:B2
+	if(e.pos < len e.src && e.src[e.pos] == '\''){
+		e.pos++;
+		sname := "";
+		closed := 0;
+		while(e.pos < len e.src){
+			if(e.src[e.pos] == '\''){
+				if(e.pos + 1 < len e.src && e.src[e.pos + 1] == '\''){
+					sname[len sname] = '\'';
+					e.pos += 2;
+				}else{
+					e.pos++;
+					closed = 1;
+					break;
+				}
+			}else{
+				sname[len sname] = e.src[e.pos++];
+			}
+		}
+		if(closed && e.pos < len e.src && e.src[e.pos] == '!'){
+			e.pos++;
+			si := M->findsheet(e.book, sname);
+			if(si >= 0){
+				astart := e.pos;
+				while(e.pos < len e.src){
+					ch := e.src[e.pos];
+					if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '$' || ch == ':')
+						e.pos++;
+					else
+						break;
+				}
+				rng := parse_a1_or_range(si, e.src[astart:e.pos]);
+				if(rng.ok) return rng;
+			}
+		}
+		e.pos = save;
+		return Range(0, 0, 0, 0, 0, 0);
+	}
 	start := e.pos;
 	while(e.pos < len e.src){
 		ch := e.src[e.pos];
-		if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '$' || ch == ':')
+		if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '$' || ch == ':')
 			e.pos++;
 		else
 			break;
 	}
 	tok := e.src[start:e.pos];
 	if(len tok > 0){
+		# Unquoted Excel-style cross-sheet reference: Sheet2!A1 or Sheet2!A1:B2
+		if(e.pos < len e.src && e.src[e.pos] == '!'){
+			e.pos++;
+			si := M->findsheet(e.book, tok);
+			if(si >= 0){
+				astart := e.pos;
+				while(e.pos < len e.src){
+					ch := e.src[e.pos];
+					if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '$' || ch == ':')
+						e.pos++;
+					else
+						break;
+				}
+				rng := parse_a1_or_range(si, e.src[astart:e.pos]);
+				if(rng.ok) return rng;
+			}
+			e.pos = save;
+			return Range(0, 0, 0, 0, 0, 0);
+		}
 		colon := -1;
 		for(i := 0; i < len tok; i++)
 			if(tok[i] == ':'){ colon = i; break; }
 		if(colon >= 0){
-			(r0, c0, ok0) := M->parse_a1(tok[0:colon]);
-			(r1, c1, ok1) := M->parse_a1(tok[colon+1:]);
-			if(ok0 && ok1){
-				if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
-				if(c0 > c1){ t := c0; c0 = c1; c1 = t; }
-				return Range(1, e.sidx, r0, c0, r1, c1);
+			rng := parse_a1_or_range(e.sidx, tok);
+			if(rng.ok) return rng;
+		}else{
+			# NamedRange (single-cell or multi-cell)
+			li := M->tolower(tok);
+			for(nl := e.book.names; nl != nil; nl = tl nl){
+				nr := hd nl;
+				if(M->tolower(nr.name) == li && nr.sheetidx >= 0){
+					r0 := nr.row; c0 := nr.col;
+					r1 := nr.row2; c1 := nr.col2;
+					if(r1 < r0) r1 = r0;
+					if(c1 < c0) c1 = c0;
+					return Range(1, nr.sheetidx, r0, c0, r1, c1);
+				}
 			}
 		}
 	}
@@ -376,7 +492,7 @@ parse_cmp(e: ref Expr): Val
 parse_add(e: ref Expr): Val
 {
 	v := parse_mul(e);
-	if(v.kind == VNA || v.kind == VERR) return v;
+	if(is_err(v)) return v;
 	for(;;){
 		skipws(e);
 		if(e.pos >= len e.src) break;
@@ -384,9 +500,14 @@ parse_add(e: ref Expr): Val
 		if(ch != '+' && ch != '-') break;
 		e.pos++;
 		r := parse_mul(e);
-		if(r.kind == VNA || r.kind == VERR) return r;
-		if(ch == '+') v = Val(VNUM, valnum(v) + valnum(r), "");
-		else v = Val(VNUM, valnum(v) - valnum(r), "");
+		if(is_err(r)) return r;
+		(nv, ev) := to_num(v);
+		if(is_err(ev)) return ev;
+		(nr, er) := to_num(r);
+		if(is_err(er)) return er;
+		if(ch == '+') v = chk_num(nv + nr);
+		else v = chk_num(nv - nr);
+		if(is_err(v)) return v;
 	}
 	return v;
 }
@@ -394,7 +515,7 @@ parse_add(e: ref Expr): Val
 parse_mul(e: ref Expr): Val
 {
 	v := parse_pow(e);
-	if(v.kind == VNA || v.kind == VERR) return v;
+	if(is_err(v)) return v;
 	for(;;){
 		skipws(e);
 		if(e.pos >= len e.src) break;
@@ -402,13 +523,17 @@ parse_mul(e: ref Expr): Val
 		if(ch != '*' && ch != '/') break;
 		e.pos++;
 		r := parse_pow(e);
-		if(r.kind == VNA || r.kind == VERR) return r;
-		if(ch == '*') v = Val(VNUM, valnum(v) * valnum(r), "");
+		if(is_err(r)) return r;
+		(nv, ev) := to_num(v);
+		if(is_err(ev)) return ev;
+		(nr, er) := to_num(r);
+		if(is_err(er)) return er;
+		if(ch == '*') v = chk_num(nv * nr);
 		else{
-			d := valnum(r);
-			if(d == 0.0) return Val(VERR, 0.0, "#DIV/0!");
-			v = Val(VNUM, valnum(v) / d, "");
+			if(nr == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			v = chk_num(nv / nr);
 		}
+		if(is_err(v)) return v;
 	}
 	return v;
 }
@@ -416,13 +541,19 @@ parse_mul(e: ref Expr): Val
 parse_pow(e: ref Expr): Val
 {
 	v := parse_unary(e);
-	if(v.kind == VNA || v.kind == VERR) return v;
+	if(is_err(v)) return v;
 	skipws(e);
 	if(e.pos < len e.src && e.src[e.pos] == '^'){
 		e.pos++;
 		r := parse_pow(e);
-		if(r.kind == VNA || r.kind == VERR) return r;
-		return Val(VNUM, math->pow(valnum(v), valnum(r)), "");
+		if(is_err(r)) return r;
+		(nv, ev) := to_num(v);
+		if(is_err(ev)) return ev;
+		(nr, er) := to_num(r);
+		if(is_err(er)) return er;
+		if(nv == 0.0 && nr < 0.0) return Val(VERR, 0.0, "#DIV/0!");
+		if(nv < 0.0 && nr != math->rint(nr)) return Val(VERR, 0.0, "#NUM!");
+		return chk_num(math->pow(nv, nr));
 	}
 	return v;
 }
@@ -438,8 +569,10 @@ parse_unary(e: ref Expr): Val
 		if(e.src[e.pos] == '-'){
 			e.pos++;
 			v := parse_unary(e);
-			if(v.kind == VNA || v.kind == VERR) return v;
-			return Val(VNUM, -valnum(v), "");
+			if(is_err(v)) return v;
+			(nv, ev) := to_num(v);
+			if(is_err(ev)) return ev;
+			return chk_num(-nv);
 		}
 	}
 	return parse_primary(e);
@@ -530,7 +663,7 @@ parse_primary(e: ref Expr): Val
 		}
 		return Val(VNUM, num, "");
 	}
-	if(ch == '['){
+	if(ch == '[' || ch == '\''){
 		rng := try_parse_range(e);
 		if(rng.ok)
 			return eval_cell(e.book, rng.sidx, rng.r0, rng.c0);
@@ -546,6 +679,22 @@ parse_primary(e: ref Expr): Val
 				break;
 		}
 		ident := e.src[start:e.pos];
+		if(e.pos < len e.src && e.src[e.pos] == '!'){
+			e.pos++;
+			si := M->findsheet(e.book, ident);
+			if(si < 0) return Val(VERR, 0.0, "#REF!");
+			astart := e.pos;
+			while(e.pos < len e.src){
+				c := e.src[e.pos];
+				if((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '$')
+					e.pos++;
+				else
+					break;
+			}
+			(r, col, ok) := M->parse_a1(e.src[astart:e.pos]);
+			if(ok) return eval_cell(e.book, si, r, col);
+			return Val(VERR, 0.0, "#REF!");
+		}
 		skipws(e);
 		if(e.pos < len e.src && e.src[e.pos] == '('){
 			e.pos++;
@@ -565,6 +714,13 @@ parse_primary(e: ref Expr): Val
 		return Val(VERR, 0.0, "#NAME?");
 	}
 	return Val(VERR, 0.0, "#ERR!");
+}
+
+finish_func_args(e: ref Expr)
+{
+	while(consume_sep(e))
+		skip_arg(e);
+	consume_rparen(e);
 }
 
 eval_func(e: ref Expr, fnname: string): Val
@@ -588,18 +744,25 @@ eval_func(e: ref Expr, fnname: string): Val
 					for(r := rng.r0; r <= rng.r1; r++)
 						for(c := rng.c0; c <= rng.c1; c++){
 							v := eval_cell(e.book, rng.sidx, r, c);
+							if(is_err(v)){ finish_func_args(e); return v; }
 							if(v.kind == VNUM) total += v.num;
 						}
 				}else{
 					e.pos = save;
 					v := parse_cmp(e);
+					if(is_err(v)){ finish_func_args(e); return v; }
 					if(v.kind == VNUM) total += v.num;
+					else if(v.kind == VSTR){
+						(nv, ev) := to_num(v);
+						if(is_err(ev)){ finish_func_args(e); return ev; }
+						total += nv;
+					}
 				}
 				if(!consume_sep(e)) break;
 			}
 		}
 		consume_rparen(e);
-		return Val(VNUM, total, "");
+		return chk_num(total);
 	"max" =>
 		has := 0;
 		best := 0.0;
@@ -613,11 +776,13 @@ eval_func(e: ref Expr, fnname: string): Val
 					for(r := rng.r0; r <= rng.r1; r++)
 						for(c := rng.c0; c <= rng.c1; c++){
 							v := eval_cell(e.book, rng.sidx, r, c);
+							if(is_err(v)){ finish_func_args(e); return v; }
 							if(v.kind == VNUM && (!has || v.num > best)){ best = v.num; has = 1; }
 						}
 				}else{
 					e.pos = save;
 					v := parse_cmp(e);
+					if(is_err(v)){ finish_func_args(e); return v; }
 					if(v.kind == VNUM && (!has || v.num > best)){ best = v.num; has = 1; }
 				}
 				if(!consume_sep(e)) break;
@@ -638,11 +803,13 @@ eval_func(e: ref Expr, fnname: string): Val
 					for(r := rng.r0; r <= rng.r1; r++)
 						for(c := rng.c0; c <= rng.c1; c++){
 							v := eval_cell(e.book, rng.sidx, r, c);
+							if(is_err(v)){ finish_func_args(e); return v; }
 							if(v.kind == VNUM && (!has || v.num < best)){ best = v.num; has = 1; }
 						}
 				}else{
 					e.pos = save;
 					v := parse_cmp(e);
+					if(is_err(v)){ finish_func_args(e); return v; }
 					if(v.kind == VNUM && (!has || v.num < best)){ best = v.num; has = 1; }
 				}
 				if(!consume_sep(e)) break;
@@ -663,11 +830,13 @@ eval_func(e: ref Expr, fnname: string): Val
 					for(r := rng.r0; r <= rng.r1; r++)
 						for(c := rng.c0; c <= rng.c1; c++){
 							v := eval_cell(e.book, rng.sidx, r, c);
+							if(is_err(v)){ finish_func_args(e); return v; }
 							if(v.kind == VNUM){ tot += v.num; cnt++; }
 						}
 				}else{
 					e.pos = save;
 					v := parse_cmp(e);
+					if(is_err(v)){ finish_func_args(e); return v; }
 					if(v.kind == VNUM){ tot += v.num; cnt++; }
 				}
 				if(!consume_sep(e)) break;
@@ -675,7 +844,7 @@ eval_func(e: ref Expr, fnname: string): Val
 		}
 		consume_rparen(e);
 		if(cnt == 0) return Val(VERR, 0.0, "#DIV/0!");
-		return Val(VNUM, tot / real cnt, "");
+		return chk_num(tot / real cnt);
 	"count" =>
 		cnt := 0;
 		skipws(e);
@@ -806,6 +975,7 @@ eval_func(e: ref Expr, fnname: string): Val
 			skip_arg(e);
 			if(consume_sep(e)) skip_arg(e);
 			consume_rparen(e);
+			if(is_err(lookup)) return lookup;
 			return Val(VNA, 0.0, "#N/A");
 		}
 		skipws(e);
@@ -822,13 +992,24 @@ eval_func(e: ref Expr, fnname: string): Val
 			}
 			if(arrop != "") arrrhs = parse_add(e);
 		}
-		if(consume_sep(e)) parse_cmp(e);
+		mtype := 1;
+		merr := Val(VEMPTY, 0.0, "");
+		if(consume_sep(e)){
+			mv := parse_cmp(e);
+			if(is_err(mv)) merr = mv;
+			else mtype = int valnum(mv);
+		}
 		consume_rparen(e);
+		if(is_err(lookup)) return lookup;
+		if(arrop != "" && is_err(arrrhs)) return arrrhs;
+		if(is_err(merr)) return merr;
 		idx := 0;
+		best_idx := 0;
 		for(r := rng.r0; r <= rng.r1; r++){
 			for(c := rng.c0; c <= rng.c1; c++){
 				idx++;
 				cv := eval_cell(e.book, rng.sidx, r, c);
+				if(is_err(cv)) continue;
 				elem: Val;
 				if(arrop != ""){
 					if(cv.kind == VEMPTY) elem = Val(VNUM, 0.0, "");
@@ -837,10 +1018,26 @@ eval_func(e: ref Expr, fnname: string): Val
 				}else{
 					elem = cv;
 				}
-				if(cmp_vals(elem, lookup, "="))
-					return Val(VNUM, real idx, "");
+				if(mtype == 0){
+					if(cmp_vals(elem, lookup, "="))
+						return Val(VNUM, real idx, "");
+				}else if(mtype > 0){
+					if(elem.kind == VEMPTY) continue;
+					if(cmp_vals(elem, lookup, "<="))
+						best_idx = idx;
+					else if(best_idx > 0)
+						return Val(VNUM, real best_idx, "");
+				}else{
+					if(elem.kind == VEMPTY) continue;
+					if(cmp_vals(elem, lookup, ">="))
+						best_idx = idx;
+					else if(best_idx > 0)
+						return Val(VNUM, real best_idx, "");
+				}
 			}
 		}
+		if(mtype != 0 && best_idx > 0)
+			return Val(VNUM, real best_idx, "");
 		return Val(VNA, 0.0, "#N/A");
 	"index" =>
 		rng := try_parse_range(e);
@@ -873,30 +1070,34 @@ eval_func(e: ref Expr, fnname: string): Val
 		if(consume_sep(e)) f_v = parse_cmp(e);
 		if(consume_sep(e)) t_v = parse_cmp(e);
 		consume_rparen(e);
-		if(r_v.kind == VNA || r_v.kind == VERR) return r_v;
-		if(n_v.kind == VNA || n_v.kind == VERR) return n_v;
-		if(p_v.kind == VNA || p_v.kind == VERR) return p_v;
-		rate := valnum(r_v);
-		nper := valnum(n_v);
-		arg3 := valnum(p_v);
-		arg4 := valnum(f_v);
-		typ := valnum(t_v);
+		if(is_err(r_v)) return r_v;
+		if(is_err(n_v)) return n_v;
+		if(is_err(p_v)) return p_v;
+		if(is_err(f_v)) return f_v;
+		if(is_err(t_v)) return t_v;
+		(rate, er) := to_num(r_v); if(is_err(er)) return er;
+		(nper, en) := to_num(n_v); if(is_err(en)) return en;
+		(arg3, ep) := to_num(p_v); if(is_err(ep)) return ep;
+		(arg4, ef) := to_num(f_v); if(is_err(ef)) return ef;
+		(typ,  et) := to_num(t_v); if(is_err(et)) return et;
+		if(rate != 0.0 && 1.0 + rate <= 0.0 && nper != math->rint(nper))
+			return Val(VERR, 0.0, "#NUM!");
 		if(fnname == "pmt"){
 			if(nper == 0.0) return Val(VERR, 0.0, "#DIV/0!");
-			if(rate == 0.0) return Val(VNUM, -(arg3 + arg4) / nper, "");
+			if(rate == 0.0) return chk_num(-(arg3 + arg4) / nper);
 			pf := math->pow(1.0 + rate, nper);
 			denom := (1.0 + rate * typ) * (pf - 1.0);
 			if(denom == 0.0) return Val(VERR, 0.0, "#DIV/0!");
-			return Val(VNUM, -(rate * (arg4 + arg3 * pf)) / denom, "");
+			return chk_num(-(rate * (arg4 + arg3 * pf)) / denom);
 		}else if(fnname == "fv"){
-			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			if(rate == 0.0) return chk_num(-(arg4 + arg3 * nper));
 			pf := math->pow(1.0 + rate, nper);
-			return Val(VNUM, -(arg4 * pf + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate), "");
+			return chk_num(-(arg4 * pf + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate));
 		}else{
-			if(rate == 0.0) return Val(VNUM, -(arg4 + arg3 * nper), "");
+			if(rate == 0.0) return chk_num(-(arg4 + arg3 * nper));
 			pf := math->pow(1.0 + rate, nper);
 			if(pf == 0.0) return Val(VERR, 0.0, "#DIV/0!");
-			return Val(VNUM, -(arg4 + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate) / pf, "");
+			return chk_num(-(arg4 + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate) / pf);
 		}
 	}
 

@@ -38,7 +38,7 @@ init(m: Model, io: SheetIO)
 new_state(): ref State
 {
 	return ref State(
-		0, 0, 0, "", 0, 0, "", 0, 0, "", "",
+		0, 0, 0, "", 0, 0, "", 0, 0, "", "", 0, 0,
 		0, "", "/usr/inferno", nil, 0, 0, 0,
 		0, 0, nil,
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
@@ -352,6 +352,7 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 
 	title := base_of_path(b.filename);
 	if(title == "") title = "untitled.ss9";
+	if(st.dirty) title += " *";
 	max_t := st.r_new.min.x - 20;
 	if(max_t > 40){
 		img.text((10, (TBAR_H - uifont.height) / 2), c_text, (0, 0), uifont, clipf(uifont, title, max_t));
@@ -408,7 +409,7 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	fy0 := sy1;
 	fy1 := BAR_H;
 	fbg := c_bg;
-	if(st.editing || st.dlg_mode != 0 || st.find_mode || st.ren_mode)
+	if(st.editing || st.dlg_mode != 0 || st.find_mode || st.ren_mode || st.confirm_action != 0)
 		fbg = c_editbg;
 	img.draw(Rect((0, fy0), (w, fy1)), fbg, nil, (0, 0));
 	img.draw(Rect((0, fy1 - 1), (w, fy1)), c_border, nil, (0, 0));
@@ -444,7 +445,16 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 
 	cell := M->getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
 	bartext := "";
-	if(st.find_mode){
+	if(st.confirm_action != 0){
+		act := "discard changes";
+		case st.confirm_action {
+		1 => act = "create a new workbook";
+		2 => act = "open another workbook";
+		3 => act = "import a file";
+		4 => act = "quit";
+		}
+		bartext = "Unsaved changes! Press Y to " + act + ", S to save, or Esc to cancel";
+	}else if(st.find_mode){
 		bartext = "Find: " + st.find_buf + "|   (Enter: next, Esc: close)";
 	}else if(st.ren_mode){
 		bartext = "Rename tab: " + st.ren_buf + "|   (Enter: ok, Esc: cancel)";
