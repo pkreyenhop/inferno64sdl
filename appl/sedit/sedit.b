@@ -495,11 +495,22 @@ edit(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem): (
 {
 	if((err := setup()) != nil)
 		return (0, "", err);
+	rc := chan of (int, string, string);
+	spawn edit_proc(ctxt, title, src, defs, rc);
+	return <-rc;
+}
+
+edit_proc(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem, rc: chan of (int, string, string))
+{
+	# Isolate SEdit in its own process group so win.wmctl("exit") never kills the host Lisp REPL!
+	sys->pctl(Sys->NEWPGRP, nil);
 
 	wmclient->init();
 	if(ctxt == nil) ctxt = wmclient->makedrawcontext();
-	if(ctxt == nil)
-		return (0, "", sys->sprint("sedit: cannot make draw context: %r"));
+	if(ctxt == nil){
+		rc <-= (0, "", sys->sprint("sedit: cannot make draw context: %r"));
+		return;
+	}
 
 	open_picker := 0;
 	if(src == ""){
@@ -508,8 +519,10 @@ edit(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem): (
 		if(title == "") title = "Scratch";
 	}
 	(root, perr) := T->parse(src);
-	if(perr != nil || root == nil)
-		return (0, "", "sedit: parse error: " + perr);
+	if(perr != nil || root == nil){
+		rc <-= (0, "", "sedit: parse error: " + perr);
+		return;
+	}
 
 	win := wmclient->window(ctxt, "SEdit — " + title, Wmclient->Appl);
 	initcolors(win.display);
@@ -536,8 +549,9 @@ edit(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem): (
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
+			rc <-= (0, "", nil);
 			win.wmctl("exit");
-			return (0, "", nil);
+			exit;
 		}
 		oldimg := win.image;
 		win.wmctl(ctl);
@@ -587,11 +601,13 @@ edit(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem): (
 					if(eu.editing) commit_edit_atom(eu);
 					if(pt_in(eu.r_done, lx, ly)){
 						out := T->to_str(eu.root);
+						rc <-= (1, out, nil);
 						win.wmctl("exit");
-						return (1, out, nil);
+						exit;
 					}else if(pt_in(eu.r_abort, lx, ly)){
+						rc <-= (0, "", nil);
 						win.wmctl("exit");
-						return (0, "", nil);
+						exit;
 					}else if(pt_in(eu.r_undo, lx, ly)){
 						do_undo(eu);
 					}else if(pt_in(eu.r_defs, lx, ly)){
@@ -706,12 +722,14 @@ edit(ctxt: ref Draw->Context, title, src: string, defs: array of ref DefItem): (
 			eu.notice = "";
 			case c {
 			17 => # Ctrl+Q -> Abort
+				rc <-= (0, "", nil);
 				win.wmctl("exit");
-				return (0, "", nil);
+				exit;
 			19 => # Ctrl+S -> Done & install
 				out := T->to_str(eu.root);
+				rc <-= (1, out, nil);
 				win.wmctl("exit");
-				return (1, out, nil);
+				exit;
 			26 => do_undo(eu);
 			25 => do_redo(eu);
 			Keyboard->Up    => eu.cur = T->nav_parent(eu.cur);
