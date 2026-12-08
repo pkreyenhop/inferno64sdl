@@ -267,7 +267,6 @@ sh-tk sh-tk
 sha1sum sum
 improv wm-improv
 sedit sedit
-sheet wm-sheet
 sieve math-misc
 sig man
 sleep sleep
@@ -361,7 +360,6 @@ wm-redactle wm-redactle
 wm-reddit wm-reddit
 wm-improv wm-improv
 wm-sh wm-sh
-wm-sheet wm-sheet
 wm-spend wm-spend
 wm-vtstock wm-vtstock
 wm-wordle wm-wordle

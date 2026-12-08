@@ -73,7 +73,6 @@ TARG=\
 	samtk.dis\
 	sendmail.dis\
 	sh.dis\
-	sheet.dis\
 	smenu.dis\
 	snake.dis\
 	spend.dis\

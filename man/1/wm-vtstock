@@ -50,5 +50,5 @@ Persistent FX rate cache.
 .B /appl/wm/vtstock.b
 .SH "SEE ALSO"
 .IR wm-networth (1),
-.IR wm-sheet (1),
+.IR wm-improv (1),
 .IR httpget (2)

@@ -21,7 +21,7 @@ Last Month and Per Year totals, and exposes
 published in
 .BR /tmp/spend.addr )
 with two-way sync to
-.IR wm-sheet (1).
+.IR wm-improv (1).
 .PP
 The
 .B -t
@@ -40,5 +40,5 @@ Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/spend.b
 .SH "SEE ALSO"
-.IR wm-sheet (1),
+.IR wm-improv (1),
 .IR wm-fire (1)

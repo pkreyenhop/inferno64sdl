@@ -1,6 +1,6 @@
 .TH WM-FIRE 1
 .SH NAME
-fire \- FIRE Scenario Explorer driving wm/sheet over 9P/Styx
+fire \- FIRE Scenario Explorer driving wm/improv over 9P/Styx
 .SH SYNOPSIS
 .B wm/fire
 [
@@ -9,7 +9,7 @@ fire \- FIRE Scenario Explorer driving wm/sheet over 9P/Styx
 .SH DESCRIPTION
 .I Fire
 is a Limbo/Tk client that connects to a running
-.IR wm-sheet (1)
+.IR wm-improv (1)
 instance over loopback 9P/Styx
 .RB ( /tmp/improv.addr
 mounted at
@@ -40,7 +40,7 @@ option runs the headless self-test.
 .TP
 .B /tmp/improv.addr
 Loopback address of the target
-.I wm/sheet
+.I wm/improv
 instance.
 .TP
 .B /mnt/fire/{summary,inputs,outputs,ctl,event}
@@ -49,6 +49,6 @@ Synthetic 9P filesystem served by
 .SH SOURCE
 .B /appl/wm/fire.b
 .SH "SEE ALSO"
-.IR wm-sheet (1),
+.IR wm-improv (1),
 .IR wm-networth (1),
 .IR wm-spend (1)

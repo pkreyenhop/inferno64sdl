@@ -1,6 +1,6 @@
 #!/dis/sh.dis
 # Launch all Finance apps in 9P dependency order (providers first, clients second)
-/lib/wmapp /Apps/!Sheet &
+/lib/wmapp /Apps/!Improv &
 /lib/wmapp /Apps/!VT &
 /lib/wmapp /Apps/!Property &
 /lib/wmapp /Apps/!Spend &

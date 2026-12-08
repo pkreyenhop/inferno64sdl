@@ -1,6 +1,6 @@
 # Building 9P/Styx Finance Apps in `inferno64sdl`
 
-This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/sheet`, `wm/vtstock`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
+This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/improv`, `wm/vtstock`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
 
 ---
 
@@ -16,7 +16,6 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 | App | Source | Mountpoint | Addr File | Port Range | Data / Cache |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Sheet** | `appl/wm/sheet.b` | `/mnt/improv` | `/tmp/improv.addr` | `19900–19909` | `.ods` / `.csv` / `.s9` workbooks + Scenarios |
 | **Improv** | `appl/improv/` | `/mnt/improv` | `/tmp/improv.addr` | `19910–19919` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` |
 | **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv` |
 | **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv` |
@@ -30,10 +29,10 @@ Each Finance app is a self-contained Limbo GUI app that:
 ### Cross-App 9P Data Flows
 
 - **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
-- **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/sheet` (`Playground!K5`)**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth (preserving prior dated snapshots) and into `Playground!K5` (`home_realistic`) in `wm/sheet`.
-- **`wm/networth` (`/mnt/networth`) → `wm/sheet` (`Playground!E4:G4`)**: Syncs `Investments` (`E4`), `Kiwisaver Peter` (`F4`), and `Kiwisaver Babette` (`G4`) automatically on `wm/sheet` startup (with `/usr/inferno/lib/networth.tsv` cache fallback), via the **Sync 9P** toolbar button, or via `echo sync > /mnt/improv/ctl`, recalculating `Playground!L4` (`Total stocks`) and the full 60-year projection.
-- **`wm/spend` (`/mnt/spend`) ↔ `wm/sheet` (`/mnt/improv`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/sheet` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
-- **`wm/sheet` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/sheet` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/sheet` syncs or recalculates.
+- **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/improv` (`Playground!K5`)**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth (preserving prior dated snapshots) and into `Playground!K5` (`home_realistic`) in `wm/improv`.
+- **`wm/networth` (`/mnt/networth`) → `wm/improv` (`Playground!E4:G4`)**: Syncs `Investments` (`E4`), `Kiwisaver Peter` (`F4`), and `Kiwisaver Babette` (`G4`) automatically on `wm/improv` startup (with `/usr/inferno/lib/networth.tsv` cache fallback), via the **Sync 9P** toolbar button, or via `echo sync > /mnt/improv/ctl`, recalculating `Playground!L4` (`Total stocks`) and the full 60-year projection.
+- **`wm/spend` (`/mnt/spend`) ↔ `wm/improv` (`/mnt/improv`)**: Westpac Bank & Credit Card CSV classification (`lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/improv` syncs `annual_spend` (`1!C15`) automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
+- **`wm/improv` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/improv` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/improv` syncs or recalculates.
 - **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ---
@@ -112,7 +111,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 ### Rule 7 — Manage blocking `/mnt/<app>/event` waiters in a dedicated `ev_loop` goroutine (prevents `mnt: mismatch` and close deadlocks)
 - **Per-client `Styxserver` routing**: A Finance app runs one `styx_loop` for the local pipe (`#|/data1`) and one `styx_loop` per loopback TCP client (`tsrv`). Always store `(srv: ref Styxserver, msg: ref Tmsg.Read)` for every blocked `event` reader and reply on **`w.srv`**, never on the local pipe `srv`. Replying to a TCP client's tag on the local pipe triggers `mnt: mismatch from #|/data1 ... T120 R117` and `[Styxservers] Broken: "write on closed pipe"`.
 - **Never send `Tmsg.Clunk` / `Tmsg.Flush` synchronously to the main GUI goroutine**: On close, the main goroutine leaves its `alt` loop and calls `sys->unmount(nil, mountpt)`, which sends `Tclunk` on the local pipe and blocks until `Rclunk` returns. If `styx_loop` tries to send `Clunk`/`Flush` to `reqc` (read only by the main goroutine), the app **deadlocks permanently on close**.
-- **Pattern** (see `ev_loop` in `appl/wm/sheet.b` and `fire_ev_loop` in `appl/wm/fire.b`): Spawn a tiny dedicated `ev_loop` goroutine that owns `waiters` and `queue` and handles `Read`, `Flush`, `Clunk`, `Drop` (EOF), `Emit`, and `Close`. Because `ev_loop` never calls `sys->unmount()` or UI code, `styx_loop` can always clear flushed/clunked waiters without ever deadlocking with shutdown.
+- **Pattern** (see `ev_loop` in `appl/wm/improv.b` and `fire_ev_loop` in `appl/wm/fire.b`): Spawn a tiny dedicated `ev_loop` goroutine that owns `waiters` and `queue` and handles `Read`, `Flush`, `Clunk`, `Drop` (EOF), `Emit`, and `Close`. Because `ev_loop` never calls `sys->unmount()` or UI code, `styx_loop` can always clear flushed/clunked waiters without ever deadlocking with shutdown.
 
 ---
 

@@ -157,5 +157,4 @@ Loopback TCP 9P dial address
 .BR main.b ,
 .BR mkfile )
 .SH "SEE ALSO"
-.IR wm-sheet (1),
 .IR wm-fire (1)

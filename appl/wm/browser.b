@@ -5,7 +5,7 @@ implement Browser;
 #   - Top NeXTSTEP-style Shelf with quick-jump wells (/, Home, Apps, appl, mnt, doc, tmp)
 #   - Multi-column Miller browser: selecting a directory opens it in the next column
 #   - Right-hand NeXTSTEP Inspector & live text preview for selected files / !App bundles
-#   - Smart launching: !App -> wmapp, .ods/.s9 -> wm/sheet, .pdf/.md -> wm/pdf,
+#   - Smart launching: !App -> wmapp, .ss9/.s9/.ods -> wm/improv, .pdf/.md -> wm/pdf,
 #     .epub -> wm/epub, .b/.m -> wm/led, .z3/.z5/.z8 -> wm/zmachine, images -> wm/view
 #   - Full keyboard (Arrows/HJKL, Enter, Backspace, N=New Folder, R=Rename, Del, Ctrl+Q)
 #     and per-column mouse-wheel scrolling
@@ -539,8 +539,8 @@ open_entry(win: ref Window, e: ref Entry, path: string)
 
 	mod := "/dis/wm/led.dis";
 	cmdname := "wm/led";
-	if(endswith(path, ".ods") || endswith(path, ".s9")){
-		mod = "/dis/wm/sheet.dis"; cmdname = "wm/sheet";
+	if(endswith(path, ".ods") || endswith(path, ".s9") || endswith(path, ".ss9")){
+		mod = "/dis/wm/improv.dis"; cmdname = "wm/improv";
 	} else if(endswith(path, ".pdf") || endswith(path, ".md")){
 		mod = "/dis/wm/pdf.dis"; cmdname = "wm/pdf";
 	} else if(endswith(path, ".epub")){

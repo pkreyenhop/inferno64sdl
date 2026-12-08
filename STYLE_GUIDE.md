@@ -1,6 +1,6 @@
 # `inferno64sdl` UI Style & Usability Guide
 
-A design system and usability standard for building native Limbo GUI applications (`appl/wm/*.b`) in **`inferno64sdl`**. Every Finance app (`wm/sheet`, `wm/vtstock`, `wm/property`, `wm/networth`, `wm/spend`, `wm/fire`), Workspace Browser (`wm/browser`), Reader (`wm/hn`, `wm/reddit`, `wm/pdf`, `wm/epub`), and Dev Tool (`wm/bsh`, `wm/led`) follows these visual tokens and interaction patterns so the entire desktop looks and behaves like one cohesive OS.
+A design system and usability standard for building native Limbo GUI applications (`appl/wm/*.b`) in **`inferno64sdl`**. Every Finance app (`wm/improv`, `wm/vtstock`, `wm/property`, `wm/networth`, `wm/spend`, `wm/fire`), Workspace Browser (`wm/browser`), Reader (`wm/hn`, `wm/reddit`, `wm/pdf`, `wm/epub`), and Dev Tool (`wm/bsh`, `wm/led`) follows these visual tokens and interaction patterns so the entire desktop looks and behaves like one cohesive OS.
 
 ---
 
@@ -18,7 +18,7 @@ A design system and usability standard for building native Limbo GUI application
 
 | Stack | When to Use | Reference Apps |
 | :--- | :--- | :--- |
-| **Custom `Draw` (`wmclient` + off-screen `bufimg`)** | Dashboards, tables, charts, split-panes, Miller columns, readers, editors, games—anything needing crisp custom typography, smooth scrolling, or dense layouts. | `wm/spend`, `wm/property`, `wm/networth`, `wm/vtstock`, `wm/sheet`, `wm/browser`, `wm/hn`, `wm/led` |
+| **Custom `Draw` (`wmclient` + off-screen `bufimg`)** | Dashboards, tables, charts, split-panes, Miller columns, readers, editors, games—anything needing crisp custom typography, smooth scrolling, or dense layouts. | `wm/spend`, `wm/property`, `wm/networth`, `wm/vtstock`, `wm/improv`, `wm/browser`, `wm/hn`, `wm/led` |
 | **`Tk` Widgets (`tkclient` + `tk`)** | Compact control panels, forms, sliders, dialogs, and small desktop utilities. | `wm/fire`, `wm/calendar`, `wm/about` |
 
 ### Window Chrome & Initial Sizing
@@ -102,7 +102,7 @@ load_font(path: string): ref Font
 | **Compact / Meta** | `f_sm` | `/fonts/vera/vera/vera.12.font` | Status bar, subtitles, timestamps, key hints |
 | **Monospace** | `f_mono` | `/fonts/vera/veramono/veramono.12.font` | File paths, code previews, 9P endpoints, numeric IDs |
 
-*(For dense full-screen reading or terminals like `wm/sheet`, `wm/bsh`, `wm/led`, use `16–18 pt` Vera / Vera Mono.)*
+*(For dense full-screen reading or terminals like `wm/improv`, `wm/bsh`, `wm/led`, use `16–18 pt` Vera / Vera Mono.)*
 
 ---
 
@@ -134,7 +134,7 @@ Structure custom `Draw` apps into **four predictable vertical bands** separated 
 
 ### Standard Metrics
 - **Outer padding**: `12–16 px` horizontal, `10–12 px` vertical.
-- **Header / Hero bar**: `HERO_H = 68–78 px` (or `40–44 px` for compact toolbar-only apps like `wm/sheet`).
+- **Header / Hero bar**: `HERO_H = 68–78 px` (or `40–44 px` for compact toolbar-only apps like `wm/improv`).
 - **Tab / Sub-toolbar**: `TBAR_H = 34–38 px`.
 - **Table header**: `HDR_H = 26–28 px`.
 - **List / Table row**: `ROW_H = 26–28 px` (always vertically center text with `ty := ry0 + (ROW_H - f.height) / 2`).

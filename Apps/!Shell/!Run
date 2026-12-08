@@ -1,8 +1,8 @@
 #!/dis/sh.dis
 load std
-if {ftest -f /tmp/sheet.addr} {
-	mount -A `{cat /tmp/sheet.addr} /mnt/sheet >[2]/dev/null
+if {ftest -f /tmp/improv.addr} {
+	mount -A `{cat /tmp/improv.addr} /mnt/improv >[2]/dev/null
 } {
-	mount -A tcp!127.0.0.1!19900 /mnt/sheet >[2]/dev/null
+	mount -A tcp!127.0.0.1!19910 /mnt/improv >[2]/dev/null
 }
 wm/sh
