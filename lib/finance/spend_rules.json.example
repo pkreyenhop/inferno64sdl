@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "description": "Generic FIRE spending classification rules. Copy to /usr/inferno/lib/spend_rules.json and customize with your own accounts/merchants.",
+  "rules": [
+    {
+      "priority": 10,
+      "category": "Excluded (Rental / Non-FIRE)",
+      "type": "excluded",
+      "amount_sign": "any",
+      "match_any": ["RENTAL PROPERTY", "MYRENT", "PROPERTY MGMT"]
+    },
+    {
+      "priority": 20,
+      "category": "Internal Transfer / Savings",
+      "type": "transfer",
+      "amount_sign": "any",
+      "match_any": ["INTERNAL TRANSFER", "SAVINGS TRANSFER", "BONUS SAVER"]
+    },
+    {
+      "priority": 30,
+      "category": "CC Payment",
+      "type": "transfer",
+      "amount_sign": "any",
+      "match_any": ["PAYMENT RECEIVED THANK YOU", "CREDIT CARD PAYMENT", "AUTO PAY CARD"]
+    },
+    {
+      "priority": 40,
+      "category": "Investments",
+      "type": "investment",
+      "amount_sign": "negative",
+      "match_any": ["INVESTNOW", "VANGUARD", "SHARESIES", "HATCH", "INTERACTIVE BROKERS", "KERNEL"]
+    },
+    {
+      "priority": 50,
+      "category": "Income",
+      "type": "income",
+      "amount_sign": "positive",
+      "match_any": ["SALARY", "PAYROLL", "WAGES", "DIVIDEND", "INTEREST CREDIT"]
+    },
+    {
+      "priority": 60,
+      "category": "Groceries",
+      "type": "expense",
+      "amount_sign": "negative",
+      "exclude_any": ["FUEL", "PETROL"],
+      "match_any": ["SUPERMARKET", "GROCERY", "PAK N SAVE", "WOOLWORTHS", "NEW WORLD", "COUNTDOWN", "ALDI", "COSTCO"]
+    },
+    {
+      "priority": 70,
+      "category": "Dining & Takeaway",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["UBER EATS", "DOORDASH", "CAFE", "COFFEE", "RESTAURANT", "BAKERY", "PIZZA", "SUSHI"]
+    },
+    {
+      "priority": 80,
+      "category": "Transport, Fuel & Vehicle",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["FUEL", "PETROL", "BP ", "SHELL", "MOBIL", "UBER TRIP", "PARKING", "TRANSIT", "AUTO", "MECHANIC"]
+    },
+    {
+      "priority": 90,
+      "category": "Housing, Rates & Utilities",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["CITY COUNCIL", "RATES", "ELECTRICITY", "ENERGY", "POWER", "BROADBAND", "INTERNET", "WATER", "HARDWARE", "BUNNINGS"]
+    },
+    {
+      "priority": 100,
+      "category": "Health, Pharmacy & Dental",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["PHARMACY", "CHEMIST", "DENTAL", "DOCTOR", "MEDICAL", "CLINIC", "OPTOMETRIST"]
+    },
+    {
+      "priority": 110,
+      "category": "Insurance",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["INSURANCE", "SOUTHERN CROSS", "AA INSURANCE", "STATE INS"]
+    },
+    {
+      "priority": 120,
+      "category": "Subscriptions & Digital",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["NETFLIX", "SPOTIFY", "APPLE.COM", "GOOGLE", "OPENAI", "ANTHROPIC", "GITHUB", "AMAZON PRIME"]
+    },
+    {
+      "priority": 130,
+      "category": "Travel & Holidays",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["AIRLINES", "FLIGHT", "HOTEL", "AIRBNB", "BOOKING.COM", "EXPEDIA"]
+    },
+    {
+      "priority": 140,
+      "category": "Family & Education",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["SCHOOL", "UNIVERSITY", "CHILDCARE", "POCKET MONEY", "TUITION"]
+    },
+    {
+      "priority": 150,
+      "category": "Shopping & Retail",
+      "type": "expense",
+      "amount_sign": "negative",
+      "match_any": ["AMAZON", "KMART", "WAREHOUSE", "TARGET", "IKEA", "CLOTHING", "BOOKSHOP"]
+    },
+    {
+      "priority": 999,
+      "category": "Other / Misc",
+      "type": "expense",
+      "amount_sign": "any",
+      "match_any": []
+    }
+  ]
+}

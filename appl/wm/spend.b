@@ -184,7 +184,7 @@ savings_rate_pct := 0.0;
 active_tab := 0;	# 0=Categories, 1=Transactions
 filter_cat := "";	# ""=all transactions
 scroll_y := 0;
-status_msg := "9P: /mnt/spend  |  Click + Load CSV (or press O) to load Westpac Bank / CC exports";
+status_msg := "9P: /mnt/spend  |  Click + Load CSV (or press O) to load Bank / CC exports";
 
 # Modal CSV File Picker State
 dlg_open := 0;
@@ -561,12 +561,18 @@ jgroups_arr(obj: ref JValue, key: string, up: int): array of array of string
 
 load_rules()
 {
-	path := USER_RULES;
-	ib := bufio->open(path, Bufio->OREAD);
-	if(ib == nil){
-		path = DEF_RULES;
-		ib = bufio->open(path, Bufio->OREAD);
+	ib := bufio->open(USER_RULES, Bufio->OREAD);
+	if(ib != nil){
+		ib.close();
+		load_rules_from(USER_RULES);
+		return;
 	}
+	load_rules_from(DEF_RULES);
+}
+
+load_rules_from(path: string)
+{
+	ib := bufio->open(path, Bufio->OREAD);
 	if(ib == nil){
 		rules = array[0] of ref Rule;
 		return;
@@ -890,7 +896,7 @@ clear_all_data()
 	scroll_y = 0;
 	save_files_list();
 	recompute_metrics();
-	status_msg = "Cleared — click + Load CSV (or press O) to load Westpac CSVs";
+	status_msg = "Cleared — click + Load CSV (or press O) to load Bank / CC CSVs";
 }
 
 # --- Metrics & Category Aggregation ---
@@ -1649,7 +1655,7 @@ draw_hero(img: ref Image, w: int)
 
 	if(len txns == 0){
 		img.text((14, 14), c_ink, (0, 0), f_big, "FIRE Spending & Savings Classifier");
-		img.text((14, 44), c_muted, (0, 0), f_ui, "Click + Load CSV (or press O) to load Westpac Bank & Credit Card CSV exports");
+		img.text((14, 44), c_muted, (0, 0), f_ui, "Click + Load CSV (or press O) to load Bank & Credit Card CSV exports");
 		return;
 	}
 
@@ -1866,7 +1872,7 @@ draw_file_picker(img: ref Image, w, h: int)
 	img.border(r_dlg_box, 2, c_blue, (0, 0));
 
 	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_blue, nil, (0, 0));
-	img.text((px + 12, py + 9), c_bg, (0, 0), f_uibd, "Load Westpac Bank or Credit Card CSV");
+	img.text((px + 12, py + 9), c_bg, (0, 0), f_uibd, "Load Bank or Credit Card CSV");
 
 	fy := py + 34;
 	img.draw(Rect((px + 2, fy), (px + pw - 2, fy + 36)), c_hdrbg, nil, (0, 0));
@@ -1932,49 +1938,39 @@ assert_cls(desc: string, amt: real, exp_cat, exp_type: string)
 
 run_selftest()
 {
-	if(len rules != 20){
-		sys->fprint(sys->fildes(2), "FAIL: expected 20 rules, got %d\n", len rules);
+	# Always run self-test against the generic tracked ruleset so -t is portable
+	load_rules_from(DEF_RULES);
+	if(len rules < 10){
+		sys->fprint(sys->fildes(2), "FAIL: expected generic rules, got %d\n", len rules);
 		raise "fail:test";
 	}
-	# Verify all critical priority & exclusion edge cases
-	assert_cls("DUNEDIN CITY COUNCIL RATES | DD | ", -450.0, "Excluded (DCC / ORC / MyRent)", "excluded");
-	assert_cls("WESTPAC CREDIT CARD | PAYMENT | ", -2500.0, "CC Payment", "transfer");
-	assert_cls("INVESTNOW | AP | ", -3000.0, "Investments", "investment");
-	assert_cls("EMPLOYER PAYROLL | DIRECT CREDIT | ", 10000.0, "Income", "income");
-	assert_cls("FRM 0000-0000002-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
-	assert_cls("FRM 0000-0000001-01 | DIRECT CREDIT | ", 2500.0, "Income", "income");
-	assert_cls("From 0000-0000001-01 | DIRECT CREDIT | ", 500.0, "Income", "income");
-	assert_cls("FRM 0000-0000001-02 | DIRECT CREDIT | ", 5000.0, "Internal Transfer / Savings", "transfer");
-	assert_cls("TO 0000-0000002-01 | TRANSFER | ", -500.0, "Internal Transfer / Savings", "transfer");
-	assert_cls("RENTAL PROPERTY - INITIO HAMILTON NZL | PURCHASES | ", -130.53, "Excluded (DCC / ORC / MyRent)", "excluded");
-	assert_cls("PAYMENT RECEIVED THANK YOU NZL |  | ", 95.0, "CC Payment", "transfer");
-	assert_cls("SMZ*Dunedin Dental Caa Dunedin OTA | PURCHASES | ", -350.0, "Health, Pharmacy & Dental", "expense");
-	assert_cls("AA HEAD OFFICE AUCKLAND NZL | PURCHASES | ", -59.60, "Transport, Fuel & Vehicle", "expense");
-	assert_cls("Z Vivian St Wellington NZL | PURCHASES | ", -62.12, "Transport, Fuel & Vehicle", "expense");
-	assert_cls("ANTHROPIC* CLAUDE SUB SAN FRANCISCO CA | PURCHASES | ", -40.0, "Subscriptions & Digital", "expense");
-	assert_cls("GERMANY | TRANSFER | ", -100.0, "Other / Misc", "expense");
-	assert_cls("REWE MARKT BERLIN DEU | VISA ", -45.0, "Travel & Holidays", "expense");
-	assert_cls("PAK N SAVE FUEL PETONE | EFTPOS | ", -95.0, "Transport, Fuel & Vehicle", "expense");
-	assert_cls("PAK N SAVE PETONE | EFTPOS | ", -180.0, "Groceries", "expense");
-	assert_cls("UBER EATS WELLINGTON | VISA ", -38.0, "Dining & Takeaway", "expense");
-	assert_cls("UBER TRIP WELLINGTON | VISA ", -24.0, "Transport, Fuel & Vehicle", "expense");
-	assert_cls("Zoe (Family Member) | AUTOMATIC PAYMENT | ", -50.0, "Family / Pocket Money", "expense");
-	assert_cls("SUPERCHEAP AUTO | EFTPOS | ", -42.0, "Transport, Fuel & Vehicle", "expense");
-	assert_cls("WGTN CITY COUNCIL | DD | ", -600.0, "Housing, Rates & Utilities", "expense");
+	assert_cls("MYRENT RENTAL PROPERTY | DD | ", -450.0, "Excluded (Rental / Non-FIRE)", "excluded");
+	assert_cls("CREDIT CARD PAYMENT | PAYMENT | ", -2500.0, "CC Payment", "transfer");
+	assert_cls("VANGUARD ETF | AP | ", -3000.0, "Investments", "investment");
+	assert_cls("ACME CORP SALARY | DIRECT CREDIT | ", 10000.0, "Income", "income");
+	assert_cls("INTERNAL TRANSFER | TRANSFER | ", -500.0, "Internal Transfer / Savings", "transfer");
+	assert_cls("PAYMENT RECEIVED THANK YOU |  | ", 95.0, "CC Payment", "transfer");
+	assert_cls("CITY DENTAL CLINIC | PURCHASES | ", -350.0, "Health, Pharmacy & Dental", "expense");
+	assert_cls("ANTHROPIC CLAUDE SUB | PURCHASES | ", -40.0, "Subscriptions & Digital", "expense");
+	assert_cls("PAK N SAVE FUEL | EFTPOS | ", -95.0, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("SUPERMARKET CENTRAL | EFTPOS | ", -180.0, "Groceries", "expense");
+	assert_cls("UBER EATS | VISA ", -38.0, "Dining & Takeaway", "expense");
+	assert_cls("UBER TRIP | VISA ", -24.0, "Transport, Fuel & Vehicle", "expense");
+	assert_cls("CITY COUNCIL RATES | DD | ", -600.0, "Housing, Rates & Utilities", "expense");
 
 	# Verify Bank & CC CSV parsing + FIRE spend + savings rate
 	bcsv := "/tmp/spend_test_bank.csv";
 	ccsv := "/tmp/spend_test_cc.csv";
 	bfd := sys->create(bcsv, Sys->OWRITE, 8r600);
 	sys->fprint(bfd, "Date,Amount,Other Party,Description,Reference,Particulars,Analysis Code\n");
-	sys->fprint(bfd, "01/01/2026,10000.00,\"EMPLOYER PAYROLL\",\"DIRECT CREDIT\",\"\",\"\",\"\"\n");
-	sys->fprint(bfd, "15/06/2026,-2000.00,\"PAK N SAVE PETONE\",\"EFTPOS\",\"\",\"\",\"\"\n");
-	sys->fprint(bfd, "31/12/2026,-1000.00,\"DUNEDIN CITY COU\",\"RATES\",\"\",\"\",\"\"\n");
+	sys->fprint(bfd, "01/01/2026,10000.00,\"ACME CORP SALARY\",\"DIRECT CREDIT\",\"\",\"\",\"\"\n");
+	sys->fprint(bfd, "15/06/2026,-2000.00,\"SUPERMARKET CENTRAL\",\"EFTPOS\",\"\",\"\",\"\"\n");
+	sys->fprint(bfd, "31/12/2026,-1000.00,\"MYRENT RENTAL PROPERTY\",\"RATES\",\"\",\"\",\"\"\n");
 	bfd = nil;
 	cfd := sys->create(ccsv, Sys->OWRITE, 8r600);
 	sys->fprint(cfd, "Process Date,Amount,Other Party,Credit Plan Name,Transaction Date,Foreign Details,City,Country Code\n");
-	sys->fprint(cfd, "02/12/2026,-500.00,\"UBER EATS WELLINGTON     \",\"STANDARD\",\"01/12/2026\",\"\",\"\",\"\"\n");
-	sys->fprint(cfd, "03/12/2026,-500.00,\"REWE BERLIN DEU          \",\"STANDARD\",\"02/12/2026\",\"\",\"\",\"\"\n");
+	sys->fprint(cfd, "02/12/2026,-500.00,\"UBER EATS                \",\"STANDARD\",\"01/12/2026\",\"\",\"\",\"\"\n");
+	sys->fprint(cfd, "03/12/2026,-500.00,\"HOTEL SAMPLE             \",\"STANDARD\",\"02/12/2026\",\"\",\"\",\"\"\n");
 	cfd = nil;
 
 	loaded_files = array[0] of string;
@@ -1988,12 +1984,12 @@ run_selftest()
 		raise "fail:test";
 	}
 	recompute_metrics();
-	# Income=10000, Expense=2000+500+500=3000 (DCC excluded), Savings rate=70.0%
+	# Income=10000, Expense=2000+500+500=3000 (rental excluded), Savings rate=70.0%
 	if(total_income != 10000.0 || total_expense != 3000.0 || savings_rate_pct < 69.9 || savings_rate_pct > 70.1){
 		sys->fprint(sys->fildes(2), "FAIL metrics: inc=%.0f exp=%.0f sav=%.1f%%\n",
 			total_income, total_expense, savings_rate_pct);
 		raise "fail:test";
 	}
-	sys->print("wm/spend: self-test passed (20 rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s)\n",
-		savings_rate_pct, last_month);
+	sys->print("wm/spend: self-test passed (%d rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s)\n",
+		len rules, savings_rate_pct, last_month);
 }

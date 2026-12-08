@@ -1,0 +1,11 @@
+# Net Worth Tracker accounts template
+# Copy to /usr/inferno/lib/networth_accounts.tsv and edit to match your accounts.
+# category: liquid | property
+# property_type (optional): home | rental (auto-syncs from /mnt/property/summary)
+# key	label	category	property_type
+retirement_1	Retirement 1	liquid	
+retirement_2	Retirement 2	liquid	
+emergency	Emergency Fund	liquid	
+investments	Investments	liquid	
+inv_property	Investment Property	property	rental
+home	Home	property	home

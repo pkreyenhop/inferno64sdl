@@ -1,0 +1,6 @@
+# Property Tracker configuration template
+# Copy to /usr/inferno/lib/properties.tsv and edit with your own properties.
+# Types: home, rental, commercial, land (any number of properties supported).
+# key	type	label	address	qv_id	qv_url	homes_url	oneroof_url	rv	rv_note	seed_qv	seed_homes	seed_oneroof
+home	home	Home	123 Example Road, Sample City	000000	https://www.qv.co.nz/property-search/property-details/000000/	https://homes.co.nz/address/example/123-example-road/abc	https://www.oneroof.co.nz/property/example/123-example-road/abc	850000	RV (2025)	850000	860000	840000
+rental1	rental	Rental	45 Sample Street, Sample Town	000001	https://www.qv.co.nz/property-search/property-details/000001/	https://homes.co.nz/address/example/45-sample-street/def	https://www.oneroof.co.nz/property/example/45-sample-street/def	450000	RV (2025)	460000	455000	465000

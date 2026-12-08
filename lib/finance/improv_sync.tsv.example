@@ -1,0 +1,9 @@
+# Improv 9P Sync mapping template
+# Copy to /usr/inferno/lib/improv_sync.tsv and map 9P fields to your workbook cells or named ranges.
+# Use '*' as target_sheet to target a Named Range in your workbook.
+# source	field	target_sheet	target_cell_or_name
+networth	investments	Sheet1	B2
+networth	retirement_1	Sheet1	B3
+networth	retirement_2	Sheet1	B4
+property	home_realistic	Sheet1	B5
+spend	annual_spend	*	annual_spend

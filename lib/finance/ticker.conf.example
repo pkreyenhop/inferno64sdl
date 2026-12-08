@@ -1,0 +1,6 @@
+# ETF / Stock Tracker configuration template
+# Copy to /usr/inferno/lib/ticker.conf (or pass ticker as CLI arg: wm/vtstock VTI)
+ticker=VT
+name=Vanguard Total World Stock ETF
+base_currency=NZD
+fx_targets=USD,EUR,GBP

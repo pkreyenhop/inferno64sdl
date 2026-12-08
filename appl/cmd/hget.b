@@ -122,9 +122,9 @@ run_selftest()
 		("Yahoo VT",      "https://query1.finance.yahoo.com/v8/finance/chart/VT?range=1d&interval=5m"),
 		("ECB FX",        "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP"),
 		("Open-Meteo",    "https://api.open-meteo.com/v1/forecast?latitude=-41.29&longitude=174.78&current=temperature_2m"),
-		("QV Karori",     "https://www.qv.co.nz/property-search/property-details/000000/"),
-		("Homes Karori",  "https://homes.co.nz/address/wellington/karori/example/123-example-road/abc"),
-		("OneRoof",       "https://www.oneroof.co.nz/estimate/example-road"),
+		("QV Home",       "https://www.qv.co.nz/"),
+		("Homes.co.nz",   "https://homes.co.nz/"),
+		("OneRoof",       "https://www.oneroof.co.nz/"),
 		("Wikipedia",     "https://en.wikipedia.org/api/rest_v1/page/summary/Inferno_(operating_system)"),
 		("Std Ebooks",    "https://standardebooks.org/ebooks"),
 	};

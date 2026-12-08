@@ -26,6 +26,46 @@ MNT: con "/mnt/improv";
 FIRE_MNT: con "/mnt/fire";
 ADDR_FILE: con "/tmp/improv.addr";
 DEF_ADDR: con "tcp!127.0.0.1!19910";
+FIRE_CONF: con "/usr/inferno/lib/fire.conf";
+DEF_FIRE_CONF: con "/lib/finance/fire.conf.example";
+
+cfg_in_growth := "stock_growth";
+cfg_in_infl   := "inflation";
+cfg_in_wd     := "Withdrawal_rate";
+cfg_in_spend  := "annual_spend";
+cfg_out_p1_1   := "sheets/1/val/C20";
+cfg_out_p2_1   := "sheets/1/val/E20";
+cfg_out_p1_all := "sheets/1/val/C22";
+cfg_out_p2_all := "sheets/1/val/E22";
+
+load_fire_conf()
+{
+	txt := readfile(FIRE_CONF);
+	if(txt == "") txt = readfile(DEF_FIRE_CONF);
+	if(txt == "") return;
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		eq := -1;
+		for(i := 0; i < len ln; i++)
+			if(ln[i] == '='){ eq = i; break; }
+		if(eq <= 0) continue;
+		k := trim(ln[0:eq]);
+		v := trim(ln[eq + 1:]);
+		if(len v == 0) continue;
+		case k {
+		"input_growth"     => cfg_in_growth = v;
+		"input_inflation"  => cfg_in_infl = v;
+		"input_withdrawal" => cfg_in_wd = v;
+		"input_spend"      => cfg_in_spend = v;
+		"out_p1_1"         => cfg_out_p1_1 = v;
+		"out_p2_1"         => cfg_out_p2_1 = v;
+		"out_p1_all"       => cfg_out_p1_all = v;
+		"out_p2_all"       => cfg_out_p2_all = v;
+		}
+	}
+}
 
 QROOT, QSUMMARY, QINPUTS, QOUTPUTS, QCTL, QEVENT: con iota;
 FIRE_FS_NAMES := array[] of { "", "summary", "inputs", "outputs", "ctl", "event" };
@@ -234,10 +274,10 @@ refresh_outputs(top: ref Tk->Toplevel)
 		return;
 	}
 	rg := readfile(MNT + "/names/real_growth");
-	p1_1 := readfile(MNT + "/sheets/1/val/C20");
-	p2_1 := readfile(MNT + "/sheets/1/val/E20");
-	p1_all := readfile(MNT + "/sheets/1/val/C22");
-	p2_all := readfile(MNT + "/sheets/1/val/E22");
+	p1_1 := readfile(MNT + "/" + cfg_out_p1_1);
+	p2_1 := readfile(MNT + "/" + cfg_out_p2_1);
+	p1_all := readfile(MNT + "/" + cfg_out_p1_all);
+	p2_all := readfile(MNT + "/" + cfg_out_p2_all);
 	if(rg == nil){
 		connected = 0;
 		cmd(top, ".st configure -text {Lost connection to /mnt/improv — click Connect} -fg #dc2626");
@@ -293,10 +333,10 @@ load_from_sheet(top: ref Tk->Toplevel, save_orig: int)
 {
 	if(!connected)
 		return;
-	cur_growth = parse_pct(readfile(MNT + "/names/stock_growth"), 10.0);
-	cur_infl   = parse_pct(readfile(MNT + "/names/inflation"), 3.0);
-	cur_wr     = parse_pct(readfile(MNT + "/names/Withdrawal_rate"), 4.0);
-	sp := readfile(MNT + "/names/annual_spend");
+	cur_growth = parse_pct(readfile(MNT + "/names/" + cfg_in_growth), 10.0);
+	cur_infl   = parse_pct(readfile(MNT + "/names/" + cfg_in_infl), 3.0);
+	cur_wr     = parse_pct(readfile(MNT + "/names/" + cfg_in_wd), 4.0);
+	sp := readfile(MNT + "/names/" + cfg_in_spend);
 	if(len sp > 0)
 		cur_spend = int real sp;
 	if(save_orig){
@@ -318,10 +358,10 @@ apply_all(top: ref Tk->Toplevel)
 		refresh_outputs(top);
 		return;
 	}
-	writefile(MNT + "/names/stock_growth", fmt_pct(cur_growth));
-	writefile(MNT + "/names/inflation", fmt_pct(cur_infl));
-	writefile(MNT + "/names/Withdrawal_rate", fmt_pct(cur_wr));
-	writefile(MNT + "/names/annual_spend", string cur_spend);
+	writefile(MNT + "/names/" + cfg_in_growth, fmt_pct(cur_growth));
+	writefile(MNT + "/names/" + cfg_in_infl, fmt_pct(cur_infl));
+	writefile(MNT + "/names/" + cfg_in_wd, fmt_pct(cur_wr));
+	writefile(MNT + "/names/" + cfg_in_spend, string cur_spend);
 	writefile(MNT + "/ctl", "batch off");
 	sync_sliders(top);
 	refresh_outputs(top);
@@ -335,21 +375,21 @@ run_sweep_spend(top: ref Tk->Toplevel)
 	txt := "Annual Spend   | 1st Batch (P1 / P2) | All Investments (P1 / P2)\n";
 	txt += "---------------+---------------------+------------------------------\n";
 	for(sp := 80000; sp <= 200000; sp += 15000){
-		if(writefile(MNT + "/names/annual_spend", string sp) < 0){
+		if(writefile(MNT + "/names/" + cfg_in_spend, string sp) < 0){
 			connected = 0;
 			refresh_outputs(top);
 			return;
 		}
-		p1_1 := readfile(MNT + "/sheets/1/val/C20");
-		p2_1 := readfile(MNT + "/sheets/1/val/E20");
-		p1_a := readfile(MNT + "/sheets/1/val/C22");
-		p2_a := readfile(MNT + "/sheets/1/val/E22");
+		p1_1 := readfile(MNT + "/" + cfg_out_p1_1);
+		p2_1 := readfile(MNT + "/" + cfg_out_p2_1);
+		p1_a := readfile(MNT + "/" + cfg_out_p1_all);
+		p2_a := readfile(MNT + "/" + cfg_out_p2_all);
 		mark := " ";
 		if(sp == saved) mark = "*";
 		txt += sys->sprint("%s$%-12s | %-7s / %-9s | %-13s / %s\n",
 			mark, fmt_commas(sp), p1_1, p2_1, p1_a, p2_a);
 	}
-	writefile(MNT + "/names/annual_spend", string saved);
+	writefile(MNT + "/names/" + cfg_in_spend, string saved);
 	cmd(top, ".sw.t delete 1.0 end");
 	cmd(top, ".sw.t insert end {" + txt + "}");
 	refresh_outputs(top);
@@ -363,20 +403,20 @@ run_sweep_growth(top: ref Tk->Toplevel)
 	txt := "Stock Growth   | Real  | 1st Batch (P1/P2) | All Investments (P1 / P2)\n";
 	txt += "---------------+-------+-------------------+------------------------------\n";
 	for(g := 5; g <= 12; g++){
-		if(writefile(MNT + "/names/stock_growth", sys->sprint("%d%%", g)) < 0){
+		if(writefile(MNT + "/names/" + cfg_in_growth, sys->sprint("%d%%", g)) < 0){
 			connected = 0;
 			refresh_outputs(top);
 			return;
 		}
 		rg   := readfile(MNT + "/names/real_growth");
-		p1_1 := readfile(MNT + "/sheets/1/val/C20");
-		p2_1 := readfile(MNT + "/sheets/1/val/E20");
-		p1_a := readfile(MNT + "/sheets/1/val/C22");
-		p2_a := readfile(MNT + "/sheets/1/val/E22");
+		p1_1 := readfile(MNT + "/" + cfg_out_p1_1);
+		p2_1 := readfile(MNT + "/" + cfg_out_p2_1);
+		p1_a := readfile(MNT + "/" + cfg_out_p1_all);
+		p2_a := readfile(MNT + "/" + cfg_out_p2_all);
 		txt += sys->sprint(" %-13s | %-5s | %-7s / %-7s | %-13s / %s\n",
 			sys->sprint("%d%%", g), rg, p1_1, p2_1, p1_a, p2_a);
 	}
-	writefile(MNT + "/names/stock_growth", fmt_pct(saved));
+	writefile(MNT + "/names/" + cfg_in_growth, fmt_pct(saved));
 	cmd(top, ".sw.t delete 1.0 end");
 	cmd(top, ".sw.t insert end {" + txt + "}");
 	refresh_outputs(top);
@@ -397,10 +437,10 @@ run_sweep_wr(top: ref Tk->Toplevel)
 			refresh_outputs(top);
 			return;
 		}
-		p1_1 := readfile(MNT + "/sheets/1/val/C20");
-		p2_1 := readfile(MNT + "/sheets/1/val/E20");
-		p1_a := readfile(MNT + "/sheets/1/val/C22");
-		p2_a := readfile(MNT + "/sheets/1/val/E22");
+		p1_1 := readfile(MNT + "/" + cfg_out_p1_1);
+		p2_1 := readfile(MNT + "/" + cfg_out_p2_1);
+		p1_a := readfile(MNT + "/" + cfg_out_p1_all);
+		p2_a := readfile(MNT + "/" + cfg_out_p2_all);
 		txt += sys->sprint(" %-13s | %-7s / %-9s | %-13s / %s\n",
 			rs, p1_1, p2_1, p1_a, p2_a);
 	}
@@ -522,6 +562,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		return;
 	}
 
+	load_fire_conf();
 	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 	tkclient->init();
 	if(ctxt == nil)

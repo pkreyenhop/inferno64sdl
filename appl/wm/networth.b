@@ -5,6 +5,7 @@ implement WmNetWorth;
 #
 # Components (all in NZD):
 #   Investments & Liquid: Retirement 1, Retirement 2, Emergency Fund, Investments
+#   (customizable via /usr/inferno/lib/networth_accounts.tsv)
 #   Property:             Investment Property, Home
 #
 # Milestones (live ECB FX rates via Frankfurter API):
@@ -54,9 +55,11 @@ WmNetWorth: module
 	init: fn(ctxt: ref Draw->Context, argv: list of string);
 };
 
-DATA_PATH: con "/usr/inferno/lib/networth.tsv";
-FX_CACHE:  con "/usr/inferno/lib/fx_rates.tsv";
-MOUNT_PT:  con "/mnt/networth";
+DATA_PATH:     con "/usr/inferno/lib/networth.tsv";
+ACCT_PATH:     con "/usr/inferno/lib/networth_accounts.tsv";
+DEF_ACCT_PATH: con "/lib/finance/networth_accounts.tsv.example";
+FX_CACHE:      con "/usr/inferno/lib/fx_rates.tsv";
+MOUNT_PT:      con "/mnt/networth";
 
 # Layout constants
 HERO_H: con 72;
@@ -99,8 +102,8 @@ FS_NAMES := array[] of {
 # Data models
 Snapshot: adt {
 	date: string;		# YYYY-MM-DD
-	retirement_1: real;
-	retirement_2: real;
+	acct1: real;
+	acct2: real;
 	emergency: real;
 	investments: real;
 	inv_property: real;
@@ -204,6 +207,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	rates = ref FxRates(0.58, 0.53, 0.45, "default", 0);
 	snaps = array[0] of ref Snapshot;
+	load_accounts_cfg();
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
 		run_selftest();
@@ -354,9 +358,30 @@ load_font(path: string): ref Font
 
 # --- Math & Calculations ---
 
+load_accounts_cfg()
+{
+	bio := bufio->open(ACCT_PATH, Bufio->OREAD);
+	if(bio == nil)
+		bio = bufio->open(DEF_ACCT_PATH, Bufio->OREAD);
+	if(bio == nil)
+		return;
+	idx := 0;
+	while((line := bio.gets('\n')) != nil && idx < 6){
+		ln := trim_str(line);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			COMP_KEYS[idx] = trim_str(hd flds);
+			COMP_LABELS[idx] = trim_str(hd tl flds);
+			idx++;
+		}
+	}
+	bio.close();
+}
+
 snap_investments(s: ref Snapshot): real
 {
-	return s.retirement_1 + s.retirement_2 + s.emergency + s.investments;
+	return s.acct1 + s.acct2 + s.emergency + s.investments;
 }
 
 snap_property(s: ref Snapshot): real
@@ -372,8 +397,8 @@ snap_total(s: ref Snapshot): real
 snap_comp(s: ref Snapshot, idx: int): real
 {
 	case idx {
-	0 => return s.retirement_1;
-	1 => return s.retirement_2;
+	0 => return s.acct1;
+	1 => return s.acct2;
 	2 => return s.emergency;
 	3 => return s.investments;
 	4 => return s.inv_property;
@@ -385,8 +410,8 @@ snap_comp(s: ref Snapshot, idx: int): real
 set_snap_comp(s: ref Snapshot, idx: int, val: real)
 {
 	case idx {
-	0 => s.retirement_1 = val;
-	1 => s.retirement_2 = val;
+	0 => s.acct1 = val;
+	1 => s.acct2 = val;
 	2 => s.emergency = val;
 	3 => s.investments = val;
 	4 => s.inv_property = val;
@@ -531,11 +556,12 @@ delete_snap_by_date(dt: string): int
 
 serialize_history(): string
 {
-	out := "# date\tretirement_1\tretirement_2\temergency\tinvestments\tinv_property\thome\ttotal\n";
+	out := sys->sprint("# date\t%s\t%s\t%s\t%s\t%s\t%s\ttotal\n",
+		COMP_KEYS[0], COMP_KEYS[1], COMP_KEYS[2], COMP_KEYS[3], COMP_KEYS[4], COMP_KEYS[5]);
 	for(i := 0; i < len snaps; i++){
 		s := snaps[i];
 		out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n",
-			s.date, s.retirement_1, s.retirement_2, s.emergency,
+			s.date, s.acct1, s.acct2, s.emergency,
 			s.investments, s.inv_property, s.home, snap_total(s));
 	}
 	return out;
@@ -722,7 +748,7 @@ apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
 		ls := snaps[len snaps - 1];
 		if(ls.home != msg.prop_home || ls.inv_property != msg.prop_rental){
 			td := today_ymd();
-			ns := ref Snapshot(td, ls.retirement_1, ls.retirement_2, ls.emergency, ls.investments, msg.prop_rental, msg.prop_home);
+			ns := ref Snapshot(td, ls.acct1, ls.acct2, ls.emergency, ls.investments, msg.prop_rental, msg.prop_home);
 			upsert_snap(ns);
 			save_data(DATA_PATH);
 			emit_event(srv, "update\n");
@@ -825,7 +851,7 @@ render_file(q: int): string
 			if(i >= 4) cat = "property";
 			pct := 0.0;
 			if(tot > 0.0) pct = (v / tot) * 100.0;
-			out += sys->sprint("%s\t%.0f\t%s\t%.1f\n", COMP_LABELS[i], v, cat, pct);
+			out += sys->sprint("%s\t%.0f\t%s\t%.1f\t%s\n", COMP_LABELS[i], v, cat, pct, COMP_KEYS[i]);
 		}
 		return out;
 	QDIST =>
@@ -1055,7 +1081,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 	case fa[0] {
 	"add" =>
 		if(nf < 8){
-			req.wreply <-= (0, "usage: add YYYY-MM-DD retirement_1 retirement_2 emergency investments inv_property home");
+			req.wreply <-= (0, "usage: add YYYY-MM-DD acct1 acct2 emergency investments inv_property home");
 			return 0;
 		}
 		ns := ref Snapshot(fa[1],
@@ -1068,7 +1094,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		changed = 1;
 	"set" =>
 		if(nf < 3){
-			req.wreply <-= (0, "usage: set <retirement_1|retirement_2|emergency|investments|inv_property|home> <value>");
+			req.wreply <-= (0, "usage: set <account_key> <value>");
 			return 0;
 		}
 		ci := -1;
@@ -1865,8 +1891,8 @@ draw_modal(img: ref Image, w, h: int)
 
 	# 7 input rows
 	labels := array[] of {
-		"Date (YYYY-MM-DD)", "Retirement 1", "Retirement 2",
-		"Emergency Fund", "Investments", "Investment Property", "Home",
+		"Date (YYYY-MM-DD)", COMP_LABELS[0], COMP_LABELS[1],
+		COMP_LABELS[2], COMP_LABELS[3], COMP_LABELS[4], COMP_LABELS[5],
 	};
 	y := my + 46;
 	lx := mx + 14;

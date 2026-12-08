@@ -48,9 +48,14 @@ WmVT: module
 HERO_H: con 96;
 TBAR_H: con 42;
 STAT_H: con 28;
-MOUNT_PT: con "/mnt/vt";
-VT_ADDR_FILE: con "/tmp/vt.addr";
-FX_CACHE: con "/usr/inferno/lib/fx_rates.tsv";
+MOUNT_PT:        con "/mnt/vt";
+VT_ADDR_FILE:    con "/tmp/vt.addr";
+FX_CACHE:        con "/usr/inferno/lib/fx_rates.tsv";
+TICKER_CONF:     con "/usr/inferno/lib/ticker.conf";
+DEF_TICKER_CONF: con "/lib/finance/ticker.conf.example";
+
+cfg_ticker := "VT";
+cfg_name   := "Vanguard Total World Stock ETF";
 
 # 9P Qid paths
 QROOT, QPRICE, QSUMMARY, QHISTORY, QRATES, QCTL, QEVENT: con iota;
@@ -195,12 +200,20 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 	json->init(bufio);
 	httpget->init();
-	fxrates = load_fx_cache();
-
-	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
-		run_selftest();
-		return;
+	load_ticker_conf();
+	if(argv != nil && tl argv != nil){
+		a := hd tl argv;
+		if(a == "-t"){
+			run_selftest();
+			return;
+		}
+		if(len a > 0 && a[0] != '-'){
+			cfg_ticker = a;
+			cfg_name = a;
+		}
 	}
+	status_msg = "Loading " + cfg_ticker + "...";
+	fxrates = load_fx_cache();
 
 	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);
 
@@ -332,10 +345,40 @@ load_font(path: string): ref Font
 
 # --- Yahoo Finance API Fetching ---
 
+load_ticker_conf()
+{
+	bio := bufio->open(TICKER_CONF, Bufio->OREAD);
+	if(bio == nil) bio = bufio->open(DEF_TICKER_CONF, Bufio->OREAD);
+	if(bio == nil) return;
+	while((line := bio.gets('\n')) != nil){
+		ln := trim_str(line);
+		if(len ln == 0 || ln[0] == '#') continue;
+		eq := -1;
+		for(i := 0; i < len ln; i++)
+			if(ln[i] == '='){ eq = i; break; }
+		if(eq <= 0) continue;
+		k := trim_str(ln[0:eq]);
+		v := trim_str(ln[eq + 1:]);
+		if(len v == 0) continue;
+		if(k == "ticker") cfg_ticker = v;
+		else if(k == "name") cfg_name = v;
+	}
+	bio.close();
+}
+
+trim_str(s: string): string
+{
+	i := 0;
+	while(i < len s && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n')) i++;
+	j := len s;
+	while(j > i && (s[j - 1] == ' ' || s[j - 1] == '\t' || s[j - 1] == '\r' || s[j - 1] == '\n')) j--;
+	return s[i:j];
+}
+
 range_url(idx: int): string
 {
 	rs := RANGES[idx];
-	return "https://query1.finance.yahoo.com/v8/finance/chart/VT?range=" +
+	return "https://query1.finance.yahoo.com/v8/finance/chart/" + cfg_ticker + "?range=" +
 		rs.yrange + "&interval=" + rs.interval;
 }
 
@@ -779,13 +822,13 @@ draw_hero(img: ref Image, w: int)
 	img.draw(Rect((0, HERO_H - 1), (w, HERO_H)), c_border, nil, (0, 0));
 
 	# Ticker badge
-	tw := f_uibd.width("VT") + 16;
+	tw := f_uibd.width(cfg_ticker) + 16;
 	br := Rect((14, 12), (14 + tw, 36));
 	img.draw(br, c_badgebg, nil, (0, 0));
-	img.text((br.min.x + 8, br.min.y + (24 - f_uibd.height) / 2), c_bg, (0, 0), f_uibd, "VT");
+	img.text((br.min.x + 8, br.min.y + (24 - f_uibd.height) / 2), c_bg, (0, 0), f_uibd, cfg_ticker);
 
-	img.text((br.max.x + 10, 14), c_ink, (0, 0), f_big, "Vanguard Total World Stock ETF");
-	ex_x := br.max.x + 10 + f_big.width("Vanguard Total World Stock ETF") + 12;
+	img.text((br.max.x + 10, 14), c_ink, (0, 0), f_big, cfg_name);
+	ex_x := br.max.x + 10 + f_big.width(cfg_name) + 12;
 	if(ex_x + 110 < w - 110)
 		img.text((ex_x, 18), c_muted, (0, 0), f_sm, "NYSEArca  USD");
 

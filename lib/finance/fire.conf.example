@@ -1,0 +1,10 @@
+# FIRE Explorer workbook mapping template
+# Copy to /usr/inferno/lib/fire.conf to map sliders and output readouts to your Improv workbook.
+input_growth=stock_growth
+input_inflation=inflation
+input_withdrawal=Withdrawal_rate
+input_spend=annual_spend
+out_p1_1=sheets/1/val/C20
+out_p2_1=sheets/1/val/E20
+out_p1_all=sheets/1/val/C22
+out_p2_all=sheets/1/val/E22

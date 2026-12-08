@@ -12,17 +12,14 @@ StyxFS: module
 		wreply:  chan of (int, string);
 	};
 
+	SyncKV: adt {
+		src: string;
+		key: string;
+		val: string;
+	};
+
 	Sync9pMsg: adt {
-		have_nw:   int;
-		inv:       string;
-		ks_p:      string;
-		ks_b:      string;
-		nw_src:    string;
-		have_prop: int;
-		home_val:  string;
-		prop_src:  string;
-		have_sp:   int;
-		spend:     string;
+		items: list of ref SyncKV;
 	};
 
 	init: fn(m: Model, f: Formula, io: SheetIO);

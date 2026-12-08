@@ -1,26 +1,25 @@
 implement WmProperty;
 
 #
-# wm/property — Graphical NZ Property Valuation Tracker with 9P/Styx Filesystem
+# wm/property — Configurable Property Valuation Tracker with 9P/Styx Filesystem
 #
-# Tracks two properties from QV (qv.co.nz) and Homes.co.nz (homes.co.nz):
-#   - karori (Home):   123 Example Road, Sample City
-#   - blacks (Rental): 45 Sample Street, Sample Town
+# Loads properties from /usr/inferno/lib/properties.tsv (falling back to
+# /lib/finance/properties.tsv.example). Supports any number and type of
+# properties (home, rental, commercial, land) with QV / Homes.co.nz / OneRoof AVMs.
 #
 # Calculation Model:
-#   blended_avm   = 0.50 * qv_est + 0.50 * homes_est
+#   blended_avm   = 0.40 * qv_est + 0.35 * homes_est + 0.25 * oneroof_est
 #   realistic_est = round(blended_avm * (1.0 + adj_pct) + adj_fixed)
-#   spread        = max(|qv_est - homes_est| / 2, realistic_est * 0.035)
+#   spread        = max((max_avm - min_avm) / 2, realistic_est * 0.035)
 #   range_low     = realistic_est - spread
 #   range_high    = realistic_est + spread
 #
 # 9P/Styx Filesystem mounted at /mnt/property and loopback TCP 19940..19949 (/tmp/property.addr):
 #   /mnt/property/total     Combined realistic estimate (NZD)
-#   /mnt/property/summary   Portfolio + per-property key-value summary
-#   /mnt/property/karori    Detailed key-value metrics for Home (Karori)
-#   /mnt/property/blacks    Detailed key-value metrics for Rental (Blacks)
-#   /mnt/property/history   Longitudinal TSV history for both properties
-#   /mnt/property/ctl       Write: refresh | adj <karori|blacks> <pct> <fixed> | reset <key>
+#   /mnt/property/summary   Portfolio + by-type + per-property key-value summary
+#   /mnt/property/<key>     Detailed key-value metrics for each configured property
+#   /mnt/property/history   Longitudinal TSV history for all properties
+#   /mnt/property/ctl       Write: refresh | adj <key> <pct> <fixed> | reset <key>
 #   /mnt/property/event     Blocking stream emitting "update\n"
 #
 
@@ -55,10 +54,12 @@ WmProperty: module
 	init: fn(ctxt: ref Draw->Context, argv: list of string);
 };
 
-MOUNT_PT:   con "/mnt/property";
-ADDR_FILE:  con "/tmp/property.addr";
-HIST_PATH:  con "/usr/inferno/lib/property_history.tsv";
-ADJ_PATH:   con "/usr/inferno/lib/property_adj.tsv";
+MOUNT_PT:         con "/mnt/property";
+ADDR_FILE:        con "/tmp/property.addr";
+CFG_PATH:         con "/usr/inferno/lib/properties.tsv";
+EXAMPLE_CFG_PATH: con "/lib/finance/properties.tsv.example";
+HIST_PATH:        con "/usr/inferno/lib/property_history.tsv";
+ADJ_PATH:         con "/usr/inferno/lib/property_adj.tsv";
 
 # Layout constants
 HERO_H: con 68;
@@ -87,14 +88,16 @@ C_PURPLE:   con int 16r7c3aedff;
 C_CROSS:    con int 16r94a3b8ff;
 C_TIPBG:    con int 16r18181bff;
 
-# 9P Qid paths
-QROOT, QTOTAL, QSUMMARY, QKARORI, QBLACKS, QHISTORY, QCTL, QEVENT: con iota;
-PROP_FS_NAMES := array[] of {
-	"", "total", "summary", "karori", "blacks", "history", "ctl", "event",
+# 9P Qid paths (QPROP_BASE + i maps dynamically to props[i].cfg.key)
+QROOT, QTOTAL, QSUMMARY, QHISTORY, QCTL, QEVENT: con iota;
+QPROP_BASE: con 10;
+PROP_STATIC_NAMES := array[] of {
+	"", "total", "summary", "history", "ctl", "event",
 };
 
 PropConfig: adt {
 	key: string;
+	ptype: string;
 	role: string;
 	address: string;
 	qv_id: string;
@@ -154,34 +157,8 @@ FsReq: adt {
 	wreply: chan of (int, string);
 };
 
-PROPS_CFG := array[] of {
-	PropConfig(
-		"karori",
-		"Home",
-		"123 Example Road, Sample City",
-		"000000",
-		"https://www.qv.co.nz/property-search/property-details/000000/",
-		"https://homes.co.nz/address/wellington/karori/example/123-example-road/abc",
-		"https://www.oneroof.co.nz/property/wellington/karori/example/123-example-road/abc",
-		1000000.0,
-		"LV $470k / IV $530k (01 Sep 2024)",
-		880000.0,
-		975000.0,
-		860000.0),
-	PropConfig(
-		"blacks",
-		"Rental",
-		"45 Sample Street, Sample Town",
-		"000001",
-		"https://www.qv.co.nz/property-search/property-details/000001/",
-		"https://homes.co.nz/address/dunedin/north-east-valley/example/45-sample-street/def",
-		"https://www.oneroof.co.nz/property/otago/north-east-valley/example/45-sample-street/def",
-		390000.0,
-		"LV $300k / IV $90k (01 Jun 2025)",
-		410000.0,
-		400000.0,
-		415000.0),
-};
+PROPS_CFG: array of PropConfig;
+using_example_cfg := 0;
 
 # Graphics resources
 display: ref Display;
@@ -198,7 +175,7 @@ bufh := 0;
 # App state
 props: array of ref PropState;
 history: array of ref HistRow;
-sel_prop := 0;		# 0=karori, 1=blacks
+sel_prop := 0;
 hover_idx := -1;
 fetching := 0;
 status_msg := "9P: /mnt/property";
@@ -293,7 +270,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	win.onscreen("place");
 	win.startinput("kbd" :: "ptr" :: nil);
 
-	r_cards = array[2] of Rect;
+	r_cards = array[len props] of Rect;
 	r_dlg_inputs = array[2] of Rect;
 	dlg_fields = array[2] of string;
 
@@ -357,15 +334,96 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	}
 }
 
+tolower_str(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c >= 'A' && c <= 'Z') c += 'a' - 'A';
+		out[len out] = c;
+	}
+	return out;
+}
+
+load_props_cfg_file(path: string): array of PropConfig
+{
+	bio := bufio->open(path, Bufio->OREAD);
+	if(bio == nil) return nil;
+	acc: list of PropConfig;
+	while((line := bio.gets('\n')) != nil){
+		ln := trim_str(line);
+		if(len ln == 0 || ln[0] == '#') continue;
+		f := split_tabs(ln);
+		if(len f < 4) continue;
+		key := trim_str(f[0]);
+		ptype := tolower_str(trim_str(f[1]));
+		role := trim_str(f[2]);
+		addr := trim_str(f[3]);
+		qvid := ""; if(len f > 4) qvid = trim_str(f[4]);
+		qvurl := ""; if(len f > 5) qvurl = trim_str(f[5]);
+		hmurl := ""; if(len f > 6) hmurl = trim_str(f[6]);
+		orurl := ""; if(len f > 7) orurl = trim_str(f[7]);
+		cv := 0.0; if(len f > 8) cv = real trim_str(f[8]);
+		cvd := ""; if(len f > 9) cvd = trim_str(f[9]);
+		bqv := 0.0; if(len f > 10) bqv = real trim_str(f[10]);
+		bhm := 0.0; if(len f > 11) bhm = real trim_str(f[11]);
+		bor := 0.0; if(len f > 12) bor = real trim_str(f[12]);
+		if(len key > 0)
+			acc = PropConfig(key, ptype, role, addr, qvid, qvurl, hmurl, orurl, cv, cvd, bqv, bhm, bor) :: acc;
+	}
+	bio.close();
+	n := len acc;
+	if(n == 0) return nil;
+	arr := array[n] of PropConfig;
+	for(i := n - 1; i >= 0; i--){
+		arr[i] = hd acc;
+		acc = tl acc;
+	}
+	return arr;
+}
+
+split_tabs(s: string): array of string
+{
+	parts: list of string;
+	start := 0;
+	for(i := 0; i <= len s; i++){
+		if(i == len s || s[i] == '\t'){
+			parts = s[start:i] :: parts;
+			start = i + 1;
+		}
+	}
+	n := len parts;
+	arr := array[n] of string;
+	for(i = n - 1; i >= 0; i--){
+		arr[i] = hd parts;
+		parts = tl parts;
+	}
+	return arr;
+}
+
 init_props_state()
 {
-	props = array[2] of ref PropState;
-	for(i := 0; i < 2; i++){
+	using_example_cfg = 0;
+	PROPS_CFG = load_props_cfg_file(CFG_PATH);
+	if(PROPS_CFG == nil || len PROPS_CFG == 0){
+		PROPS_CFG = load_props_cfg_file(EXAMPLE_CFG_PATH);
+		using_example_cfg = 1;
+	}
+	if(PROPS_CFG == nil || len PROPS_CFG == 0){
+		PROPS_CFG = array[] of {
+			PropConfig("home", "home", "Home", "Configure /usr/inferno/lib/properties.tsv", "", "", "", "", 0.0, "", 0.0, 0.0, 0.0)
+		};
+		using_example_cfg = 1;
+	}
+	n := len PROPS_CFG;
+	props = array[n] of ref PropState;
+	for(i := 0; i < n; i++){
 		c := PROPS_CFG[i];
 		props[i] = ref PropState(c, "2026-12-01", c.base_qv, c.base_homes, c.base_oneroof,
 			0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "baseline");
 		recompute_prop(props[i]);
 	}
+	if(sel_prop >= n) sel_prop = 0;
 	history = array[0] of ref HistRow;
 }
 
@@ -479,12 +537,18 @@ recompute_all()
 
 total_realistic(): real
 {
-	return props[0].realistic_est + props[1].realistic_est;
+	t := 0.0;
+	for(i := 0; i < len props; i++)
+		t += props[i].realistic_est;
+	return t;
 }
 
 total_cv(): real
 {
-	return props[0].cfg.cv + props[1].cfg.cv;
+	t := 0.0;
+	for(i := 0; i < len props; i++)
+		t += props[i].cfg.cv;
+	return t;
 }
 
 # --- Formatting & Parsing Helpers ---
@@ -810,19 +874,23 @@ fetch_daemon(ready: chan of int)
 
 do_portal_fetch()
 {
-	qv := array[2] of { * => 0.0 };
-	hm := array[2] of { * => 0.0 };
-	orv := array[2] of { * => 0.0 };
-	for(i := 0; i < 2; i++){
-		qhtml := fetch_url_text(PROPS_CFG[i].qv_url);
-		if(qhtml != "")
-			qv[i] = parse_qv_html(qhtml);
-		hhtml := fetch_url_text(PROPS_CFG[i].homes_url);
-		if(hhtml != "")
-			hm[i] = parse_homes_html(hhtml);
-		ohtml := fetch_url_text(PROPS_CFG[i].oneroof_url);
-		if(ohtml != "")
-			orv[i] = parse_oneroof_html(ohtml);
+	n := len PROPS_CFG;
+	qv := array[n] of { * => 0.0 };
+	hm := array[n] of { * => 0.0 };
+	orv := array[n] of { * => 0.0 };
+	for(i := 0; i < n; i++){
+		if(len PROPS_CFG[i].qv_url > 0){
+			qhtml := fetch_url_text(PROPS_CFG[i].qv_url);
+			if(qhtml != "") qv[i] = parse_qv_html(qhtml);
+		}
+		if(len PROPS_CFG[i].homes_url > 0){
+			hhtml := fetch_url_text(PROPS_CFG[i].homes_url);
+			if(hhtml != "") hm[i] = parse_homes_html(hhtml);
+		}
+		if(len PROPS_CFG[i].oneroof_url > 0){
+			ohtml := fetch_url_text(PROPS_CFG[i].oneroof_url);
+			if(ohtml != "") orv[i] = parse_oneroof_html(ohtml);
+		}
 	}
 	fetchresc <-= ref FetchResult(today_ymd(), qv, hm, orv);
 }
@@ -839,7 +907,7 @@ apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)
 {
 	fetching = 0;
 	live_cnt := 0;
-	for(i := 0; i < 2; i++){
+	for(i := 0; i < len props && i < len res.qv; i++){
 		p := props[i];
 		got_q := (res.qv[i] > 0.0);
 		got_h := (res.homes[i] > 0.0);
@@ -866,9 +934,15 @@ apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)
 	}
 	if(live_cnt > 0){
 		save_history(HIST_PATH);
-		status_msg = sys->sprint("9P: /mnt/property  |  Updated %s (Home %s, Rental %s)",
-			res.date, fmt_short(props[0].realistic_est), fmt_short(props[1].realistic_est));
+		parts := "";
+		for(i = 0; i < len props; i++){
+			if(i > 0) parts += ", ";
+			parts += props[i].cfg.role + " " + fmt_short(props[i].realistic_est);
+		}
+		status_msg = sys->sprint("9P: /mnt/property  |  Updated %s (%s)", res.date, parts);
 		emit_event(srv, "update\n");
+	} else if(using_example_cfg){
+		status_msg = "Example config — copy /lib/finance/properties.tsv.example to /usr/inferno/lib/properties.tsv";
 	} else {
 		status_msg = "9P: /mnt/property  |  Portals unreachable (using cached history)";
 	}
@@ -898,25 +972,35 @@ render_prop_kv(p: ref PropState): string
 
 render_file(q: int): string
 {
+	if(q >= QPROP_BASE && q < QPROP_BASE + len props)
+		return render_prop_kv(props[q - QPROP_BASE]);
 	case q {
 	QTOTAL =>
 		return sys->sprint("%.0f\n", total_realistic());
 	QSUMMARY =>
 		out := sys->sprint("total_realistic\t%.0f\n", total_realistic());
 		out += sys->sprint("total_cv\t%.0f\n", total_cv());
-		out += sys->sprint("home_realistic\t%.0f\n", props[0].realistic_est);
-		out += sys->sprint("home_range_low\t%.0f\n", props[0].range_low);
-		out += sys->sprint("home_range_high\t%.0f\n", props[0].range_high);
-		out += sys->sprint("home_status\t%s\n", props[0].status);
-		out += sys->sprint("rental_realistic\t%.0f\n", props[1].realistic_est);
-		out += sys->sprint("rental_range_low\t%.0f\n", props[1].range_low);
-		out += sys->sprint("rental_range_high\t%.0f\n", props[1].range_high);
-		out += sys->sprint("rental_status\t%s\n", props[1].status);
+		h_est := 0.0; h_lo := 0.0; h_hi := 0.0; h_st := "none";
+		r_est := 0.0; r_lo := 0.0; r_hi := 0.0; r_st := "none";
+		for(i := 0; i < len props; i++){
+			p := props[i];
+			if(p.cfg.ptype == "home"){
+				h_est += p.realistic_est; h_lo += p.range_low; h_hi += p.range_high; h_st = p.status;
+			}else if(p.cfg.ptype == "rental"){
+				r_est += p.realistic_est; r_lo += p.range_low; r_hi += p.range_high; r_st = p.status;
+			}
+		}
+		out += sys->sprint("home_realistic\t%.0f\n", h_est);
+		out += sys->sprint("home_range_low\t%.0f\n", h_lo);
+		out += sys->sprint("home_range_high\t%.0f\n", h_hi);
+		out += sys->sprint("home_status\t%s\n", h_st);
+		out += sys->sprint("rental_realistic\t%.0f\n", r_est);
+		out += sys->sprint("rental_range_low\t%.0f\n", r_lo);
+		out += sys->sprint("rental_range_high\t%.0f\n", r_hi);
+		out += sys->sprint("rental_status\t%s\n", r_st);
+		for(i = 0; i < len props; i++)
+			out += sys->sprint("%s_realistic\t%.0f\n", props[i].cfg.key, props[i].realistic_est);
 		return out;
-	QKARORI =>
-		return render_prop_kv(props[0]);
-	QBLACKS =>
-		return render_prop_kv(props[1]);
 	QHISTORY =>
 		return serialize_history();
 	* =>
@@ -935,7 +1019,10 @@ mk_dir(q: int): ref Sys->Dir
 		d.gid = "inferno";
 		return d;
 	}
-	d.name = PROP_FS_NAMES[q];
+	if(q >= QPROP_BASE && q < QPROP_BASE + len props)
+		d.name = props[q - QPROP_BASE].cfg.key;
+	else
+		d.name = PROP_STATIC_NAMES[q];
 	d.qid = Sys->Qid(big q, 0, Sys->QTFILE);
 	d.uid = "inferno";
 	d.gid = "inferno";
@@ -951,7 +1038,7 @@ handle_nav(nav: ref Navop)
 	pick m := nav {
 	Stat =>
 		q := int m.path;
-		if(q >= QROOT && q <= QEVENT)
+		if((q >= QROOT && q <= QEVENT) || (q >= QPROP_BASE && q < QPROP_BASE + len props))
 			m.reply <-= (mk_dir(q), nil);
 		else
 			m.reply <-= (nil, Styxservers->Enotfound);
@@ -965,8 +1052,14 @@ handle_nav(nav: ref Navop)
 			return;
 		}
 		for(q := QTOTAL; q <= QEVENT; q++){
-			if(PROP_FS_NAMES[q] == m.name){
+			if(PROP_STATIC_NAMES[q] == m.name){
 				m.reply <-= (mk_dir(q), nil);
+				return;
+			}
+		}
+		for(i := 0; i < len props; i++){
+			if(props[i].cfg.key == m.name){
+				m.reply <-= (mk_dir(QPROP_BASE + i), nil);
 				return;
 			}
 		}
@@ -976,10 +1069,14 @@ handle_nav(nav: ref Navop)
 			m.reply <-= (nil, Styxservers->Enotdir);
 			return;
 		}
+		tot := (QEVENT - QTOTAL + 1) + len props;
 		for(i := 0; i < m.count; i++){
-			q := QTOTAL + m.offset + i;
-			if(q > QEVENT) break;
-			m.reply <-= (mk_dir(q), nil);
+			idx := m.offset + i;
+			if(idx >= tot) break;
+			if(idx < (QEVENT - QTOTAL + 1))
+				m.reply <-= (mk_dir(QTOTAL + idx), nil);
+			else
+				m.reply <-= (mk_dir(QPROP_BASE + (idx - (QEVENT - QTOTAL + 1))), nil);
 		}
 		m.reply <-= (nil, nil);
 	}
@@ -1086,7 +1183,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		changed = 1;
 	"adj" =>
 		if(nf < 4){
-			req.wreply <-= (0, "usage: adj <karori|blacks> <adj_pct> <adj_fixed>");
+			req.wreply <-= (0, "usage: adj <key> <adj_pct> <adj_fixed>");
 			return 0;
 		}
 		pi := prop_idx_by_key(fa[1]);
@@ -1106,7 +1203,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 		changed = 1;
 	"reset" =>
 		if(nf < 2){
-			req.wreply <-= (0, "usage: reset <karori|blacks>");
+			req.wreply <-= (0, "usage: reset <key>");
 			return 0;
 		}
 		pi := prop_idx_by_key(fa[1]);
@@ -1302,7 +1399,7 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 		redraw(win);
 		return;
 	}
-	for(i := 0; i < 2; i++){
+	for(i := 0; i < len r_cards && i < len props; i++){
 		if(in_rect(lx, ly, r_cards[i])){
 			if(sel_prop != i){
 				sel_prop = i;
@@ -1459,23 +1556,32 @@ draw_hero(img: ref Image, w: int)
 		img.text((cr.min.x + 7, cr.min.y + (22 - f_smbd.height) / 2), fg, (0, 0), f_smbd, cstr);
 	}
 
-	sub := sys->sprint("Home (Karori): %s   |   Rental (Blacks): %s",
-		fmt_nzd(props[0].realistic_est), fmt_nzd(props[1].realistic_est));
+	sub := "";
+	for(i := 0; i < len props; i++){
+		if(i > 0) sub += "   |   ";
+		sub += sys->sprint("%s (%s): %s", props[i].cfg.role, props[i].cfg.key, fmt_nzd(props[i].realistic_est));
+	}
 	img.text((14, 44), c_muted, (0, 0), f_ui, sub);
 }
 
 draw_cards(img: ref Image, w: int)
 {
+	n := len props;
+	if(n == 0) return;
+	if(len r_cards != n) r_cards = array[n] of Rect;
 	y0 := HERO_H + 10;
 	y1 := HERO_H + CARD_H - 6;
 	pad := 12;
 	gap := 12;
-	cw := (w - pad * 2 - gap) / 2;
-	r_cards[0] = Rect((pad, y0), (pad + cw, y1));
-	r_cards[1] = Rect((pad + cw + gap, y0), (w - pad, y1));
-
-	for(i := 0; i < 2; i++)
+	cw := (w - pad * 2 - gap * (n - 1)) / n;
+	if(cw < 180) cw = 180;
+	for(i := 0; i < n; i++){
+		x0 := pad + i * (cw + gap);
+		x1 := x0 + cw;
+		if(i == n - 1 && x1 < w - pad) x1 = w - pad;
+		r_cards[i] = Rect((x0, y0), (x1, y1));
 		draw_prop_card(img, r_cards[i], props[i], i == sel_prop);
+	}
 }
 
 draw_prop_card(img: ref Image, r: Rect, p: ref PropState, active: int)
