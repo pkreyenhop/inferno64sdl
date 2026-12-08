@@ -1,4 +1,4 @@
-implement ScenarioSheet;
+implement Improv;
 
 include "sys.m";
 	sys: Sys;
@@ -31,14 +31,14 @@ include "ui.m";
 	State, OvChip: import U;
 	TBAR_H, SBAR_H, FBAR_H, BAR_H, INSP_H, TAB_H, HDR_H, ROW_H, ROWH_W, SB_W: import U;
 
-ScenarioSheet: module
+Improv: module
 {
 	init: fn(ctxt: ref Draw->Context, argv: list of string);
 };
 
 DEFAULT_DIR:  con "/usr/inferno";
-LAST_FILE:    con "/usr/inferno/.scenariosheet.last";
-DEFAULT_MNT:  con "/mnt/scenariosheet";
+LAST_FILE:    con "/usr/inferno/.improv.last";
+DEFAULT_MNT:  con "/mnt/improv";
 
 undo_stk: list of ref UndoOp;
 redo_stk: list of ref UndoOp;
@@ -191,7 +191,7 @@ quick_save(win: ref Window, b: ref Book, st: ref State): int
 		}
 		st.dirty = 0;
 		remember_last_file(b.filename);
-		win.settitle("ScenarioSheet - " + b.filename);
+		win.settitle("Improv - " + b.filename);
 		st.bar_notice = "Saved " + b.filename;
 		return 1;
 	}
@@ -446,7 +446,7 @@ run_phase2_tests(): int
 	sc1 := M->add_scenario(tb, "Higher WLG", 0);
 	F->switch_scenario(tb, sc1);
 	F->commit_cell_scen(tb, 0, 0, 2, "950000", 1);
-	fp := "/tmp/ssheet_p2_pin.ss9";
+	fp := "/tmp/improv_p2_pin.ss9";
 	if(IO->save_flat(tb, fp) != nil) ok = 0;
 	(fb, ferr) := IO->load_flat(fp);
 	sys->remove(fp);
@@ -460,7 +460,7 @@ run_phase2_tests(): int
 		}
 	}
 	if(!found_pin){ sys->print("P2 FAIL: pinned KPI delta\n"); ok = 0; }
-	cp := "/tmp/ssheet_p2_cmp.csv";
+	cp := "/tmp/improv_p2_cmp.csv";
 	if(IO->save_compare_csv(fb, cp) != nil){ sys->print("P2 FAIL: save_compare_csv\n"); ok = 0; }
 	sys->remove(cp);
 
@@ -470,15 +470,15 @@ run_phase2_tests(): int
 run_selftest(b: ref Book, is_blank: int)
 {
 	if(!run_phase1_tests()){
-		sys->fprint(sys->fildes(2), "wm/scenariosheet: Phase 1 regression tests FAILED\n");
+		sys->fprint(sys->fildes(2), "wm/improv: Phase 1 regression tests FAILED\n");
 		raise "fail:phase1";
 	}
-	sys->print("ScenarioSheet: Phase 1 regression tests passed (parsing, errors, NaN/Inf, MATCH, cross-sheet, rename, pfml, undo, ranges)\n");
+	sys->print("Improv: Phase 1 regression tests passed (parsing, errors, NaN/Inf, MATCH, cross-sheet, rename, pfml, undo, ranges)\n");
 	if(!run_phase2_tests()){
-		sys->fprint(sys->fildes(2), "wm/scenariosheet: Phase 2 regression tests FAILED\n");
+		sys->fprint(sys->fildes(2), "wm/improv: Phase 2 regression tests FAILED\n");
 		raise "fail:phase2";
 	}
-	sys->print("ScenarioSheet: Phase 2 regression tests passed (IFERROR, NPV/IRR/NPER/RATE, SUMIF/VLOOKUP, Pin KPI, Delta, Compare CSV)\n");
+	sys->print("Improv: Phase 2 regression tests passed (IFERROR, NPV/IRR/NPER/RATE, SUMIF/VLOOKUP, Pin KPI, Delta, Compare CSV)\n");
 	if(is_blank){
 		M->commit_cell_raw(b, 0, 0, 0, "10");
 		M->commit_cell_raw(b, 0, 1, 0, "25");
@@ -514,7 +514,7 @@ run_selftest(b: ref Book, is_blank: int)
 
 		# Flat .ss9 round-trip while viewing Scenario 1
 		F->switch_scenario(b, s1);
-		fp := "/tmp/ssheet_blank_rt.ss9";
+		fp := "/tmp/improv_blank_rt.ss9";
 		if(IO->save_flat(b, fp) != nil) ok = 0;
 		(fb, ferr) := IO->load_flat(fp);
 		sys->remove(fp);
@@ -529,10 +529,10 @@ run_selftest(b: ref Book, is_blank: int)
 			if(rows == nil || len rows < 2) ok = 0;
 		}
 		if(!ok){
-			sys->fprint(sys->fildes(2), "wm/scenariosheet: blank-book self-test FAILED\n");
+			sys->fprint(sys->fildes(2), "wm/improv: blank-book self-test FAILED\n");
 			raise "fail:test";
 		}
-		sys->print("wm/scenariosheet: self-test passed (blank model + 4 scenarios + shared formulas + flat .ss9 + Compare matrix)\n");
+		sys->print("wm/improv: self-test passed (blank model + 4 scenarios + shared formulas + flat .ss9 + Compare matrix)\n");
 		return;
 	}
 
@@ -561,7 +561,7 @@ run_selftest(b: ref Book, is_blank: int)
 			}
 		}
 	}
-	sys->print("ScenarioSheet: loaded %d sheets, verified %d numeric formulas: %d mismatches\n",
+	sys->print("Improv: loaded %d sheets, verified %d numeric formulas: %d mismatches\n",
 		len b.sheets, checked, mismatches);
 
 	# Verify flat .ss9 round-trip with multi-scenario overlay on top of imported ODS
@@ -575,7 +575,7 @@ run_selftest(b: ref Book, is_blank: int)
 		F->commit_cell_scen(b, isi, 14, 2, "140000", 1);
 		F->switch_scenario(b, 0);
 	}
-	fp := "/tmp/ssheet_ods_rt.ss9";
+	fp := "/tmp/improv_ods_rt.ss9";
 	if(IO->save_flat(b, fp) != nil) raise "fail:save_flat";
 	(fb, ferr) := IO->load_flat(fp);
 	sys->remove(fp);
@@ -587,11 +587,11 @@ run_selftest(b: ref Book, is_blank: int)
 		rt_chk += c; rt_bad += m;
 	}
 	rows := F->build_compare_matrix(fb);
-	sys->print("ScenarioSheet: flat .ss9 round-trip verified %d cells (%d scenarios, %d compare rows): %d mismatches\n",
+	sys->print("Improv: flat .ss9 round-trip verified %d cells (%d scenarios, %d compare rows): %d mismatches\n",
 		rt_chk, len fb.scenarios, len rows, rt_bad);
 
 	# Verify ODS export -> re-import round-trip
-	odsp := "/tmp/ssheet_ods_rt.ods";
+	odsp := "/tmp/improv_ods_rt.ods";
 	if(IO->save_ods(b, odsp) != nil) raise "fail:save_ods";
 	(ob, oerr) := IO->load_book(odsp);
 	sys->remove(odsp);
@@ -601,7 +601,7 @@ run_selftest(b: ref Book, is_blank: int)
 		(c, m) := compare_sheet_disp(b.sheets[si], ob.sheets[si], "ODS");
 		ods_chk += c; ods_bad += m;
 	}
-	sys->print("ScenarioSheet: ODS round-trip verified %d cells across %d sheets: %d mismatches\n",
+	sys->print("Improv: ODS round-trip verified %d cells across %d sheets: %d mismatches\n",
 		ods_chk, len b.sheets, ods_bad);
 
 	if(mismatches > 0 || rt_bad > 0 || ods_bad > 0)
@@ -627,7 +627,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 			p += ".ss9";
 		serr := IO->save_flat(b, p);
 		if(serr != nil) st.bar_notice = "Save error: " + serr;
-		else{ b.filename = p; st.dirty = 0; remember_last_file(p); win.settitle("ScenarioSheet - " + p); st.bar_notice = "Saved " + p; }
+		else{ b.filename = p; st.dirty = 0; remember_last_file(p); win.settitle("Improv - " + p); st.bar_notice = "Saved " + p; }
 	}else if(st.dlg_mode == 3){
 		lp := M->tolower(p);
 		as_csv := (st.export_fmt == 1);
@@ -655,7 +655,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 				st.compare_mode = 0; st.dirty = 0; st.confirm_action = 0;
 				undo_stk = nil; redo_stk = nil;
 				remember_last_file(p);
-				win.settitle("ScenarioSheet - " + p);
+				win.settitle("Improv - " + p);
 				st.bar_notice = "Opened " + p;
 				FS->emit_event(srv, "load\n");
 			}
@@ -674,7 +674,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 				st.compare_mode = 0; st.dirty = 0; st.confirm_action = 0;
 				undo_stk = nil; redo_stk = nil;
 				remember_last_file(p);
-				win.settitle("ScenarioSheet - " + p);
+				win.settitle("Improv - " + p);
 				st.bar_notice = "Imported " + p;
 				FS->emit_event(srv, "load\n");
 			}
@@ -695,7 +695,7 @@ handle_top_click(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet, l
 			st.dlg_mode = 0; st.find_mode = 0; st.ren_mode = 0; st.compare_mode = 0; st.dirty = 0;
 			b = M->new_blank_book(DEFAULT_DIR); cur_sheet = 0;
 			st.sel_anc_r = 0; st.sel_anc_c = 0; undo_stk = nil; redo_stk = nil;
-			win.settitle("ScenarioSheet - untitled.ss9");
+			win.settitle("Improv - untitled.ss9");
 			st.bar_notice = "New blank model";
 			FS->emit_event(srv, "load\n");
 			return (b, cur_sheet, 1);
@@ -889,7 +889,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	FS = load StyxFS StyxFS->PATH;
 	U = load UI UI->PATH;
 	if(M == nil || F == nil || IO == nil || FS == nil || U == nil){
-		sys->fprint(sys->fildes(2), "wm/scenariosheet: failed to load modules from /dis/scenariosheet/: %r\n");
+		sys->fprint(sys->fildes(2), "wm/improv: failed to load modules from /dis/improv/: %r\n");
 		raise "fail:load";
 	}
 	M->init();
@@ -925,7 +925,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	if(book == nil){
 		if(explicit){
 			if(err == nil) err = "cannot open " + path;
-			sys->fprint(sys->fildes(2), "wm/scenariosheet: %s\n", err);
+			sys->fprint(sys->fildes(2), "wm/improv: %s\n", err);
 			raise "fail:load";
 		}
 		book = M->new_blank_book(DEFAULT_DIR);
@@ -951,7 +951,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	if(servemode){
 		if(srv == nil){
-			sys->fprint(sys->fildes(2), "wm/scenariosheet: failed to mount %s\n", mountpt);
+			sys->fprint(sys->fildes(2), "wm/improv: failed to mount %s\n", mountpt);
 			raise "fail:mount";
 		}
 		for(;;) alt{
@@ -963,11 +963,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	wmclient->init();
 	if(ctxt == nil) ctxt = wmclient->makedrawcontext();
 	if(ctxt == nil){
-		sys->fprint(sys->fildes(2), "wm/scenariosheet: cannot make draw context: %r\n");
+		sys->fprint(sys->fildes(2), "wm/improv: cannot make draw context: %r\n");
 		raise "fail:no context";
 	}
 
-	win := wmclient->window(ctxt, "ScenarioSheet - " + book.filename, Wmclient->Appl);
+	win := wmclient->window(ctxt, "Improv - " + book.filename, Wmclient->Appl);
 	U->initcolors(win.display);
 	win.reshape(Rect((0, 0), (1180, 760)));
 	win.onscreen("place");
@@ -998,7 +998,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		(book, cur_sheet, dirty) = FS->handle_fsreq(srv, book, cur_sheet, req);
 		if(dirty){
 			st.dirty = 1;
-			if(book.filename != oldfn){ st.dirty = 0; remember_last_file(book.filename); win.settitle("ScenarioSheet - " + book.filename); }
+			if(book.filename != oldfn){ st.dirty = 0; remember_last_file(book.filename); win.settitle("Improv - " + book.filename); }
 			if(st.compare_mode) st.cmp_rows = F->build_compare_matrix(book);
 			U->redraw(win, book, cur_sheet, st);
 		}
@@ -1257,7 +1257,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					st.dlg_mode = 0; st.find_mode = 0; st.ren_mode = 0; st.compare_mode = 0; st.dirty = 0;
 					book = M->new_blank_book(DEFAULT_DIR); cur_sheet = 0;
 					st.sel_anc_r = 0; st.sel_anc_c = 0; undo_stk = nil; redo_stk = nil;
-					win.settitle("ScenarioSheet - untitled.ss9");
+					win.settitle("Improv - untitled.ss9");
 					st.bar_notice = "New blank model";
 					FS->emit_event(srv, "load\n");
 				}else if(act == 2){

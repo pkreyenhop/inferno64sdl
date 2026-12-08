@@ -1,6 +1,6 @@
 Formula: module
 {
-	PATH: con "/dis/scenariosheet/formula.dis";
+	PATH: con "/dis/improv/formula.dis";
 
 	init: fn(m: Model);
 

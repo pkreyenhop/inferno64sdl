@@ -175,7 +175,7 @@ book_to_flat(b: ref Book): string
 	if(orig_scen > 0)
 		F->switch_scenario(b, 0);
 
-	out := "# ScenarioSheet flat format v1\n";
+	out := "# Improv flat format v1\n";
 	for(si := 0; si < len b.sheets; si++)
 		out += sys->sprint("sheet\t%d\t%s\n", si, escape_flat(b.sheets[si].name));
 	out += "\n";
@@ -410,7 +410,7 @@ load_ods(path: string): (ref Book, string)
 	if(zerr != nil)
 		return (nil, "zip->openfile: " + zerr);
 
-	tmp := sys->sprint("/tmp/ssheet_%d.xml", sys->pctl(0, nil));
+	tmp := sys->sprint("/tmp/improv_%d.xml", sys->pctl(0, nil));
 	tfd := sys->create(tmp, Sys->OWRITE, 8r600);
 	if(tfd == nil)
 		return (nil, sys->sprint("cannot create %s: %r", tmp));

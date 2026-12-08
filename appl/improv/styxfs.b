@@ -17,7 +17,7 @@ include "io.m";
 	IO: SheetIO;
 include "styxfs.m";
 
-ADDRFILE: con "/tmp/scenariosheet.addr";
+ADDRFILE: con "/tmp/improv.addr";
 
 QKROOT:   con 0;
 QKTOP:    con 1;

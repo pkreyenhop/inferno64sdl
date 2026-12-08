@@ -28,9 +28,9 @@ SYSMODULES=\
 	styx.m\
 	styxservers.m\
 
-DISBIN=$ROOT/dis/scenariosheet
+DISBIN=$ROOT/dis/improv
 
 <$ROOT/mkfiles/mkdis
 
 install:V:	$DISBIN/main.dis
-	cp $DISBIN/main.dis $ROOT/dis/wm/scenariosheet.dis
+	cp $DISBIN/main.dis $ROOT/dis/wm/improv.dis

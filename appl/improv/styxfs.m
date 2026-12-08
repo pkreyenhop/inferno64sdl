@@ -1,6 +1,6 @@
 StyxFS: module
 {
-	PATH: con "/dis/scenariosheet/styxfs.dis";
+	PATH: con "/dis/improv/styxfs.dis";
 
 	FsReq: adt {
 		q:       big;

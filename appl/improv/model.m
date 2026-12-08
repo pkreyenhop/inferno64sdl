@@ -1,6 +1,6 @@
 Model: module
 {
-	PATH: con "/dis/scenariosheet/model.dis";
+	PATH: con "/dis/improv/model.dis";
 
 	# Value kinds
 	VEMPTY: con 0;

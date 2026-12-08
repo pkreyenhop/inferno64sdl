@@ -17,7 +17,7 @@ Each Finance app is a self-contained Limbo GUI app that:
 | App | Source | Mountpoint | Addr File | Port Range | Data / Cache |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Sheet** | `appl/wm/sheet.b` | `/mnt/sheet` | `/tmp/sheet.addr` | `19900–19909` | `.ods` / `.csv` / `.s9` workbooks + Scenarios |
-| **ScenarioSheet** | `appl/scenariosheet/` | `/mnt/scenariosheet` | `/tmp/scenariosheet.addr` | `19910–19919` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` |
+| **Improv** | `appl/improv/` | `/mnt/improv` | `/tmp/improv.addr` | `19910–19919` | Multi-file Improv/Quantrix Scenarios + `.ss9` / `.ods` / `.csv` |
 | **Vanguard VT** | `appl/wm/vtstock.b` | `/mnt/vt` | `/tmp/vt.addr` | `19910–19919` | `/usr/inferno/lib/fx_rates.tsv` |
 | **Net Worth** | `appl/wm/networth.b` | `/mnt/networth` | `/tmp/networth.addr` | `19920–19929` | `/usr/inferno/lib/networth.tsv` |
 | **FIRE** | `appl/wm/fire.b` | `/mnt/fire` | `/tmp/fire.addr` | `19930–19939` | Reads `/mnt/sheet`, `/mnt/networth`, `/mnt/vt` |

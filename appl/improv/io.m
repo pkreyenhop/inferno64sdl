@@ -1,6 +1,6 @@
 SheetIO: module
 {
-	PATH: con "/dis/scenariosheet/io.dis";
+	PATH: con "/dis/improv/io.dis";
 
 	init: fn(m: Model, f: Formula);
 

@@ -1,6 +1,6 @@
 UI: module
 {
-	PATH: con "/dis/scenariosheet/ui.dis";
+	PATH: con "/dis/improv/ui.dis";
 
 	TBAR_H: con 36;
 	SBAR_H: con 36;
