@@ -52,6 +52,11 @@ EvMsg: adt {
 
 evc: chan of ref EvMsg;
 batch_mode := 0;
+fs_closing := 0;
+bound_addr := "";
+listen_cfd: ref Sys->FD;
+listen_donec: chan of int;
+tcp_cfds: list of ref Sys->FD;
 
 init(m: Model, f: Formula, io: SheetIO)
 {
@@ -476,14 +481,27 @@ styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
 		evc <-= ref EvMsg(4, srv, nil, 0, nil, nil);
 }
 
-tcp_listener(ac: Sys->Connection, nav: ref Navigator, reqc: chan of ref FsReq)
+tcp_listener(ac: Sys->Connection, navc: chan of ref Navop, reqc: chan of ref FsReq)
 {
+	listen_cfd = ac.cfd;
 	for(;;){
 		(ok, c) := sys->listen(ac);
-		if(ok < 0) return;
+		if(ok < 0 || fs_closing){
+			if(listen_donec != nil) listen_donec <-= 1;
+			return;
+		}
 		dfd := sys->open(c.dir + "/data", Sys->ORDWR);
 		if(dfd == nil) continue;
-		(tc, csrv) := Styxserver.new(dfd, nav, mkqid(QKROOT, big 0));
+		if(fs_closing){
+			if(c.cfd != nil) sys->fprint(c.cfd, "hangup");
+			dfd = nil;
+			if(listen_donec != nil) listen_donec <-= 1;
+			return;
+		}
+		if(c.cfd != nil)
+			tcp_cfds = c.cfd :: tcp_cfds;
+		(tc, csrv) := Styxserver.new(dfd, Navigator.new(navc), mkqid(QKROOT, big 0));
+		dfd = nil;
 		spawn styx_loop(tc, csrv, reqc);
 	}
 }
@@ -504,6 +522,12 @@ start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 	if(sys->pipe(fds) < 0)
 		return (nil, nil, nil);
 
+	fs_closing = 0;
+	bound_addr = "";
+	listen_cfd = nil;
+	listen_donec = nil;
+	tcp_cfds = nil;
+
 	navc := chan of ref Navop;
 	reqc := chan of ref FsReq;
 	evc = chan of ref EvMsg;
@@ -511,19 +535,23 @@ start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 
 	nav := Navigator.new(navc);
 	(tchan, srv) := Styxserver.new(fds[0], nav, mkqid(QKROOT, big 0));
+	fds[0] = nil;
 	spawn styx_loop(tchan, srv, reqc);
 	spawn mount_bg(fds[1], mountpt);
+	fds[1] = nil;
 
 	for(port := 19910; port < 19920; port++){
 		addr := sys->sprint("tcp!127.0.0.1!%d", port);
 		(ok, ac) := sys->announce(addr);
 		if(ok >= 0){
+			bound_addr = addr;
+			listen_donec = chan of int;
 			afd := sys->create(ADDRFILE, Sys->OWRITE, 8r666);
 			if(afd != nil){
 				b := array of byte (addr + "\n");
 				sys->write(afd, b, len b);
 			}
-			spawn tcp_listener(ac, nav, reqc);
+			spawn tcp_listener(ac, navc, reqc);
 			break;
 		}
 	}
@@ -532,6 +560,7 @@ start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 
 shutdown(mountpt: string)
 {
+	fs_closing = 1;
 	if(evc != nil){
 		ack := chan of int;
 		evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
@@ -539,6 +568,23 @@ shutdown(mountpt: string)
 		evc = nil;
 	}
 	sys->remove(ADDRFILE);
+	if(bound_addr != ""){
+		sys->dial(bound_addr, nil);
+		if(listen_donec != nil)
+			<-listen_donec;
+		bound_addr = "";
+		listen_donec = nil;
+	}
+	if(listen_cfd != nil){
+		sys->fprint(listen_cfd, "hangup");
+		listen_cfd = nil;
+	}
+	for(l := tcp_cfds; l != nil; l = tl l){
+		cfd := hd l;
+		if(cfd != nil)
+			sys->fprint(cfd, "hangup");
+	}
+	tcp_cfds = nil;
 	sys->unmount(nil, mountpt);
 }
 
