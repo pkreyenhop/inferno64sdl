@@ -1,0 +1,65 @@
+.TH WM-LAUNCHER 1
+.SH NAME
+launcher \- Omarchy-style keyboard app starter (Ctrl+Space)
+.SH SYNOPSIS
+.B wm/launcher
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Launcher
+is a fast, keyboard-driven application starter invoked globally from anywhere in the
+window manager via
+.BR Ctrl+Space .
+It automatically discovers all applications listed in
+.B /lib/wmsetup
+as well as any
+.B /Apps/!*
+bundles.
+.PP
+Typing filters the list in real time using prefix matching first (for example, typing
+.B a
+shows all apps starting with
+.BR a ,
+and when
+.B Acme
+is the only match it is selected immediately so pressing
+.B Enter
+launches it).
+If no app name matches by prefix,
+.I launcher
+falls back to substring matching on app names and categories.
+.PP
+The
+.B -t
+option runs the headless self-test.
+.SH CONTROLS
+.TP
+.B Ctrl+Space
+Toggle the launcher open or closed from anywhere in
+.IR wm (1).
+.TP
+.B Enter
+Launch the highlighted application and close the launcher.
+.TP
+.B Up / Down / Tab / Ctrl+P / Ctrl+N
+Move the selection highlight.
+.TP
+.B Backspace / Ctrl+U
+Delete character / clear search query.
+.TP
+.B Esc
+Close the launcher without launching.
+.SH FILES
+.TF /lib/wmsetup
+.TP
+.B /lib/wmsetup
+Menu definitions parsed for app names, categories, and launch commands.
+.TP
+.B /Apps/!*
+RISC OS-style application bundles scanned as additional entries.
+.SH SOURCE
+.B /appl/wm/launcher.b
+.SH "SEE ALSO"
+.IR wm (1),
+.IR wm-toolbar (1)

@@ -15,6 +15,7 @@ include "string.m";
 include "sh.m";
 include "winplace.m";
 	winplace: Winplace;
+include "keyboard.m";
 
 Wm: module {
 	init:	fn(ctxt: ref Draw->Context, argv: list of string);
@@ -141,7 +142,12 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			reshaped(win);
 	c := <-wmctxt.kbd or
 	c = int <-fakekbd =>
-		if(kbdfocus != nil)
+		if(c == (Keyboard->APP | ' ') || c == 0){
+			if(kbdfocus != nil && sys->open("/tmp/launcher.open", Sys->OREAD) != nil)
+				kbdfocus.kbd <-= c;
+			else
+				spawn spawn_launcher(clientctxt);
+		}else if(kbdfocus != nil)
 			kbdfocus.kbd <-= c;
 	p := <-wmctxt.ptr =>
 		if(wmclient->win.pointer(*p))
@@ -924,6 +930,13 @@ bufferproc(in, out: chan of string)
 			h = tl h;
 		}
 	}
+}
+
+spawn_launcher(ctxt: ref Draw->Context)
+{
+	sync := chan of string;
+	spawn command(ctxt, "wm/launcher" :: nil, sync);
+	<-sync;
 }
 
 command(ctxt: ref Draw->Context, args: list of string, sync: chan of string)

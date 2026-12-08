@@ -40,6 +40,7 @@ TARG=\
 	hp12c.dis\
 	hp41cv.dis\
 	keyboard.dis\
+	launcher.dis\
 	led.dis\
 	life.dis\
 	logon.dis\
