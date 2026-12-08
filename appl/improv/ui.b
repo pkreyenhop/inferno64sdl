@@ -38,7 +38,7 @@ init(m: Model, io: SheetIO)
 new_state(): ref State
 {
 	return ref State(
-		0, 0, 0, "", 0, 0, "", 0, 0, "", 0, "", "", 0, 0,
+		0, 0, 0, "", 0, 0, 0, "", 0, 0, "", 0, "", "", 0, 0,
 		0, "", "/usr/inferno", nil, 0, 0, 0,
 		0, 0, 0, 0, nil,
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
@@ -503,6 +503,13 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	}else if(st.compare_mode){
 		bartext = "Quantrix Scenario Comparison Matrix  (Click any scenario column header to activate it)";
 	}else if(st.editing){
+		if(st.edit_sel_all && len st.editbuf > 0){
+			shown := clipstr(st.editbuf, max_fw);
+			sw := font.width(shown);
+			img.draw(Rect((txt_x - 2, fy0 + 4), (txt_x + sw + 3, fy1 - 4)), c_selbg, nil, (0, 0));
+			img.text((txt_x, fy0 + (FBAR_H - font.height) / 2), c_sel, (0, 0), font, shown);
+			return;
+		}
 		ec := st.edit_cur;
 		if(ec < 0) ec = 0;
 		if(ec > len st.editbuf) ec = len st.editbuf;

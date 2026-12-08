@@ -32,6 +32,7 @@ UI: module
 		editing:      int;
 		editbuf:      string;
 		edit_cur:     int;
+		edit_sel_all: int;
 		find_mode:    int;
 		find_buf:     string;
 		ren_mode:     int;

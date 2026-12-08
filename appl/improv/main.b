@@ -821,6 +821,7 @@ handle_top_click(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet, l
 			if(cl != nil) st.editbuf = M->format_raw(cl);
 			else st.editbuf = "";
 			st.edit_cur = len st.editbuf;
+			st.edit_sel_all = (len st.editbuf > 0);
 			return (b, cur_sheet, 1);
 		}
 	}
@@ -1421,34 +1422,72 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				commit_undo(book, cur_sheet, sh.cur_r, sh.cur_c, st.editbuf, 1, st);
 				FS->emit_event(srv, "recalc\n");
 				st.editing = 0;
+				st.edit_sel_all = 0;
 				sh.cur_r++;
 				st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c;
 				U->ensure_visible(win, sh);
-			Keyboard->Esc => st.editing = 0;
-			Keyboard->Left => if(st.edit_cur > 0) st.edit_cur--;
-			Keyboard->Right => if(st.edit_cur < len st.editbuf) st.edit_cur++;
-			Keyboard->Home => st.edit_cur = 0;
-			Keyboard->End => st.edit_cur = len st.editbuf;
+			Keyboard->Esc =>
+				st.editing = 0;
+				st.edit_sel_all = 0;
+			1 =>
+				st.edit_sel_all = (len st.editbuf > 0);
+			21 =>
+				st.editbuf = "";
+				st.edit_cur = 0;
+				st.edit_sel_all = 0;
+			Keyboard->Left =>
+				if(st.edit_sel_all){ st.edit_sel_all = 0; st.edit_cur = 0; }
+				else if(st.edit_cur > 0) st.edit_cur--;
+			Keyboard->Right =>
+				if(st.edit_sel_all){ st.edit_sel_all = 0; st.edit_cur = len st.editbuf; }
+				else if(st.edit_cur < len st.editbuf) st.edit_cur++;
+			Keyboard->Home =>
+				st.edit_sel_all = 0;
+				st.edit_cur = 0;
+			Keyboard->End =>
+				st.edit_sel_all = 0;
+				st.edit_cur = len st.editbuf;
 			'\b' =>
-				if(st.edit_cur > 0){
+				if(st.edit_sel_all){
+					st.editbuf = "";
+					st.edit_cur = 0;
+					st.edit_sel_all = 0;
+				}else if(st.edit_cur > 0){
 					st.editbuf = st.editbuf[0:st.edit_cur - 1] + st.editbuf[st.edit_cur:];
 					st.edit_cur--;
 				}
 			Keyboard->Del =>
-				if(st.edit_cur < len st.editbuf)
+				if(st.edit_sel_all){
+					st.editbuf = "";
+					st.edit_cur = 0;
+					st.edit_sel_all = 0;
+				}else if(st.edit_cur < len st.editbuf){
 					st.editbuf = st.editbuf[0:st.edit_cur] + st.editbuf[st.edit_cur + 1:];
+				}
 			Keyboard->APP | 'c' => wmclient->snarfput(st.editbuf);
 			Keyboard->APP | 'v' =>
 				sn := M->trim(wmclient->snarfget());
 				if(len sn > 0){
-					st.editbuf = st.editbuf[0:st.edit_cur] + sn + st.editbuf[st.edit_cur:];
-					st.edit_cur += len sn;
+					if(st.edit_sel_all){
+						st.editbuf = sn;
+						st.edit_cur = len sn;
+						st.edit_sel_all = 0;
+					}else{
+						st.editbuf = st.editbuf[0:st.edit_cur] + sn + st.editbuf[st.edit_cur:];
+						st.edit_cur += len sn;
+					}
 				}
 			* =>
 				if(c >= 32 && c < 127){
 					ch := ""; ch[0] = c;
-					st.editbuf = st.editbuf[0:st.edit_cur] + ch + st.editbuf[st.edit_cur:];
-					st.edit_cur++;
+					if(st.edit_sel_all){
+						st.editbuf = ch;
+						st.edit_cur = 1;
+						st.edit_sel_all = 0;
+					}else{
+						st.editbuf = st.editbuf[0:st.edit_cur] + ch + st.editbuf[st.edit_cur:];
+						st.edit_cur++;
+					}
 				}
 			}
 			U->redraw(win, book, cur_sheet, st);
@@ -1613,6 +1652,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					if(cl != nil) st.editbuf = M->format_raw(cl);
 					else st.editbuf = "";
 					st.edit_cur = len st.editbuf;
+					st.edit_sel_all = (len st.editbuf > 0);
 				}
 			Keyboard->Del or '\b' =>
 				if(!st.compare_mode){
@@ -1652,6 +1692,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					st.editbuf = "";
 					st.editbuf[0] = c;
 					st.edit_cur = 1;
+					st.edit_sel_all = 0;
 				}
 			}
 			U->redraw(win, book, cur_sheet, st);
