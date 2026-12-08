@@ -39,7 +39,12 @@ Historical valuation snapshots.
 .B /usr/inferno/lib/property_adj.tsv
 Per-property condition adjustments.
 .TP
-.B /mnt/property/{summary,karori,blacks,history,ctl}
+.B /mnt/property/{total,summary,<key>,history,ctl,event}
+.PP
+Properties are configured in
+.B /usr/inferno/lib/properties.tsv
+(copy from
+.BR /lib/finance/properties.tsv.example ).
 Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/property.b

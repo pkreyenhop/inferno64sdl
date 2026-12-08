@@ -38,7 +38,7 @@ init(m: Model, io: SheetIO)
 new_state(): ref State
 {
 	return ref State(
-		0, 0, 0, "", 0, 0, "", 0, 0, "", "", 0, 0,
+		0, 0, 0, "", 0, 0, "", 0, 0, "", 0, "", "", 0, 0,
 		0, "", "/usr/inferno", nil, 0, 0, 0,
 		0, 0, 0, 0, nil,
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
@@ -424,7 +424,7 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	fy0 := sy1;
 	fy1 := BAR_H;
 	fbg := c_bg;
-	if(st.editing || st.dlg_mode != 0 || st.find_mode || st.ren_mode || st.confirm_action != 0)
+	if(st.editing || st.dlg_mode != 0 || st.find_mode || st.ren_mode || st.name_mode || st.confirm_action != 0)
 		fbg = c_editbg;
 	img.draw(Rect((0, fy0), (w, fy1)), fbg, nil, (0, 0));
 	img.draw(Rect((0, fy1 - 1), (w, fy1)), c_border, nil, (0, 0));
@@ -487,6 +487,8 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 		bartext = "Find: " + st.find_buf + "|   (Enter: next, Esc: close)";
 	}else if(st.ren_mode){
 		bartext = "Rename tab: " + st.ren_buf + "|   (Enter: ok, Esc: cancel)";
+	}else if(st.name_mode){
+		bartext = "Define Name (" + M->celladdr(sh.cur_r, sh.cur_c) + "): " + st.name_buf + "|   (Enter: save, empty: remove, Esc: cancel)";
 	}else if(st.dlg_mode == 1){
 		bartext = "Open (.ss9/.s9): " + st.dlg_buf + "|";
 	}else if(st.dlg_mode == 2){

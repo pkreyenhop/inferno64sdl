@@ -959,3 +959,207 @@ format_delta(base_v, scen_v: real, is_pct: int): string
 	}
 	return ds;
 }
+
+is_ident_char(c: int): int
+{
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+shift_formula(f: string, dr, dc, min_r, min_c: int): string
+{
+	if(len f == 0 || (dr == 0 && dc == 0))
+		return f;
+	out := "";
+	n := len f;
+	i := 0;
+	inquotes := 0;
+	while(i < n){
+		ch := f[i];
+		if(ch == '"'){
+			inquotes = !inquotes;
+			out[len out] = ch;
+			i++;
+			continue;
+		}
+		if(inquotes){
+			out[len out] = ch;
+			i++;
+			continue;
+		}
+		# Check for start of cell ref: optional '$' + 1..3 letters + optional '$' + digits
+		prev_ok := (i == 0 || !is_ident_char(f[i - 1]));
+		if(prev_ok && (ch == '$' || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))){
+			j := i;
+			abs_c := 0;
+			if(j < n && f[j] == '$'){ abs_c = 1; j++; }
+			cstart := j;
+			while(j < n && ((f[j] >= 'A' && f[j] <= 'Z') || (f[j] >= 'a' && f[j] <= 'z')) && j - cstart < 3)
+				j++;
+			cend := j;
+			abs_r := 0;
+			if(j < n && f[j] == '$'){ abs_r = 1; j++; }
+			rstart := j;
+			while(j < n && f[j] >= '0' && f[j] <= '9')
+				j++;
+			rend := j;
+			next_ok := (j >= n || (!is_ident_char(f[j]) && f[j] != '(' && f[j] != '!'));
+			if(cend > cstart && rend > rstart && next_ok){
+				(rr, cc, ok) := parse_a1(f[i:j]);
+				if(ok){
+					if(!abs_c && cc >= min_c){
+						cc += dc;
+						if(cc < 0) cc = 0;
+					}
+					if(!abs_r && rr >= min_r){
+						rr += dr;
+						if(rr < 0) rr = 0;
+					}
+					if(abs_c) out += "$";
+					out += colname(cc);
+					if(abs_r) out += "$";
+					out += string (rr + 1);
+					i = j;
+					continue;
+				}
+			}
+		}
+		out[len out] = ch;
+		i++;
+	}
+	return out;
+}
+
+shift_ovs_row(ovs: list of ref CellOverride, sidx, at_r, delta: int): list of ref CellOverride
+{
+	out: list of ref CellOverride;
+	for(l := ovs; l != nil; l = tl l){
+		ov := hd l;
+		if(ov.sidx == sidx){
+			if(delta < 0 && ov.r == at_r) continue;
+			if(ov.r >= at_r) ov.r += delta;
+			if(len ov.raw > 0 && ov.raw[0] == '='){
+				minr := at_r;
+				if(delta < 0) minr = at_r + 1;
+				ov.raw = shift_formula(ov.raw, delta, 0, minr, 0);
+			}
+		}
+		out = ov :: out;
+	}
+	rev: list of ref CellOverride;
+	for(l = out; l != nil; l = tl l) rev = hd l :: rev;
+	return rev;
+}
+
+insert_row(b: ref Book, sidx, at_r: int)
+{
+	if(b == nil || sidx < 0 || sidx >= len b.sheets || at_r < 0)
+		return;
+	orig := b.cur_scen;
+	if(orig > 0) apply_scenario_raw(b, 0);
+
+	sh := b.sheets[sidx];
+	if(at_r > sh.nrows) at_r = sh.nrows;
+	new_n := sh.nrows + 1;
+	nr := array[new_n + 8] of array of ref Cell;
+	for(r := 0; r < at_r && r < len sh.rows; r++)
+		nr[r] = sh.rows[r];
+	for(r = at_r; r < sh.nrows && r < len sh.rows; r++)
+		nr[r + 1] = sh.rows[r];
+	sh.rows = nr;
+	sh.nrows = new_n;
+
+	for(r = 0; r < sh.nrows && r < len sh.rows; r++){
+		row := sh.rows[r];
+		if(row == nil) continue;
+		for(c := 0; c < len row; c++){
+			if(row[c] != nil && len row[c].formula > 0)
+				row[c].formula = shift_formula(row[c].formula, 1, 0, at_r, 0);
+		}
+	}
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nrng := hd nl;
+		if(nrng.sheetidx == sidx){
+			if(nrng.row >= at_r) nrng.row++;
+			if(nrng.row2 >= at_r) nrng.row2++;
+		}
+	}
+	b.pinned = shift_ovs_row(b.pinned, sidx, at_r, 1);
+	if(b.scenarios != nil){
+		for(k := 1; k < len b.scenarios; k++)
+			if(b.scenarios[k] != nil)
+				b.scenarios[k].overrides = shift_ovs_row(b.scenarios[k].overrides, sidx, at_r, 1);
+	}
+	if(orig > 0) apply_scenario_raw(b, orig);
+}
+
+delete_row(b: ref Book, sidx, at_r: int)
+{
+	if(b == nil || sidx < 0 || sidx >= len b.sheets || at_r < 0)
+		return;
+	sh := b.sheets[sidx];
+	if(at_r >= sh.nrows || sh.nrows <= 1)
+		return;
+	orig := b.cur_scen;
+	if(orig > 0) apply_scenario_raw(b, 0);
+
+	for(r := at_r; r + 1 < sh.nrows && r + 1 < len sh.rows; r++)
+		sh.rows[r] = sh.rows[r + 1];
+	if(sh.nrows - 1 < len sh.rows)
+		sh.rows[sh.nrows - 1] = nil;
+	sh.nrows--;
+
+	for(r = 0; r < sh.nrows && r < len sh.rows; r++){
+		row := sh.rows[r];
+		if(row == nil) continue;
+		for(c := 0; c < len row; c++){
+			if(row[c] != nil && len row[c].formula > 0)
+				row[c].formula = shift_formula(row[c].formula, -1, 0, at_r + 1, 0);
+		}
+	}
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nrng := hd nl;
+		if(nrng.sheetidx == sidx){
+			if(nrng.row > at_r) nrng.row--;
+			if(nrng.row2 > at_r) nrng.row2--;
+		}
+	}
+	b.pinned = shift_ovs_row(b.pinned, sidx, at_r, -1);
+	if(b.scenarios != nil){
+		for(k := 1; k < len b.scenarios; k++)
+			if(b.scenarios[k] != nil)
+				b.scenarios[k].overrides = shift_ovs_row(b.scenarios[k].overrides, sidx, at_r, -1);
+	}
+	if(orig > 0) apply_scenario_raw(b, orig);
+}
+
+define_name(b: ref Book, name: string, sidx, r0, c0, r1, c1: int): int
+{
+	nm := trim(name);
+	if(b == nil || sidx < 0 || sidx >= len b.sheets)
+		return 0;
+	if(len nm == 0){
+		# Remove any name pointing at (sidx, r0, c0)
+		out: list of ref NamedRange;
+		rem := 0;
+		for(nl := b.names; nl != nil; nl = tl nl){
+			nr := hd nl;
+			if(nr.sheetidx == sidx && nr.row == r0 && nr.col == c0) rem = 1;
+			else out = nr :: out;
+		}
+		b.names = out;
+		return rem;
+	}
+	lnm := tolower(nm);
+	for(nl := b.names; nl != nil; nl = tl nl){
+		nr := hd nl;
+		if(tolower(nr.name) == lnm){
+			nr.name = nm;
+			nr.sheetidx = sidx; nr.row = r0; nr.col = c0; nr.row2 = r1; nr.col2 = c1;
+			return 1;
+		}
+	}
+	addr := sys->sprint("%d!%s", sidx, celladdr(r0, c0));
+	if(r1 > r0 || c1 > c0) addr += ":" + celladdr(r1, c1);
+	b.names = ref NamedRange(nm, addr, sidx, r0, c0, r1, c1) :: b.names;
+	return 1;
+}

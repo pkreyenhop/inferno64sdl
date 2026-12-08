@@ -145,4 +145,8 @@ Model: module
 	is_pinned:           fn(b: ref Book, sidx, r, c: int): int;
 	toggle_pin:          fn(b: ref Book, sidx, r, c: int): int;
 	format_delta:        fn(base_v, scen_v: real, is_pct: int): string;
+	shift_formula:       fn(f: string, dr, dc, min_r, min_c: int): string;
+	insert_row:          fn(b: ref Book, sidx, at_r: int);
+	delete_row:          fn(b: ref Book, sidx, at_r: int);
+	define_name:         fn(b: ref Book, name: string, sidx, r0, c0, r1, c1: int): int;
 };

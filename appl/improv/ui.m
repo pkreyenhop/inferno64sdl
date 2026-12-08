@@ -37,6 +37,8 @@ UI: module
 		ren_mode:     int;
 		ren_sheet:    int;
 		ren_buf:      string;
+		name_mode:    int;
+		name_buf:     string;
 		bar_notice:   string;
 		dirty:        int;
 		confirm_action: int; # 0=none, 1=new, 2=open, 3=import, 4=quit

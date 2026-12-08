@@ -465,6 +465,25 @@ run_phase2_tests(): int
 	if(IO->save_compare_csv(fb, cp) != nil){ sys->print("P2 FAIL: save_compare_csv\n"); ok = 0; }
 	sys->remove(cp);
 
+	# 5. Fill-Down / Fill-Right formula shifting, Insert/Delete Row, Define Name
+	M->commit_cell_raw(tb, 0, 0, 5, "10");
+	M->commit_cell_raw(tb, 0, 1, 5, "20");
+	M->commit_cell_raw(tb, 0, 0, 6, "=F1*2");
+	shf := M->shift_formula("=F1*2+$F$1", 1, 0, 0, 0);
+	if(shf != "=F2*2+$F$1"){ sys->print("P2 FAIL: shift_formula=%q\n", shf); ok = 0; }
+	M->commit_cell_raw(tb, 0, 1, 6, M->shift_formula("=F1*2", 1, 0, 0, 0));
+	M->insert_row(tb, 0, 1);
+	F->recalc(tb);
+	# Old row 1 (F2=20, G2==F2*2) moved to row 2 (F3=20, G3==F3*2 -> 40)
+	if(M->getcell(tb, 0, 2, 6).val.num != 40.0){ sys->print("P2 FAIL: insert_row shifted G3=%g\n", M->getcell(tb, 0, 2, 6).val.num); ok = 0; }
+	M->delete_row(tb, 0, 1);
+	F->recalc(tb);
+	if(M->getcell(tb, 0, 1, 6).val.num != 40.0){ sys->print("P2 FAIL: delete_row shifted G2=%g\n", M->getcell(tb, 0, 1, 6).val.num); ok = 0; }
+	M->define_name(tb, "MyKPI", 0, 1, 6, 1, 6);
+	M->commit_cell_raw(tb, 0, 2, 6, "=MyKPI+5");
+	F->recalc(tb);
+	if(M->getcell(tb, 0, 2, 6).val.num != 45.0){ sys->print("P2 FAIL: define_name=%g\n", M->getcell(tb, 0, 2, 6).val.num); ok = 0; }
+
 	return ok;
 }
 
@@ -1377,6 +1396,23 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			* => if(c >= 32 && c < 127) st.ren_buf[len st.ren_buf] = c;
 			}
 			U->redraw(win, book, cur_sheet, st);
+		}else if(st.name_mode){
+			case c {
+			'\n' or '\r' =>
+				(r0, c0, r1, c1) := U->sel_bounds(st, sh);
+				M->define_name(book, st.name_buf, cur_sheet, r0, c0, r1, c1);
+				st.dirty = 1;
+				if(len M->trim(st.name_buf) > 0)
+					st.bar_notice = "Defined name: " + M->trim(st.name_buf);
+				else
+					st.bar_notice = "Removed name for " + M->celladdr(r0, c0);
+				st.name_mode = 0;
+			Keyboard->Esc => st.name_mode = 0;
+			'\b' or 127 => if(len st.name_buf > 0) st.name_buf = st.name_buf[0:len st.name_buf - 1];
+			21 => st.name_buf = "";
+			* => if(c >= 32 && c < 127) st.name_buf[len st.name_buf] = c;
+			}
+			U->redraw(win, book, cur_sheet, st);
 		}else if(st.editing){
 			if(st.edit_cur < 0) st.edit_cur = 0;
 			if(st.edit_cur > len st.editbuf) st.edit_cur = len st.editbuf;
@@ -1419,6 +1455,54 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		}else{
 			st.bar_notice = "";
 			case c {
+			4 =>
+				# Ctrl+D: Fill Down (with relative formula shifting)
+				if(!st.compare_mode){
+					(r0, c0, r1, c1) := U->sel_bounds(st, sh);
+					src_r := r0;
+					dst_r0 := r0 + 1;
+					if(r1 == r0 && r0 > 0){ src_r = r0 - 1; dst_r0 = r0; r1 = r0; }
+					cnt := 0;
+					for(cc := c0; cc <= c1; cc++){
+						src := M->cell_raw_text(book, cur_sheet, src_r, cc);
+						for(rr := dst_r0; rr <= r1; rr++){
+							v := src;
+							if(len v > 0 && v[0] == '=')
+								v = M->shift_formula(v, rr - src_r, 0, 0, 0);
+							commit_undo(book, cur_sheet, rr, cc, v, 0, st);
+							cnt++;
+						}
+					}
+					if(cnt > 0){
+						F->recalc(book);
+						FS->emit_event(srv, "recalc\n");
+						st.bar_notice = sys->sprint("Filled down %d cell(s)", cnt);
+					}
+				}
+			5 =>
+				# Ctrl+E: Fill Right (with relative formula shifting)
+				if(!st.compare_mode){
+					(r0, c0, r1, c1) := U->sel_bounds(st, sh);
+					src_c := c0;
+					dst_c0 := c0 + 1;
+					if(c1 == c0 && c0 > 0){ src_c = c0 - 1; dst_c0 = c0; c1 = c0; }
+					cnt := 0;
+					for(rr := r0; rr <= r1; rr++){
+						src := M->cell_raw_text(book, cur_sheet, rr, src_c);
+						for(cc := dst_c0; cc <= c1; cc++){
+							v := src;
+							if(len v > 0 && v[0] == '=')
+								v = M->shift_formula(v, 0, cc - src_c, 0, 0);
+							commit_undo(book, cur_sheet, rr, cc, v, 0, st);
+							cnt++;
+						}
+					}
+					if(cnt > 0){
+						F->recalc(book);
+						FS->emit_event(srv, "recalc\n");
+						st.bar_notice = sys->sprint("Filled right %d cell(s)", cnt);
+					}
+				}
 			6 => st.find_mode = 1;
 			11 =>
 				if(!st.compare_mode){
@@ -1426,6 +1510,21 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					st.dirty = 1;
 					if(on) st.bar_notice = "Pinned " + M->celladdr(sh.cur_r, sh.cur_c) + " to Compare Matrix";
 					else st.bar_notice = "Unpinned " + M->celladdr(sh.cur_r, sh.cur_c);
+				}
+			12 =>
+				# Ctrl+L: Insert Row at cursor (shifts formulas & overrides)
+				if(!st.compare_mode){
+					M->insert_row(book, cur_sheet, sh.cur_r);
+					F->recalc(book);
+					st.dirty = 1;
+					FS->emit_event(srv, "recalc\n");
+					st.bar_notice = sys->sprint("Inserted row %d", sh.cur_r + 1);
+				}
+			14 =>
+				# Ctrl+N: Define / Edit Named Range for selection
+				if(!st.compare_mode){
+					st.name_mode = 1;
+					st.name_buf = M->find_name_for_cell(book, cur_sheet, sh.cur_r, sh.cur_c);
 				}
 			15 =>
 				if(st.dirty){ st.confirm_action = 2; }
@@ -1460,6 +1559,15 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				}
 			19 =>
 				quick_save(win, book, st);
+			23 =>
+				# Ctrl+W: Delete current row (shifts formulas & overrides)
+				if(!st.compare_mode){
+					M->delete_row(book, cur_sheet, sh.cur_r);
+					F->recalc(book);
+					st.dirty = 1;
+					FS->emit_event(srv, "recalc\n");
+					st.bar_notice = sys->sprint("Deleted row %d", sh.cur_r + 1);
+				}
 			25 =>
 				ns := do_redo(book, st);
 				if(ns >= 0 && ns < len book.sheets){ cur_sheet = ns; U->ensure_visible(win, book.sheets[cur_sheet]); }
