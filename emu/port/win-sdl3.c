@@ -289,8 +289,9 @@ handle_keydown(SDL_KeyboardEvent *kev)
 		return;
 	}
 
-	/* Ctrl+Space or Option/Alt+Space -> global app launcher (APP | ' ') */
-	if((mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) && sym == SDLK_SPACE){
+	/* Ctrl+Space or Cmd+K -> global app launcher (APP | ' ') */
+	if(((mod & SDL_KMOD_CTRL) && sym == SDLK_SPACE) ||
+	   ((mod & SDL_KMOD_GUI) && sym == SDLK_K)){
 		suppress_text = 1;
 		gkbdputc(gkbdq, APP | ' ');
 		return;

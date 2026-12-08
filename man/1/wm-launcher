@@ -35,9 +35,16 @@ The
 option runs the headless self-test.
 .SH CONTROLS
 .TP
-.B Ctrl+Space
+.B Ctrl+Space / Cmd+K
 Toggle the launcher open or closed from anywhere in
-.IR wm (1).
+.IR wm (1)
+(use
+.B Cmd+K
+on macOS where
+.B Ctrl+Space
+and
+.B Option+Space
+may be claimed by the OS or other apps).
 .TP
 .B Enter
 Launch the highlighted application and close the launcher.
