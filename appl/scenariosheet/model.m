@@ -70,6 +70,7 @@ Model: module
 		scenarios: array of ref Scenario;
 		cur_scen:  int;
 		base_snap: list of ref CellOverride;
+		pinned:    list of ref CellOverride;
 	};
 
 	UndoOp: adt {
@@ -86,8 +87,11 @@ Model: module
 		sidx:     int;
 		r:        int;
 		c:        int;
+		is_pct:   int;
 		label:    string;
 		vals:     array of string;
+		nums:     array of real;
+		has_num:  array of int;
 	};
 
 	init: fn();
@@ -138,4 +142,7 @@ Model: module
 	find_scenario:       fn(b: ref Book, name: string): int;
 	revert_cell_raw:     fn(b: ref Book, sidx, r, c: int): int;
 	commit_cell_scen_raw: fn(b: ref Book, sidx, r, c: int, val: string);
+	is_pinned:           fn(b: ref Book, sidx, r, c: int): int;
+	toggle_pin:          fn(b: ref Book, sidx, r, c: int): int;
+	format_delta:        fn(base_v, scen_v: real, is_pct: int): string;
 };

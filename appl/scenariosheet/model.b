@@ -199,7 +199,7 @@ new_blank_book(dir: string): ref Book
 	fnm := "untitled.ss9";
 	if(len dir > 0)
 		fnm = dir + "/untitled.ss9";
-	return ref Book(fnm, array[] of { sh }, nil, default_scenarios(), 0, nil);
+	return ref Book(fnm, array[] of { sh }, nil, default_scenarios(), 0, nil, nil);
 }
 
 add_new_sheet(b: ref Book): int
@@ -908,4 +908,54 @@ commit_cell_scen_raw(b: ref Book, sidx, r, c: int, val: string)
 	}else{
 		commit_cell_raw(b, sidx, r, c, val);
 	}
+}
+
+is_pinned(b: ref Book, sidx, r, c: int): int
+{
+	if(b == nil) return 0;
+	return find_override(b.pinned, sidx, r, c) != nil;
+}
+
+toggle_pin(b: ref Book, sidx, r, c: int): int
+{
+	if(b == nil) return 0;
+	if(find_override(b.pinned, sidx, r, c) != nil){
+		(np, nil) := remove_override_from(b.pinned, sidx, r, c);
+		b.pinned = np;
+		return 0;
+	}
+	b.pinned = ref CellOverride(sidx, r, c, "", "") :: b.pinned;
+	return 1;
+}
+
+format_delta(base_v, scen_v: real, is_pct: int): string
+{
+	diff := scen_v - base_v;
+	if(math->fabs(diff) < 1e-9)
+		return "0";
+	sign := "+";
+	ad := diff;
+	if(diff < 0.0){ sign = "-"; ad = -diff; }
+	if(is_pct){
+		pp := ad * 100.0;
+		ip := int math->rint(pp);
+		if(math->fabs(pp - real ip) < 1e-4)
+			return sys->sprint("%s%dpp", sign, ip);
+		return sys->sprint("%s%.2fpp", sign, pp);
+	}
+	ds := "";
+	iv := big math->rint(ad);
+	if(math->fabs(ad - real iv) < 1e-4)
+		ds = sign + format_int_commas(iv);
+	else if(ad < 0.01)
+		ds = sys->sprint("%s%.4f", sign, ad);
+	else
+		ds = sys->sprint("%s%.2f", sign, ad);
+	if(math->fabs(base_v) > 1e-6){
+		pct := (diff / math->fabs(base_v)) * 100.0;
+		ps := "+";
+		if(pct < 0.0){ ps = "-"; pct = -pct; }
+		ds += sys->sprint(" (%s%.1f%%)", ps, pct);
+	}
+	return ds;
 }

@@ -362,6 +362,85 @@ run_phase1_tests(): int
 	return ok;
 }
 
+run_phase2_tests(): int
+{
+	tb := M->new_blank_book("/tmp");
+	ok := 1;
+
+	# 1. IFERROR, SQRT, LN, EXP, LOG, INT, FLOOR, CEILING, MOD, COUNTA
+	M->commit_cell_raw(tb, 0, 0, 0, "=IFERROR(1/0, 99)");
+	M->commit_cell_raw(tb, 0, 1, 0, "=IFERROR(42, 99)");
+	M->commit_cell_raw(tb, 0, 2, 0, "=SQRT(16)");
+	M->commit_cell_raw(tb, 0, 3, 0, "=LN(EXP(2))");
+	M->commit_cell_raw(tb, 0, 4, 0, "=LOG(1000)");
+	M->commit_cell_raw(tb, 0, 5, 0, "=LOG(8, 2)");
+	M->commit_cell_raw(tb, 0, 6, 0, "=FLOOR(17, 5)");
+	M->commit_cell_raw(tb, 0, 7, 0, "=CEILING(17, 5)");
+	M->commit_cell_raw(tb, 0, 8, 0, "=MOD(17, 5)");
+	M->commit_cell_raw(tb, 0, 9, 0, "hello");
+	M->commit_cell_raw(tb, 0, 10, 0, "=COUNTA(A1:A10)");
+	F->recalc(tb);
+	if(M->getcell(tb, 0, 0, 0).val.num != 99.0 || M->getcell(tb, 0, 1, 0).val.num != 42.0){ sys->print("P2 FAIL: IFERROR\n"); ok = 0; }
+	if(M->getcell(tb, 0, 2, 0).val.num != 4.0){ sys->print("P2 FAIL: SQRT\n"); ok = 0; }
+	if(math->fabs(M->getcell(tb, 0, 3, 0).val.num - 2.0) > 1e-6){ sys->print("P2 FAIL: LN/EXP\n"); ok = 0; }
+	if(math->fabs(M->getcell(tb, 0, 4, 0).val.num - 3.0) > 1e-6 || math->fabs(M->getcell(tb, 0, 5, 0).val.num - 3.0) > 1e-6){ sys->print("P2 FAIL: LOG\n"); ok = 0; }
+	if(M->getcell(tb, 0, 6, 0).val.num != 15.0 || M->getcell(tb, 0, 7, 0).val.num != 20.0 || M->getcell(tb, 0, 8, 0).val.num != 2.0){ sys->print("P2 FAIL: FLOOR/CEIL/MOD\n"); ok = 0; }
+	if(M->getcell(tb, 0, 10, 0).val.num != 10.0){ sys->print("P2 FAIL: COUNTA\n"); ok = 0; }
+
+	# 2. SUMIF, COUNTIF, VLOOKUP, HLOOKUP
+	M->commit_cell_raw(tb, 0, 0, 1, "WLG");  M->commit_cell_raw(tb, 0, 0, 2, "850000");
+	M->commit_cell_raw(tb, 0, 1, 1, "DUD");  M->commit_cell_raw(tb, 0, 1, 2, "620000");
+	M->commit_cell_raw(tb, 0, 2, 1, "WLG");  M->commit_cell_raw(tb, 0, 2, 2, "150000");
+	M->commit_cell_raw(tb, 0, 3, 1, "=SUMIF(B1:B3,\"WLG\",C1:C3)");
+	M->commit_cell_raw(tb, 0, 4, 1, "=COUNTIF(C1:C3,\">500000\")");
+	M->commit_cell_raw(tb, 0, 5, 1, "=VLOOKUP(\"DUD\",B1:C3,2,0)");
+	M->commit_cell_raw(tb, 0, 6, 1, "=HLOOKUP(\"WLG\",B1:C3,2,0)");
+	F->recalc(tb);
+	if(M->getcell(tb, 0, 3, 1).val.num != 1000000.0){ sys->print("P2 FAIL: SUMIF=%g\n", M->getcell(tb, 0, 3, 1).val.num); ok = 0; }
+	if(M->getcell(tb, 0, 4, 1).val.num != 2.0){ sys->print("P2 FAIL: COUNTIF=%g\n", M->getcell(tb, 0, 4, 1).val.num); ok = 0; }
+	if(M->getcell(tb, 0, 5, 1).val.num != 620000.0){ sys->print("P2 FAIL: VLOOKUP=%g\n", M->getcell(tb, 0, 5, 1).val.num); ok = 0; }
+	if(M->getcell(tb, 0, 6, 1).val.s != "DUD"){ sys->print("P2 FAIL: HLOOKUP=%q\n", M->getcell(tb, 0, 6, 1).val.s); ok = 0; }
+
+	# 3. NPV, IRR, NPER, RATE
+	M->commit_cell_raw(tb, 0, 0, 3, "-100");
+	M->commit_cell_raw(tb, 0, 1, 3, "60");
+	M->commit_cell_raw(tb, 0, 2, 3, "60");
+	M->commit_cell_raw(tb, 0, 3, 3, "=NPV(0.1, D2:D3) + D1");
+	M->commit_cell_raw(tb, 0, 4, 3, "=IRR(D1:D3)");
+	M->commit_cell_raw(tb, 0, 5, 3, "=NPER(0.05/12, -536.8216, 100000)");
+	M->commit_cell_raw(tb, 0, 6, 3, "=RATE(360, -536.8216, 100000) * 12");
+	F->recalc(tb);
+	if(math->fabs(M->getcell(tb, 0, 3, 3).val.num - 4.13223) > 0.01){ sys->print("P2 FAIL: NPV=%g\n", M->getcell(tb, 0, 3, 3).val.num); ok = 0; }
+	if(math->fabs(M->getcell(tb, 0, 4, 3).val.num - 0.130662) > 0.001){ sys->print("P2 FAIL: IRR=%g\n", M->getcell(tb, 0, 4, 3).val.num); ok = 0; }
+	if(math->fabs(M->getcell(tb, 0, 5, 3).val.num - 360.0) > 0.05){ sys->print("P2 FAIL: NPER=%g\n", M->getcell(tb, 0, 5, 3).val.num); ok = 0; }
+	if(math->fabs(M->getcell(tb, 0, 6, 3).val.num - 0.05) > 0.0005){ sys->print("P2 FAIL: RATE=%g\n", M->getcell(tb, 0, 6, 3).val.num); ok = 0; }
+
+	# 4. Pin Output + .ss9 persistence + Delta vs Base + Compare CSV export
+	M->toggle_pin(tb, 0, 3, 1);
+	sc1 := M->add_scenario(tb, "Higher WLG", 0);
+	F->switch_scenario(tb, sc1);
+	F->commit_cell_scen(tb, 0, 0, 2, "950000", 1);
+	fp := "/tmp/ssheet_p2_pin.ss9";
+	if(IO->save_flat(tb, fp) != nil) ok = 0;
+	(fb, ferr) := IO->load_flat(fp);
+	sys->remove(fp);
+	if(ferr != nil || fb == nil || !M->is_pinned(fb, 0, 3, 1)){ sys->print("P2 FAIL: pin round-trip\n"); ok = 0; }
+	rows := F->build_compare_matrix(fb);
+	found_pin := 0;
+	for(ri := 0; ri < len rows; ri++){
+		if(!rows[ri].is_hdr && rows[ri].r == 3 && rows[ri].c == 1 && rows[ri].has_num[0] && rows[ri].has_num[1]){
+			ds := M->format_delta(rows[ri].nums[0], rows[ri].nums[1], 0);
+			if(ds == "+100,000 (+10.0%)") found_pin = 1;
+		}
+	}
+	if(!found_pin){ sys->print("P2 FAIL: pinned KPI delta\n"); ok = 0; }
+	cp := "/tmp/ssheet_p2_cmp.csv";
+	if(IO->save_compare_csv(fb, cp) != nil){ sys->print("P2 FAIL: save_compare_csv\n"); ok = 0; }
+	sys->remove(cp);
+
+	return ok;
+}
+
 run_selftest(b: ref Book, is_blank: int)
 {
 	if(!run_phase1_tests()){
@@ -369,6 +448,11 @@ run_selftest(b: ref Book, is_blank: int)
 		raise "fail:phase1";
 	}
 	sys->print("ScenarioSheet: Phase 1 regression tests passed (parsing, errors, NaN/Inf, MATCH, cross-sheet, rename, pfml, undo, ranges)\n");
+	if(!run_phase2_tests()){
+		sys->fprint(sys->fildes(2), "wm/scenariosheet: Phase 2 regression tests FAILED\n");
+		raise "fail:phase2";
+	}
+	sys->print("ScenarioSheet: Phase 2 regression tests passed (IFERROR, NPV/IRR/NPER/RATE, SUMIF/VLOOKUP, Pin KPI, Delta, Compare CSV)\n");
 	if(is_blank){
 		M->commit_cell_raw(b, 0, 0, 0, "10");
 		M->commit_cell_raw(b, 0, 1, 0, "25");
@@ -669,8 +753,15 @@ handle_top_click(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet, l
 		return (b, cur_sheet, 0);
 	}
 
-	# Row 3: Formula Bar click starts editing
+	# Row 3: Formula Bar click (Pin KPI button or start editing)
 	if(ly < BAR_H && !st.compare_mode && st.dlg_mode == 0){
+		if(pt_in(st.r_pin, lx, ly)){
+			on := M->toggle_pin(b, cur_sheet, sh.cur_r, sh.cur_c);
+			st.dirty = 1;
+			if(on) st.bar_notice = "Pinned " + M->celladdr(sh.cur_r, sh.cur_c) + " to Compare Matrix";
+			else st.bar_notice = "Unpinned " + M->celladdr(sh.cur_r, sh.cur_c);
+			return (b, cur_sheet, 1);
+		}
 		if(!st.editing){
 			st.editing = 1; st.find_mode = 0; st.ren_mode = 0;
 			cl := M->getcell(b, cur_sheet, sh.cur_r, sh.cur_c);
@@ -711,7 +802,7 @@ handle_modal_click(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet,
 			st.compare_mode = 1; st.cmp_scroll = 0;
 			st.cmp_rows = F->build_compare_matrix(b);
 		}else if(pt_in(st.r_dlg_list, lx, ly) && b.scenarios != nil){
-			idx := (ly - st.r_dlg_list.min.y) / 30;
+			idx := (ly - st.r_dlg_list.min.y + st.dlg_scroll) / 30;
 			if(idx >= 0 && idx < len b.scenarios){
 				F->switch_scenario(b, idx);
 				st.bar_notice = "Scenario: " + b.scenarios[idx].name;
@@ -1034,19 +1125,48 @@ init(ctxt: ref Draw->Context, argv: list of string)
 						(book, cur_sheet) = handle_modal_click(win, srv, book, cur_sheet, lx, ly, st);
 						hit = 1;
 					}else if(st.compare_mode && ly >= BAR_H && ly < BAR_H + 32 && book.scenarios != nil){
-						nsc := len book.scenarios;
-						lbl_w := 320;
-						if(lbl_w > r.dx() / 2) lbl_w = r.dx() / 2;
-						col_w := (r.dx() - lbl_w - 16) / nsc;
-						if(col_w < 115) col_w = 115;
-						if(col_w > 240) col_w = 240;
-						if(lx >= lbl_w){
-							k := (lx - lbl_w) / col_w;
-							if(k >= 0 && k < nsc){
-								F->switch_scenario(book, k);
+						if(pt_in(st.r_cmp_delta, lx, ly)){
+							st.cmp_delta = !st.cmp_delta;
+							hit = 1;
+						}else if(pt_in(st.r_cmp_export, lx, ly)){
+							cp := dir_of_path(default_native_path(book.filename)) + "/" + strip_ext(base_of_path(default_native_path(book.filename))) + "_compare.csv";
+							cerr := IO->save_compare_csv(book, cp);
+							if(cerr != nil) st.bar_notice = "Compare CSV error: " + cerr;
+							else st.bar_notice = "Exported " + cp;
+							hit = 1;
+						}else{
+							nsc := len book.scenarios;
+							lbl_w := 340;
+							if(lbl_w > r.dx() / 2) lbl_w = r.dx() / 2;
+							vis_nsc := nsc - st.cmp_col_off;
+							if(vis_nsc < 1) vis_nsc = 1;
+							col_w := (r.dx() - lbl_w - 16) / vis_nsc;
+							if(col_w < 130) col_w = 130;
+							if(col_w > 240) col_w = 240;
+							if(lx >= lbl_w){
+								slot := (lx - lbl_w) / col_w;
+								k := 0;
+								if(slot > 0) k = st.cmp_col_off + slot;
+								if(k >= 0 && k < nsc){
+									F->switch_scenario(book, k);
+									st.compare_mode = 0;
+									st.bar_notice = "Scenario: " + book.scenarios[k].name;
+									FS->emit_event(srv, "recalc\n");
+									hit = 1;
+								}
+							}
+						}
+					}else if(st.compare_mode && ly >= BAR_H + 32 && my < tab_y0 && st.cmp_rows != nil){
+						ri := (ly - (BAR_H + 32) + st.cmp_scroll) / 28;
+						if(ri >= 0 && ri < len st.cmp_rows){
+							cr := st.cmp_rows[ri];
+							if(!cr.is_hdr && cr.sidx >= 0 && cr.sidx < len book.sheets){
+								cur_sheet = cr.sidx;
+								book.sheets[cur_sheet].cur_r = cr.r;
+								book.sheets[cur_sheet].cur_c = cr.c;
+								st.sel_anc_r = cr.r; st.sel_anc_c = cr.c;
 								st.compare_mode = 0;
-								st.bar_notice = "Scenario: " + book.scenarios[k].name;
-								FS->emit_event(srv, "recalc\n");
+								U->ensure_visible(win, book.sheets[cur_sheet]);
 								hit = 1;
 							}
 						}
@@ -1253,6 +1373,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			st.bar_notice = "";
 			case c {
 			6 => st.find_mode = 1;
+			11 =>
+				if(!st.compare_mode){
+					on := M->toggle_pin(book, cur_sheet, sh.cur_r, sh.cur_c);
+					st.dirty = 1;
+					if(on) st.bar_notice = "Pinned " + M->celladdr(sh.cur_r, sh.cur_c) + " to Compare Matrix";
+					else st.bar_notice = "Unpinned " + M->celladdr(sh.cur_r, sh.cur_c);
+				}
 			15 =>
 				if(st.dirty){ st.confirm_action = 2; }
 				else{
@@ -1307,16 +1434,24 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			Keyboard->Down =>
 				if(!st.compare_mode){ sh.cur_r++; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh); }
 			Keyboard->Left =>
-				if(!st.compare_mode && sh.cur_c > 0){ sh.cur_c--; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh); }
+				if(st.compare_mode){
+					if(st.cmp_col_off > 0) st.cmp_col_off--;
+				}else if(sh.cur_c > 0){
+					sh.cur_c--; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh);
+				}
 			Keyboard->Right or '\t' =>
-				if(!st.compare_mode){ sh.cur_c++; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh); }
+				if(st.compare_mode){
+					if(book.scenarios != nil && st.cmp_col_off + 2 < len book.scenarios) st.cmp_col_off++;
+				}else{
+					sh.cur_c++; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh);
+				}
 			Keyboard->Pgup =>
 				if(!st.compare_mode){ sh.cur_r -= 15; if(sh.cur_r < 0) sh.cur_r = 0; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh); }
 			Keyboard->Pgdown =>
 				if(!st.compare_mode){ sh.cur_r += 15; st.sel_anc_r = sh.cur_r; st.sel_anc_c = sh.cur_c; U->ensure_visible(win, sh); }
 			Keyboard->Home =>
 				if(!st.compare_mode){ sh.cur_r = 0; sh.cur_c = 0; sh.top_r = 0; sh.left_c = 0; st.sel_anc_r = 0; st.sel_anc_c = 0; }
-			'\n' or '\r' =>
+			'\n' or '\r' or (Keyboard->KF | 2) =>
 				if(!st.compare_mode){
 					st.editing = 1;
 					cl := M->getcell(book, cur_sheet, sh.cur_r, sh.cur_c);

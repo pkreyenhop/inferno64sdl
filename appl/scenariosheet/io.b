@@ -205,6 +205,14 @@ book_to_flat(b: ref Book): string
 		}
 	}
 
+	if(b.pinned != nil){
+		out += "\n";
+		for(pl := b.pinned; pl != nil; pl = tl pl){
+			pv := hd pl;
+			out += sys->sprint("pin\t%d!%s\n", pv.sidx, M->celladdr(pv.r, pv.c));
+		}
+	}
+
 	if(orig_scen > 0)
 		F->switch_scenario(b, orig_scen);
 	return out;
@@ -329,6 +337,13 @@ apply_flat_text(b: ref Book, text: string): (int, string)
 			if(!ok) continue;
 			M->set_scen_override(b, snum, sidx, r, c, unescape_flat(f[3]));
 			applied++;
+		"pin" =>
+			if(len f < 2) continue;
+			(sidx, r, c, ok) := M->parse_s9_addr(b, f[1]);
+			if(!ok) continue;
+			if(!M->is_pinned(b, sidx, r, c))
+				M->toggle_pin(b, sidx, r, c);
+			applied++;
 		}
 	}
 	return (applied, nil);
@@ -354,7 +369,7 @@ load_flat(path: string): (ref Book, string)
 		if(n <= 0) break;
 		data += string buf[0:n];
 	}
-	book := ref Book(path, array[0] of ref Sheet, nil, M->default_scenarios(), 0, nil);
+	book := ref Book(path, array[0] of ref Sheet, nil, M->default_scenarios(), 0, nil, nil);
 	(nil, err) := apply_flat_text(book, data);
 	if(err != nil)
 		return (nil, err);
@@ -419,7 +434,7 @@ load_ods(path: string): (ref Book, string)
 		return (nil, "xml->open: " + xerr);
 	}
 
-	book := ref Book(path, nil, nil, M->default_scenarios(), 0, nil);
+	book := ref Book(path, nil, nil, M->default_scenarios(), 0, nil, nil);
 	sheets_rev: list of ref Sheet;
 
 	for(;;){
@@ -979,7 +994,7 @@ load_csv(path: string): (ref Book, string)
 		sname = sname[0:len sname - 4];
 	if(sname == "") sname = "Sheet1";
 
-	b := ref Book(path, array[1] of ref Sheet, nil, M->default_scenarios(), 0, nil);
+	b := ref Book(path, array[1] of ref Sheet, nil, M->default_scenarios(), 0, nil, nil);
 	b.sheets[0] = ref Sheet(sname, 50, 12, array[64] of array of ref Cell, nil, 0, 0, 0, 0);
 
 	r := 0;
@@ -1055,6 +1070,46 @@ save_csv(b: ref Book, sidx: int, path: string): string
 			}
 		}
 		out += "\n";
+	}
+	return write_all(fd, array of byte out);
+}
+
+save_compare_csv(b: ref Book, path: string): string
+{
+	if(b == nil || b.scenarios == nil)
+		return "no scenarios";
+	rows := F->build_compare_matrix(b);
+	fd := sys->create(path, Sys->OWRITE, 8r666);
+	if(fd == nil)
+		return sys->sprint("cannot create %s: %r", path);
+	nsc := len b.scenarios;
+	out := "Metric / Cell";
+	for(k := 0; k < nsc; k++){
+		sn := "Base";
+		if(b.scenarios[k] != nil) sn = b.scenarios[k].name;
+		out += "," + csv_escape(sn);
+		if(k > 0) out += "," + csv_escape(sn + " (Delta vs Base)");
+	}
+	out += "\n";
+	if(rows != nil){
+		for(i := 0; i < len rows; i++){
+			cr := rows[i];
+			if(cr.is_hdr){
+				out += csv_escape(cr.label) + "\n";
+				continue;
+			}
+			out += csv_escape(cr.label);
+			for(k = 0; k < nsc && k < len cr.vals; k++){
+				out += "," + csv_escape(cr.vals[k]);
+				if(k > 0){
+					ds := "";
+					if(cr.has_num != nil && cr.has_num[0] && cr.has_num[k])
+						ds = M->format_delta(cr.nums[0], cr.nums[k], cr.is_pct);
+					out += "," + csv_escape(ds);
+				}
+			}
+			out += "\n";
+		}
 	}
 	return write_all(fd, array of byte out);
 }

@@ -19,8 +19,9 @@ SheetIO: module
 	# External formats (.ods, .csv)
 	load_ods:  fn(path: string): (ref Model->Book, string);
 	save_ods:  fn(b: ref Model->Book, path: string): string;
-	load_csv:  fn(path: string): (ref Model->Book, string);
-	save_csv:  fn(b: ref Model->Book, sidx: int, path: string): string;
+	load_csv:         fn(path: string): (ref Model->Book, string);
+	save_csv:         fn(b: ref Model->Book, sidx: int, path: string): string;
+	save_compare_csv: fn(b: ref Model->Book, path: string): string;
 
 	# Auto-detecting loader (.ods / .csv / .ss9 / .s9)
 	load_book: fn(path: string): (ref Model->Book, string);

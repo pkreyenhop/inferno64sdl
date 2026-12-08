@@ -40,9 +40,10 @@ new_state(): ref State
 	return ref State(
 		0, 0, 0, "", 0, 0, "", 0, 0, "", "", 0, 0,
 		0, "", "/usr/inferno", nil, 0, 0, 0,
-		0, 0, nil,
+		0, 0, 0, 0, nil,
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
+		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		nil, nil,
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
 		Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)), Rect((0,0),(0,0)),
@@ -391,6 +392,7 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	nsc := 0;
 	if(b.scenarios != nil) nsc = len b.scenarios;
 	st.r_scen_pills = array[nsc] of Rect;
+	hidden_sc := 0;
 	for(k := 0; k < nsc; k++){
 		sc := b.scenarios[k];
 		if(sc == nil) continue;
@@ -398,11 +400,22 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 		if(k > 0 && len sc.overrides > 0)
 			lbl = sys->sprint("%s (%d)", sc.name, len sc.overrides);
 		pw := hdrfont.width(lbl) + 18;
-		if(px + pw > max_px) break;
+		if(px + pw > max_px - 54 && k < nsc - 1){
+			hidden_sc = nsc - k;
+			break;
+		}
+		if(px + pw > max_px){
+			hidden_sc = nsc - k;
+			break;
+		}
 		pst := 0;
 		if(k == b.cur_scen) pst = 2;
 		st.r_scen_pills[k] = draw_btn(img, px, sby, lbl, pst);
 		px = st.r_scen_pills[k].max.x + 5;
+	}
+	if(hidden_sc > 0 && px + 36 < max_px){
+		mlbl := sys->sprint("+%d more", hidden_sc);
+		img.text((px + 2, sby + (24 - smfont.height) / 2), c_muted, (0, 0), smfont, mlbl);
 	}
 
 	# Row 3: Formula Bar (FBAR_H)
@@ -425,12 +438,26 @@ draw_top_chrome(img: ref Image, b: ref Book, cur_sheet, w: int, st: ref State)
 	img.border(br, 1, c_border, (0, 0));
 	img.text((br.min.x + 8, fy0 + (FBAR_H - hdrfont.height) / 2), c_sel, (0, 0), hdrfont, clipf(hdrfont, addr, bw - 14));
 
-	# Right-side override status pill in formula bar
+	# Right-side Pin Output + override status pills in formula bar
 	right_lim := w - 10;
+	st.r_pin = Rect((0,0),(0,0));
+	if(!st.compare_mode){
+		pinned := M->is_pinned(b, cur_sheet, sh.cur_r, sh.cur_c);
+		plbl := "Pin KPI";
+		if(pinned) plbl = "* Pinned";
+		pw2 := smfont.width(plbl) + 14;
+		st.r_pin = Rect((right_lim - pw2, fy0 + 4), (right_lim, fy1 - 4));
+		pbg := c_hdr; pbdr := c_border; pfg := c_muted;
+		if(pinned){ pbg = c_selbg; pbdr = c_sel; pfg = c_sel; }
+		img.draw(st.r_pin, pbg, nil, (0, 0));
+		img.border(st.r_pin, 1, pbdr, (0, 0));
+		img.text((st.r_pin.min.x + 7, fy0 + (FBAR_H - smfont.height) / 2), pfg, (0, 0), smfont, plbl);
+		right_lim = st.r_pin.min.x - 6;
+	}
 	if(!st.compare_mode && b.cur_scen > 0 && M->is_overridden(b, cur_sheet, sh.cur_r, sh.cur_c)){
 		ov_lbl := "Override (Ctrl+R revert)";
 		ow2 := smfont.width(ov_lbl) + 14;
-		orr := Rect((w - 8 - ow2, fy0 + 4), (w - 8, fy1 - 4));
+		orr := Rect((right_lim - ow2, fy0 + 4), (right_lim, fy1 - 4));
 		img.draw(orr, c_editbg, nil, (0, 0));
 		img.border(orr, 1, c_amber, (0, 0));
 		img.text((orr.min.x + 7, fy0 + (FBAR_H - smfont.height) / 2), c_amber, (0, 0), smfont, ov_lbl);
@@ -537,6 +564,8 @@ draw_inspector(img: ref Image, b: ref Book, cur_sheet, w, y0: int, st: ref State
 	}else{
 		cx := rx;
 		cy := y0 + 26;
+		shown_ov := 0;
+		tot_ov := len var_ovs;
 		for(l := var_ovs; l != nil; l = tl l){
 			ov := hd l;
 			lbl := sys->sprint("%s!%s=%s", b.sheets[ov.sidx].name, M->celladdr(ov.r, ov.c), ov.raw);
@@ -545,13 +574,19 @@ draw_inspector(img: ref Image, b: ref Book, cur_sheet, w, y0: int, st: ref State
 			if(cx + cw > w - 10){
 				cx = rx;
 				cy += 20;
-				if(cy + 18 > y1) break;
+				if(cy + 18 > y1){
+					rem := tot_ov - shown_ov;
+					if(rem > 0)
+						img.text((w - 64, y0 + 7), c_amber, (0, 0), smfont, sys->sprint("+%d more", rem));
+					break;
+				}
 			}
 			cr := Rect((cx, cy), (cx + cw, cy + 18));
 			img.draw(cr, c_editbg, nil, (0, 0));
 			img.border(cr, 1, c_amber, (0, 0));
 			img.text((cx + 6, cy + (18 - smfont.height) / 2), c_text, (0, 0), smfont, lbl);
 			chips = ref OvChip(cr, ov.sidx, ov.r, ov.c) :: chips;
+			shown_ov++;
 			cx += cw + 5;
 		}
 	}
@@ -661,6 +696,7 @@ draw_grid(img: ref Image, b: ref Book, cur_sheet, w, h: int, st: ref State)
 			if(x1 > grid_x1) x1 = grid_x1;
 
 			ovd := M->is_overridden(b, cur_sheet, ri, c);
+			pnd := M->is_pinned(b, cur_sheet, ri, c);
 			if(ri == sh.cur_r && c == sh.cur_c)
 				img.draw(Rect((x + 1, y + 1), (x1, y1)), c_selbg, nil, (0, 0));
 			else if(in_sel(st, sh, ri, c))
@@ -669,6 +705,8 @@ draw_grid(img: ref Image, b: ref Book, cur_sheet, w, h: int, st: ref State)
 				img.draw(Rect((x + 1, y + 1), (x1, y1)), c_editbg, nil, (0, 0));
 			if(ovd && x1 - x > 8)
 				img.draw(Rect((x1 - 5, y + 1), (x1 - 1, y + 5)), c_amber, nil, (0, 0));
+			if(pnd && x1 - x > 8)
+				img.draw(Rect((x + 2, y + 2), (x + 6, y + 6)), c_sel, nil, (0, 0));
 
 			if(row != nil && c < len row && row[c] != nil){
 				cl := row[c];
@@ -743,7 +781,7 @@ draw_grid(img: ref Image, b: ref Book, cur_sheet, w, h: int, st: ref State)
 	img.border(st.r_addsheet, 1, c_border, (0, 0));
 	img.text((st.r_addsheet.min.x + 8, tab_y0 + (TAB_H - hdrfont.height) / 2 + 1), c_text, (0, 0), hdrfont, "+");
 
-	stat_s := "Ctrl+P Scenarios  Ctrl+] Next  Ctrl+R Revert  Ctrl+F Find  Ctrl+Z Undo  Ctrl+S Save";
+	stat_s := "Ctrl+K Pin KPI  Ctrl+P Scenarios  Ctrl+] Next  Ctrl+R Revert  Ctrl+Z Undo  Ctrl+S Save";
 	if(sr1 > sr0 || sc1 > sc0){
 		cnt := 0; sum := 0.0;
 		for(rr := sr0; rr <= sr1 && rr < sh.nrows; rr++)
@@ -774,18 +812,37 @@ draw_compare_view(img: ref Image, b: ref Book, w, h: int, st: ref State)
 
 	nsc := 1;
 	if(b.scenarios != nil) nsc = len b.scenarios;
-	lbl_w := 320;
+	if(st.cmp_col_off < 0) st.cmp_col_off = 0;
+	if(nsc > 1 && st.cmp_col_off >= nsc - 1) st.cmp_col_off = nsc - 2;
+	if(st.cmp_col_off < 0) st.cmp_col_off = 0;
+
+	lbl_w := 340;
 	if(lbl_w > w / 2) lbl_w = w / 2;
-	col_w := (w - lbl_w - 16) / nsc;
-	if(col_w < 115) col_w = 115;
+	vis_nsc := nsc - st.cmp_col_off;
+	if(vis_nsc < 1) vis_nsc = 1;
+	col_w := (w - lbl_w - 16) / vis_nsc;
+	if(col_w < 130) col_w = 130;
 	if(col_w > 240) col_w = 240;
 
 	hdr_h := 32;
 	img.draw(Rect((0, y0), (w, y0 + hdr_h)), c_hdr, nil, (0, 0));
 	img.draw(Rect((0, y0 + hdr_h - 1), (w, y0 + hdr_h)), c_border, nil, (0, 0));
-	img.text((12, y0 + (hdr_h - hdrfont.height) / 2), c_muted, (0, 0), hdrfont, "Metric / Cell");
+
+	# Metric header + Delta toggle + Export CSV buttons
+	expw := hdrfont.width("CSV") + 18;
+	dlbl := "Delta";
+	if(st.cmp_delta) dlbl = "Values";
+	dlw := hdrfont.width(dlbl) + 18;
+	st.r_cmp_export = draw_btn(img, lbl_w - 6 - expw, y0 + 4, "CSV", 0);
+	st.r_cmp_delta  = draw_btn(img, st.r_cmp_export.min.x - 4 - dlw, y0 + 4, dlbl, st.cmp_delta);
+	img.text((12, y0 + (hdr_h - hdrfont.height) / 2), c_muted, (0, 0), hdrfont,
+		clipf(hdrfont, "Metric / Cell", st.r_cmp_delta.min.x - 18));
+
+	# Always pin Base as slot 0, then scenarios starting from 1 + cmp_col_off
+	slot := 0;
 	for(k := 0; k < nsc; k++){
-		cx := lbl_w + k * col_w;
+		if(k > 0 && k < 1 + st.cmp_col_off) continue;
+		cx := lbl_w + slot * col_w;
 		if(cx >= w) break;
 		cx1 := cx + col_w;
 		if(cx1 > w) cx1 = w;
@@ -794,15 +851,17 @@ draw_compare_view(img: ref Image, b: ref Book, w, h: int, st: ref State)
 		img.draw(Rect((cx, y0), (cx + 1, y1)), c_grid, nil, (0, 0));
 		sn := "Base";
 		if(b.scenarios != nil && b.scenarios[k] != nil) sn = b.scenarios[k].name;
+		if(st.cmp_delta && k > 0) sn += " (d)";
 		fg := c_text;
 		if(k == b.cur_scen) fg = c_sel;
 		img.text((cx + 8, y0 + (hdr_h - hdrfont.height) / 2), fg, (0, 0), hdrfont, clipf(hdrfont, sn, col_w - 14));
+		slot++;
 	}
 
 	ry0 := y0 + hdr_h;
 	row_h := 28;
 	if(st.cmp_rows == nil || len st.cmp_rows == 0){
-		img.text((16, ry0 + 18), c_muted, (0, 0), font, "No scenario overrides or named outputs yet. Click '+ New' above to create a scenario and edit inputs.");
+		img.text((16, ry0 + 18), c_muted, (0, 0), font, "No scenario overrides or pinned outputs yet. Press Ctrl+K on any KPI cell or click '+ New' scenario.");
 	}else{
 		y := ry0 - st.cmp_scroll;
 		for(i := 0; i < len st.cmp_rows; i++){
@@ -819,19 +878,24 @@ draw_compare_view(img: ref Image, b: ref Book, w, h: int, st: ref State)
 					img.text((12, y + (row_h - font.height) / 2), c_text, (0, 0), font, clipstr(cr.label, lbl_w - 20));
 					base_v := "";
 					if(len cr.vals > 0) base_v = cr.vals[0];
+					slot = 0;
 					for(k = 0; k < nsc && k < len cr.vals; k++){
-						cx := lbl_w + k * col_w;
+						if(k > 0 && k < 1 + st.cmp_col_off) continue;
+						cx := lbl_w + slot * col_w;
 						if(cx >= w) break;
 						cx1 := cx + col_w;
 						if(cx1 > w) cx1 = w;
 						v := cr.vals[k];
 						diff := (k > 0 && v != base_v);
+						if(st.cmp_delta && k > 0 && cr.has_num != nil && cr.has_num[0] && cr.has_num[k])
+							v = M->format_delta(cr.nums[0], cr.nums[k], cr.is_pct);
 						if(diff) img.draw(Rect((cx + 1, y), (cx1, y + row_h - 1)), c_rngbg, nil, (0, 0));
 						fg := c_text;
 						if(diff) fg = c_sel;
 						if(len v > 0 && v[0] == '-') fg = c_red;
 						img.text((cx + 8, y + (row_h - font.height) / 2), fg, (0, 0), font, clipstr(v, col_w - 14));
 						img.draw(Rect((cx, y), (cx + 1, y + row_h)), c_grid, nil, (0, 0));
+						slot++;
 					}
 					img.draw(Rect((0, y + row_h - 1), (w, y + row_h)), c_grid, nil, (0, 0));
 				}
@@ -843,7 +907,7 @@ draw_compare_view(img: ref Image, b: ref Book, w, h: int, st: ref State)
 	img.draw(Rect((0, y1), (w, h)), c_tab, nil, (0, 0));
 	img.draw(Rect((0, y1), (w, y1 + 1)), c_border, nil, (0, 0));
 	img.text((12, y1 + (TAB_H - smfont.height) / 2), c_muted, (0, 0), smfont,
-		"Quantrix Comparison Matrix  ·  Blue cells differ from Base  ·  Click a scenario column header to activate it  ·  Esc to return");
+		"Compare Matrix  ·  Click row to jump to cell  ·  Click header to activate  ·  Left/Right scroll columns  ·  Esc to return");
 }
 
 # ---------------------------------------------------------------------------
@@ -980,12 +1044,12 @@ draw_scen_modal(img: ref Image, b: ref Book, w, h: int, st: ref State)
 	img.draw(st.r_dlg_list, c_bg, nil, (0, 0));
 
 	row_h := 30;
-	ly := ly0;
+	ly := ly0 - st.dlg_scroll;
 	if(b.scenarios != nil){
 		for(i := 0; i < len b.scenarios; i++){
 			sc := b.scenarios[i];
 			if(sc == nil) continue;
-			if(ly + row_h <= ly1){
+			if(ly >= ly0 && ly + row_h <= ly1){
 				rr := Rect((px + 6, ly + 2), (px + pw - 6, ly + row_h - 2));
 				if(i == b.cur_scen){
 					img.draw(rr, c_selbg, nil, (0, 0));

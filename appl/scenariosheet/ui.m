@@ -53,11 +53,14 @@ UI: module
 		# Compare view state
 		compare_mode: int;
 		cmp_scroll:   int;
+		cmp_delta:    int;
+		cmp_col_off:  int;
 		cmp_rows:     array of ref Model->CmpRow;
 
 		# Hit-test rectangles updated by redraw()
 		r_new, r_import, r_export, r_open, r_save: Draw->Rect;
 		r_sc_add, r_sc_cln, r_sc_mgr, r_cmp, r_addsheet: Draw->Rect;
+		r_pin, r_cmp_delta, r_cmp_export: Draw->Rect;
 		r_scen_pills: array of Draw->Rect;
 		ov_chips:     array of ref OvChip;
 		r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_ok, r_dlg_cancel, r_dlg_list, r_dlg_ods, r_dlg_csv: Draw->Rect;

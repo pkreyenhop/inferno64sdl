@@ -147,8 +147,13 @@ build_compare_matrix(b: ref Book): array of ref CmpRow
 		}
 	}
 
-	# 2. Key Outputs: Quick Look Outputs (if present) + all Named Ranges
+	# 2. Key Outputs: Pinned cells + Quick Look Outputs (if present) + all Named Ranges
 	out_cells: list of (int, int, int, string);
+	for(pl := b.pinned; pl != nil; pl = tl pl){
+		pv := hd pl;
+		if(pv.sidx < 0 || pv.sidx >= len b.sheets) continue;
+		out_cells = (pv.sidx, pv.r, pv.c, "★ " + M->cell_label_for(b, pv.sidx, pv.r, pv.c)) :: out_cells;
+	}
 	isi := M->findsheet(b, "Inputs and quick look outputs");
 	if(isi >= 0){
 		qrows := array[] of {4, 6, 8, 12, 14, 19, 21};
@@ -179,21 +184,23 @@ build_compare_matrix(b: ref Book): array of ref CmpRow
 
 	rows: list of ref CmpRow;
 	if(in_cells != nil){
-		rows = ref CmpRow(1, 1, -1, 0, 0, "INPUTS (SCENARIO OVERRIDES)", nil) :: rows;
+		rows = ref CmpRow(1, 1, -1, 0, 0, 0, "INPUTS (SCENARIO OVERRIDES)", nil, nil, nil) :: rows;
 		rev_in: list of (int, int, int);
 		for(il := in_cells; il != nil; il = tl il) rev_in = hd il :: rev_in;
 		for(il = rev_in; il != nil; il = tl il){
 			(si, rr, cc) := hd il;
-			rows = ref CmpRow(0, 1, si, rr, cc, M->cell_label_for(b, si, rr, cc), array[nsc] of string) :: rows;
+			rows = ref CmpRow(0, 1, si, rr, cc, 0, M->cell_label_for(b, si, rr, cc),
+				array[nsc] of string, array[nsc] of real, array[nsc] of int) :: rows;
 		}
 	}
 	if(out_cells != nil){
-		rows = ref CmpRow(1, 0, -1, 0, 0, "KEY OUTPUTS & NAMED RANGES", nil) :: rows;
+		rows = ref CmpRow(1, 0, -1, 0, 0, 0, "KEY OUTPUTS, PINNED & NAMED RANGES", nil, nil, nil) :: rows;
 		rev_out: list of (int, int, int, string);
 		for(ol := out_cells; ol != nil; ol = tl ol) rev_out = hd ol :: rev_out;
 		for(ol = rev_out; ol != nil; ol = tl ol){
 			(si, rr, cc, lbl) := hd ol;
-			rows = ref CmpRow(0, 0, si, rr, cc, lbl, array[nsc] of string) :: rows;
+			rows = ref CmpRow(0, 0, si, rr, cc, 0, lbl,
+				array[nsc] of string, array[nsc] of real, array[nsc] of int) :: rows;
 		}
 	}
 
@@ -204,15 +211,23 @@ build_compare_matrix(b: ref Book): array of ref CmpRow
 		rows = tl rows;
 	}
 
-	# Evaluate every scenario in one pass and capture formatted values
+	# Evaluate every scenario in one pass and capture formatted & numeric values
 	for(k = 0; k < nsc; k++){
 		switch_scenario(b, k);
 		for(i = 0; i < cnt; i++){
 			cr := arr[i];
 			if(cr.is_hdr) continue;
 			cl := M->getcell(b, cr.sidx, cr.r, cr.c);
-			if(cl != nil) cr.vals[k] = cl.disp;
-			else cr.vals[k] = "";
+			if(cl != nil){
+				cr.vals[k] = cl.disp;
+				if(cl.vtype == "percentage") cr.is_pct = 1;
+				if(cl.val.kind == VNUM){
+					cr.nums[k] = cl.val.num;
+					cr.has_num[k] = 1;
+				}
+			}else{
+				cr.vals[k] = "";
+			}
 		}
 	}
 	switch_scenario(b, orig);
@@ -723,6 +738,130 @@ finish_func_args(e: ref Expr)
 	consume_rparen(e);
 }
 
+match_criteria(v, crit: Val): int
+{
+	if(crit.kind == VSTR){
+		s := M->trim(crit.s);
+		op := "";
+		rhs_s := s;
+		if(len s >= 2 && (s[0:2] == "<=" || s[0:2] == ">=" || s[0:2] == "<>")){
+			op = s[0:2];
+			rhs_s = M->trim(s[2:]);
+		}else if(len s >= 1 && (s[0] == '<' || s[0] == '>' || s[0] == '=')){
+			op = s[0:1];
+			rhs_s = M->trim(s[1:]);
+		}
+		if(op != ""){
+			(nok, rnum) := M->parse_numeric_str(rhs_s);
+			rhs: Val;
+			if(nok) rhs = Val(VNUM, rnum, "");
+			else rhs = Val(VSTR, 0.0, rhs_s);
+			if(v.kind == VEMPTY) return 0;
+			if(nok && v.kind != VNUM) return 0;
+			return cmp_vals(v, rhs, op);
+		}
+		if(v.kind == VSTR)
+			return M->tolower(v.s) == M->tolower(s);
+		(nok, rnum) := M->parse_numeric_str(s);
+		if(nok && v.kind == VNUM)
+			return v.num == rnum;
+		return 0;
+	}
+	if(v.kind == VEMPTY) return 0;
+	return cmp_vals(v, crit, "=");
+}
+
+solve_irr(cfs: array of real, guess: real): Val
+{
+	n := len cfs;
+	if(n < 2) return Val(VERR, 0.0, "#NUM!");
+	has_pos := 0; has_neg := 0;
+	for(i := 0; i < n; i++){
+		if(cfs[i] > 0.0) has_pos = 1;
+		if(cfs[i] < 0.0) has_neg = 1;
+	}
+	if(!has_pos || !has_neg)
+		return Val(VERR, 0.0, "#NUM!");
+	r := guess;
+	if(r <= -0.999999) r = 0.1;
+	for(it := 0; it < 100; it++){
+		f := 0.0;
+		df := 0.0;
+		denom := 1.0;
+		base := 1.0 + r;
+		if(base <= 1e-9) break;
+		for(i = 0; i < n; i++){
+			if(i > 0) denom *= base;
+			f += cfs[i] / denom;
+			if(i > 0) df -= real i * cfs[i] / (denom * base);
+		}
+		if(math->fabs(f) < 1e-9)
+			return chk_num(r);
+		if(math->fabs(df) < 1e-14) break;
+		nr := r - f / df;
+		if(math->fabs(nr - r) < 1e-9)
+			return chk_num(nr);
+		if(nr <= -0.999999) nr = (r - 0.999999) * 0.5;
+		r = nr;
+	}
+	# Bisection fallback on [-0.99, 10.0]
+	lo := -0.99; hi := 10.0;
+	flo := 0.0;
+	dlo := 1.0;
+	for(i = 0; i < n; i++){
+		if(i > 0) dlo *= (1.0 + lo);
+		flo += cfs[i] / dlo;
+	}
+	for(it = 0; it < 100; it++){
+		mid := 0.5 * (lo + hi);
+		fm := 0.0;
+		dm := 1.0;
+		for(i = 0; i < n; i++){
+			if(i > 0) dm *= (1.0 + mid);
+			fm += cfs[i] / dm;
+		}
+		if(math->fabs(fm) < 1e-8 || (hi - lo) < 1e-9)
+			return chk_num(mid);
+		if((flo > 0.0 && fm > 0.0) || (flo < 0.0 && fm < 0.0)){
+			lo = mid; flo = fm;
+		}else{
+			hi = mid;
+		}
+	}
+	return Val(VERR, 0.0, "#NUM!");
+}
+
+tvm_eval(nper, pmt, pv, fv, typ, r: real): real
+{
+	if(math->fabs(r) < 1e-12)
+		return pv + pmt * nper + fv;
+	pf := math->pow(1.0 + r, nper);
+	return pv * pf + pmt * (1.0 + r * typ) * (pf - 1.0) / r + fv;
+}
+
+solve_rate(nper, pmt, pv, fv, typ, guess: real): Val
+{
+	if(nper <= 0.0) return Val(VERR, 0.0, "#NUM!");
+	r := guess;
+	if(r <= -0.999999) r = 0.1;
+	for(it := 0; it < 100; it++){
+		f := tvm_eval(nper, pmt, pv, fv, typ, r);
+		if(math->fabs(f) < 1e-9)
+			return chk_num(r);
+		eps := 1e-6;
+		if(math->fabs(r) > 1.0) eps = 1e-6 * math->fabs(r);
+		f2 := tvm_eval(nper, pmt, pv, fv, typ, r + eps);
+		df := (f2 - f) / eps;
+		if(math->fabs(df) < 1e-14) break;
+		nr := r - f / df;
+		if(math->fabs(nr - r) < 1e-9)
+			return chk_num(nr);
+		if(nr <= -0.999999) nr = (r - 0.999999) * 0.5;
+		r = nr;
+	}
+	return Val(VERR, 0.0, "#NUM!");
+}
+
 eval_func(e: ref Expr, fnname: string): Val
 {
 	case fnname {
@@ -1099,6 +1238,293 @@ eval_func(e: ref Expr, fnname: string): Val
 			if(pf == 0.0) return Val(VERR, 0.0, "#DIV/0!");
 			return chk_num(-(arg4 + arg3 * (1.0 + rate * typ) * (pf - 1.0) / rate) / pf);
 		}
+	"iferror" =>
+		v := parse_cmp(e);
+		if(is_err(v)){
+			if(consume_sep(e)) v = parse_cmp(e);
+		}else{
+			if(consume_sep(e)) skip_arg(e);
+		}
+		consume_rparen(e);
+		return v;
+	"counta" =>
+		cnt := 0;
+		skipws(e);
+		if(e.pos < len e.src && e.src[e.pos] != ')'){
+			for(;;){
+				save := e.pos;
+				rng := try_parse_range(e);
+				skipws(e);
+				if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+					for(r := rng.r0; r <= rng.r1; r++)
+						for(c := rng.c0; c <= rng.c1; c++){
+							v := eval_cell(e.book, rng.sidx, r, c);
+							if(v.kind != VEMPTY) cnt++;
+						}
+				}else{
+					e.pos = save;
+					v := parse_cmp(e);
+					if(v.kind != VEMPTY) cnt++;
+				}
+				if(!consume_sep(e)) break;
+			}
+		}
+		consume_rparen(e);
+		return Val(VNUM, real cnt, "");
+	"sqrt" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		if(x < 0.0) return Val(VERR, 0.0, "#NUM!");
+		return chk_num(math->sqrt(x));
+	"ln" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		if(x <= 0.0) return Val(VERR, 0.0, "#NUM!");
+		return chk_num(math->log(x));
+	"exp" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		return chk_num(math->exp(x));
+	"log" =>
+		v := parse_cmp(e);
+		base := 10.0;
+		if(consume_sep(e)){
+			bv := parse_cmp(e);
+			(bx, eb) := to_num(bv);
+			if(is_err(eb)){ consume_rparen(e); return eb; }
+			base = bx;
+		}
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		if(x <= 0.0 || base <= 0.0 || base == 1.0) return Val(VERR, 0.0, "#NUM!");
+		return chk_num(math->log(x) / math->log(base));
+	"int" =>
+		v := parse_cmp(e);
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		return chk_num(math->floor(x));
+	"floor" or "ceiling" =>
+		v := parse_cmp(e);
+		sig := 1.0;
+		if(consume_sep(e)){
+			sv := parse_cmp(e);
+			(sx, es) := to_num(sv);
+			if(is_err(es)){ consume_rparen(e); return es; }
+			sig = sx;
+		}
+		consume_rparen(e);
+		(x, ev) := to_num(v); if(is_err(ev)) return ev;
+		if(sig == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+		if(fnname == "floor") return chk_num(math->floor(x / sig) * sig);
+		return chk_num(math->ceil(x / sig) * sig);
+	"mod" =>
+		v1 := parse_cmp(e);
+		v2 := Val(VNUM, 0.0, "");
+		if(consume_sep(e)) v2 = parse_cmp(e);
+		consume_rparen(e);
+		(a, ea) := to_num(v1); if(is_err(ea)) return ea;
+		(b, eb) := to_num(v2); if(is_err(eb)) return eb;
+		if(b == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+		return chk_num(a - b * math->floor(a / b));
+	"countif" or "sumif" =>
+		rng := try_parse_range(e);
+		if(!rng.ok){
+			finish_func_args(e);
+			return Val(VERR, 0.0, "#VALUE!");
+		}
+		crit := Val(VEMPTY, 0.0, "");
+		if(consume_sep(e)) crit = parse_cmp(e);
+		srng := rng;
+		if(fnname == "sumif" && consume_sep(e)){
+			tr := try_parse_range(e);
+			if(tr.ok) srng = tr;
+		}
+		consume_rparen(e);
+		if(is_err(crit)) return crit;
+		tot := 0.0;
+		cnt := 0;
+		for(dr := 0; dr <= rng.r1 - rng.r0; dr++){
+			for(dc := 0; dc <= rng.c1 - rng.c0; dc++){
+				cv := eval_cell(e.book, rng.sidx, rng.r0 + dr, rng.c0 + dc);
+				if(is_err(cv)) continue;
+				if(match_criteria(cv, crit)){
+					cnt++;
+					if(fnname == "sumif"){
+						sv := eval_cell(e.book, srng.sidx, srng.r0 + dr, srng.c0 + dc);
+						if(is_err(sv)) return sv;
+						if(sv.kind == VNUM) tot += sv.num;
+					}
+				}
+			}
+		}
+		if(fnname == "countif") return Val(VNUM, real cnt, "");
+		return chk_num(tot);
+	"vlookup" or "hlookup" =>
+		lookup := parse_cmp(e);
+		if(!consume_sep(e)){ consume_rparen(e); return Val(VNA, 0.0, "#N/A"); }
+		rng := try_parse_range(e);
+		if(!rng.ok){
+			finish_func_args(e);
+			if(is_err(lookup)) return lookup;
+			return Val(VNA, 0.0, "#N/A");
+		}
+		idx_v := Val(VNUM, 1.0, "");
+		if(consume_sep(e)) idx_v = parse_cmp(e);
+		approx := 1;
+		if(consume_sep(e)){
+			av := parse_cmp(e);
+			if(is_err(av)){ consume_rparen(e); return av; }
+			approx = valtruthy(av);
+		}
+		consume_rparen(e);
+		if(is_err(lookup)) return lookup;
+		(idxn, ei) := to_num(idx_v); if(is_err(ei)) return ei;
+		idx := int idxn;
+		if(idx < 1) return Val(VERR, 0.0, "#VALUE!");
+		if(fnname == "vlookup"){
+			if(rng.c0 + idx - 1 > rng.c1) return Val(VERR, 0.0, "#REF!");
+			best_r := -1;
+			for(r := rng.r0; r <= rng.r1; r++){
+				cv := eval_cell(e.book, rng.sidx, r, rng.c0);
+				if(is_err(cv)) continue;
+				if(!approx){
+					if(cmp_vals(cv, lookup, "="))
+						return eval_cell(e.book, rng.sidx, r, rng.c0 + idx - 1);
+				}else{
+					if(cv.kind == VEMPTY) continue;
+					if(cmp_vals(cv, lookup, "<=")) best_r = r;
+					else if(best_r >= 0) return eval_cell(e.book, rng.sidx, best_r, rng.c0 + idx - 1);
+				}
+			}
+			if(approx && best_r >= 0)
+				return eval_cell(e.book, rng.sidx, best_r, rng.c0 + idx - 1);
+			return Val(VNA, 0.0, "#N/A");
+		}else{
+			if(rng.r0 + idx - 1 > rng.r1) return Val(VERR, 0.0, "#REF!");
+			best_c := -1;
+			for(c := rng.c0; c <= rng.c1; c++){
+				cv := eval_cell(e.book, rng.sidx, rng.r0, c);
+				if(is_err(cv)) continue;
+				if(!approx){
+					if(cmp_vals(cv, lookup, "="))
+						return eval_cell(e.book, rng.sidx, rng.r0 + idx - 1, c);
+				}else{
+					if(cv.kind == VEMPTY) continue;
+					if(cmp_vals(cv, lookup, "<=")) best_c = c;
+					else if(best_c >= 0) return eval_cell(e.book, rng.sidx, rng.r0 + idx - 1, best_c);
+				}
+			}
+			if(approx && best_c >= 0)
+				return eval_cell(e.book, rng.sidx, rng.r0 + idx - 1, best_c);
+			return Val(VNA, 0.0, "#N/A");
+		}
+	"npv" =>
+		r_v := parse_cmp(e);
+		(rate, er) := to_num(r_v);
+		if(is_err(er)){ finish_func_args(e); return er; }
+		if(rate == -1.0){ finish_func_args(e); return Val(VERR, 0.0, "#DIV/0!"); }
+		tot := 0.0;
+		t := 0;
+		while(consume_sep(e)){
+			save := e.pos;
+			rng := try_parse_range(e);
+			skipws(e);
+			if(rng.ok && (e.pos >= len e.src || e.src[e.pos] == ';' || e.src[e.pos] == ',' || e.src[e.pos] == ')')){
+				for(r := rng.r0; r <= rng.r1; r++)
+					for(c := rng.c0; c <= rng.c1; c++){
+						v := eval_cell(e.book, rng.sidx, r, c);
+						if(is_err(v)){ finish_func_args(e); return v; }
+						if(v.kind == VNUM){
+							t++;
+							tot += v.num / math->pow(1.0 + rate, real t);
+						}
+					}
+			}else{
+				e.pos = save;
+				v := parse_cmp(e);
+				if(is_err(v)){ finish_func_args(e); return v; }
+				if(v.kind == VNUM){
+					t++;
+					tot += v.num / math->pow(1.0 + rate, real t);
+				}
+			}
+		}
+		consume_rparen(e);
+		return chk_num(tot);
+	"irr" =>
+		rng := try_parse_range(e);
+		if(!rng.ok){ finish_func_args(e); return Val(VERR, 0.0, "#VALUE!"); }
+		guess := 0.1;
+		if(consume_sep(e)){
+			gv := parse_cmp(e);
+			(gx, eg) := to_num(gv);
+			if(is_err(eg)){ consume_rparen(e); return eg; }
+			guess = gx;
+		}
+		consume_rparen(e);
+		cfl: list of real;
+		for(r := rng.r0; r <= rng.r1; r++)
+			for(c := rng.c0; c <= rng.c1; c++){
+				v := eval_cell(e.book, rng.sidx, r, c);
+				if(is_err(v)) return v;
+				if(v.kind == VNUM) cfl = v.num :: cfl;
+			}
+		ncf := len cfl;
+		cfs := array[ncf] of real;
+		for(ci := ncf - 1; ci >= 0; ci--){
+			cfs[ci] = hd cfl;
+			cfl = tl cfl;
+		}
+		return solve_irr(cfs, guess);
+	"nper" =>
+		r_v := parse_cmp(e);
+		p_v := Val(VNUM, 0.0, "");
+		pv_v := Val(VNUM, 0.0, "");
+		fv_v := Val(VNUM, 0.0, "");
+		t_v := Val(VNUM, 0.0, "");
+		if(consume_sep(e)) p_v = parse_cmp(e);
+		if(consume_sep(e)) pv_v = parse_cmp(e);
+		if(consume_sep(e)) fv_v = parse_cmp(e);
+		if(consume_sep(e)) t_v = parse_cmp(e);
+		consume_rparen(e);
+		(rate, er) := to_num(r_v); if(is_err(er)) return er;
+		(pmt, ep) := to_num(p_v); if(is_err(ep)) return ep;
+		(pv, epv) := to_num(pv_v); if(is_err(epv)) return epv;
+		(fv, efv) := to_num(fv_v); if(is_err(efv)) return efv;
+		(typ, et) := to_num(t_v); if(is_err(et)) return et;
+		if(rate == 0.0){
+			if(pmt == 0.0) return Val(VERR, 0.0, "#DIV/0!");
+			return chk_num(-(pv + fv) / pmt);
+		}
+		if(1.0 + rate <= 0.0) return Val(VERR, 0.0, "#NUM!");
+		z := pmt * (1.0 + rate * typ) / rate;
+		num := z - fv;
+		den := pv + z;
+		if(den == 0.0 || (num / den) <= 0.0) return Val(VERR, 0.0, "#NUM!");
+		return chk_num(math->log(num / den) / math->log(1.0 + rate));
+	"rate" =>
+		n_v := parse_cmp(e);
+		p_v := Val(VNUM, 0.0, "");
+		pv_v := Val(VNUM, 0.0, "");
+		fv_v := Val(VNUM, 0.0, "");
+		t_v := Val(VNUM, 0.0, "");
+		g_v := Val(VNUM, 0.1, "");
+		if(consume_sep(e)) p_v = parse_cmp(e);
+		if(consume_sep(e)) pv_v = parse_cmp(e);
+		if(consume_sep(e)) fv_v = parse_cmp(e);
+		if(consume_sep(e)) t_v = parse_cmp(e);
+		if(consume_sep(e)) g_v = parse_cmp(e);
+		consume_rparen(e);
+		(nper, en) := to_num(n_v); if(is_err(en)) return en;
+		(pmt, ep) := to_num(p_v); if(is_err(ep)) return ep;
+		(pv, epv) := to_num(pv_v); if(is_err(epv)) return epv;
+		(fv, efv) := to_num(fv_v); if(is_err(efv)) return efv;
+		(typ, et) := to_num(t_v); if(is_err(et)) return et;
+		(guess, eg) := to_num(g_v); if(is_err(eg)) return eg;
+		return solve_rate(nper, pmt, pv, fv, typ, guess);
 	}
 
 	skip_arg(e);
