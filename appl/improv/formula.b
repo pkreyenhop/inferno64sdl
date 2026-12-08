@@ -337,7 +337,7 @@ try_parse_range(e: ref Expr): Range
 		}
 		if(colon >= 0){
 			(s0, r0, c0, ok0) := M->parse_odf_addr(e.book, e.sidx, inside[0:colon]);
-			(s1, r1, c1, ok1) := M->parse_odf_addr(e.book, s0, inside[colon+1:]);
+			(nil, r1, c1, ok1) := M->parse_odf_addr(e.book, s0, inside[colon+1:]);
 			if(ok0 && ok1){
 				if(r0 > r1){ t := r0; r0 = r1; r1 = t; }
 				if(c0 > c1){ t := c0; c0 = c1; c1 = t; }

@@ -1751,11 +1751,11 @@ draw_chart(img: ref Image, w, h: int)
 	# Confidence band fill
 	for(i = 0; i < n - 1; i++){
 		x0 := rpts[i].x; x1 := rpts[i + 1].x;
-		dx := x1 - x0;
-		if(dx <= 0) continue;
+		spanx := x1 - x0;
+		if(spanx <= 0) continue;
 		for(xx := x0; xx <= x1; xx++){
-			yt := hpts[i].y + ((hpts[i + 1].y - hpts[i].y) * (xx - x0)) / dx;
-			yb := lpts[i].y + ((lpts[i + 1].y - lpts[i].y) * (xx - x0)) / dx;
+			yt := hpts[i].y + ((hpts[i + 1].y - hpts[i].y) * (xx - x0)) / spanx;
+			yb := lpts[i].y + ((lpts[i + 1].y - lpts[i].y) * (xx - x0)) / spanx;
 			if(yb > yt)
 				img.draw(Rect((xx, yt), (xx + 1, yb)), c_bandfil, nil, (0, 0));
 		}

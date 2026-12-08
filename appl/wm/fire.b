@@ -965,7 +965,7 @@ emit_fire_event(srv: ref Styxserver, line: string)
 	fire_evc <-= ref EvMsg(5, nil, nil, 0, line, nil);
 }
 
-handle_fire_fsreq(srv: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (int, string), req: ref FsReq)
+handle_fire_fsreq(nil: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (int, string), req: ref FsReq)
 {
 	q := int req.qpath;
 	if(!req.iswrite){
