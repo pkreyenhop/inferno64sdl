@@ -37,7 +37,7 @@ ScenarioSheet: module
 };
 
 DEFAULT_DIR:  con "/usr/inferno";
-DEFAULT_FILE: con "/usr/inferno/Financial_Planning_as_at_06Oct26_Sell_WLG_FIRE_in_Apr27.ods";
+LAST_FILE:    con "/usr/inferno/.scenariosheet.last";
 DEFAULT_MNT:  con "/mnt/scenariosheet";
 
 undo_stk: list of ref UndoOp;
@@ -85,6 +85,31 @@ resolve_dlg_path(dir, name: string): string
 	if(name[0] == '/') return name;
 	if(dir == "/") return "/" + name;
 	return dir + "/" + name;
+}
+
+read_last_file(): string
+{
+	fd := sys->open(LAST_FILE, Sys->OREAD);
+	if(fd == nil) return "";
+	buf := array[1024] of byte;
+	n := sys->read(fd, buf, len buf);
+	if(n <= 0) return "";
+	p := M->trim(string buf[0:n]);
+	if(len p == 0) return "";
+	if(sys->open(p, Sys->OREAD) == nil) return "";
+	return p;
+}
+
+remember_last_file(p: string)
+{
+	p = M->trim(p);
+	if(len p == 0 || base_of_path(p) == "untitled.ss9")
+		return;
+	fd := sys->create(LAST_FILE, Sys->OWRITE, 8r664);
+	if(fd != nil){
+		b := array of byte (p + "\n");
+		sys->write(fd, b, len b);
+	}
 }
 
 commit_undo(b: ref Book, sidx, r, c: int, val: string, do_recalc: int, st: ref State)
@@ -165,6 +190,7 @@ quick_save(win: ref Window, b: ref Book, st: ref State): int
 			return 0;
 		}
 		st.dirty = 0;
+		remember_last_file(b.filename);
 		win.settitle("ScenarioSheet - " + b.filename);
 		st.bar_notice = "Saved " + b.filename;
 		return 1;
@@ -601,7 +627,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 			p += ".ss9";
 		serr := IO->save_flat(b, p);
 		if(serr != nil) st.bar_notice = "Save error: " + serr;
-		else{ b.filename = p; st.dirty = 0; win.settitle("ScenarioSheet - " + p); st.bar_notice = "Saved " + p; }
+		else{ b.filename = p; st.dirty = 0; remember_last_file(p); win.settitle("ScenarioSheet - " + p); st.bar_notice = "Saved " + p; }
 	}else if(st.dlg_mode == 3){
 		lp := M->tolower(p);
 		as_csv := (st.export_fmt == 1);
@@ -628,6 +654,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 				b = nb; cur_sheet = 0; st.sel_anc_r = 0; st.sel_anc_c = 0;
 				st.compare_mode = 0; st.dirty = 0; st.confirm_action = 0;
 				undo_stk = nil; redo_stk = nil;
+				remember_last_file(p);
 				win.settitle("ScenarioSheet - " + p);
 				st.bar_notice = "Opened " + p;
 				FS->emit_event(srv, "load\n");
@@ -646,6 +673,7 @@ confirm_file_dlg(win: ref Window, srv: ref Styxserver, b: ref Book, cur_sheet: i
 				st.sel_anc_r = 0; st.sel_anc_c = 0;
 				st.compare_mode = 0; st.dirty = 0; st.confirm_action = 0;
 				undo_stk = nil; redo_stk = nil;
+				remember_last_file(p);
 				win.settitle("ScenarioSheet - " + p);
 				st.bar_notice = "Imported " + p;
 				FS->emit_event(srv, "load\n");
@@ -886,10 +914,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		else{ path = a; explicit = 1; }
 	}
 
-	if(!explicit){
-		if(sys->open(DEFAULT_FILE, Sys->OREAD) != nil)
-			path = DEFAULT_FILE;
-	}
+	if(!explicit)
+		path = read_last_file();
 
 	book: ref Book;
 	err: string;
@@ -904,6 +930,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		}
 		book = M->new_blank_book(DEFAULT_DIR);
 		is_blank = 1;
+	}else if(explicit && !testmode){
+		remember_last_file(path);
 	}
 	F->recalc(book);
 
@@ -970,7 +998,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		(book, cur_sheet, dirty) = FS->handle_fsreq(srv, book, cur_sheet, req);
 		if(dirty){
 			st.dirty = 1;
-			if(book.filename != oldfn){ st.dirty = 0; win.settitle("ScenarioSheet - " + book.filename); }
+			if(book.filename != oldfn){ st.dirty = 0; remember_last_file(book.filename); win.settitle("ScenarioSheet - " + book.filename); }
 			if(st.compare_mode) st.cmp_rows = F->build_compare_matrix(book);
 			U->redraw(win, book, cur_sheet, st);
 		}
