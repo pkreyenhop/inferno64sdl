@@ -4,6 +4,7 @@
 /lib/wmapp /Apps/!VT &
 /lib/wmapp /Apps/!Property &
 /lib/wmapp /Apps/!Spend &
+/lib/wmapp /Apps/!Inflation &
 sleep 1
 /lib/wmapp /Apps/!NetWorth &
 /lib/wmapp /Apps/!Fire &

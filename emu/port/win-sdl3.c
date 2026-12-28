@@ -277,7 +277,7 @@ handle_keydown(SDL_KeyboardEvent *kev)
 		return;
 	}
 
-	/* Cmd/Alt+C (copy) and Cmd/Alt+V (paste) */
+	/* Cmd/Alt+C (copy), V (paste), X (cut), A (select all) */
 	if((mod & (SDL_KMOD_GUI | SDL_KMOD_ALT)) && sym == SDLK_C){
 		suppress_text = 1;
 		gkbdputc(gkbdq, APP | 'c');
@@ -286,6 +286,16 @@ handle_keydown(SDL_KeyboardEvent *kev)
 	if((mod & (SDL_KMOD_GUI | SDL_KMOD_ALT)) && sym == SDLK_V){
 		suppress_text = 1;
 		gkbdputc(gkbdq, APP | 'v');
+		return;
+	}
+	if((mod & (SDL_KMOD_GUI | SDL_KMOD_ALT)) && sym == SDLK_X){
+		suppress_text = 1;
+		gkbdputc(gkbdq, APP | 'x');
+		return;
+	}
+	if((mod & (SDL_KMOD_GUI | SDL_KMOD_ALT)) && sym == SDLK_A){
+		suppress_text = 1;
+		gkbdputc(gkbdq, APP | 'a');
 		return;
 	}
 

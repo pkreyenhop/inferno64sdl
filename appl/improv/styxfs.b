@@ -902,6 +902,53 @@ collect_prop_summary(txt: string, acc: list of ref SyncKV): (int, list of ref Sy
 	return (got, acc);
 }
 
+collect_inflation_summary(txt: string, acc: list of ref SyncKV): (int, list of ref SyncKV)
+{
+	got := 0;
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			k := M->tolower(M->trim(hd flds));
+			v := M->trim(hd tl flds);
+			if(k == "rate" || k == "rate_pct" || k == "avg_5y" || k == "avg_5y_pct" || k == "avg_10y" || k == "avg_10y_pct"){
+				if(v != "" && real v > 0.0){
+					acc = ref SyncKV("inflation", k, v) :: acc;
+					got = 1;
+				}
+			}
+		}
+	}
+	return (got, acc);
+}
+
+collect_inflation_tsv_fallback(path: string, acc: list of ref SyncKV): (int, list of ref SyncKV)
+{
+	txt := read_small_file(path);
+	if(txt == "") return (0, acc);
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	last_pct := "";
+	last_dec := "";
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 3){
+			last_pct = M->trim(hd tl flds);
+			last_dec = M->trim(hd tl tl flds);
+		}
+	}
+	if(last_dec != "" && real last_dec > 0.0){
+		acc = ref SyncKV("inflation", "rate", last_dec) :: acc;
+		if(last_pct != "")
+			acc = ref SyncKV("inflation", "rate_pct", last_pct) :: acc;
+		return (1, acc);
+	}
+	return (0, acc);
+}
+
 sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 {
 	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
@@ -940,6 +987,17 @@ sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 		}
 	}
 
+	have_inf := 0;
+	infaddr := M->trim(read_small_file("/tmp/inflation.addr"));
+	if(infaddr != ""){
+		sys->unmount(nil, "/mnt/inflation");
+		(ok3, c3) := sys->dial(infaddr, nil);
+		if(ok3 >= 0 && sys->mount(c3.dfd, nil, "/mnt/inflation", Sys->MREPL, nil) >= 0)
+			(have_inf, items) = collect_inflation_summary(read_small_file("/mnt/inflation/summary"), items);
+	}
+	if(!have_inf)
+		(have_inf, items) = collect_inflation_tsv_fallback("/usr/inferno/lib/nz_inflation.tsv", items);
+
 	outc <-= ref Sync9pMsg(items);
 }
 
@@ -956,7 +1014,7 @@ lookup_sync_kv(items: list of ref SyncKV, src, key: string): (int, string)
 apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, string)
 {
 	if(b == nil || msg == nil || msg.items == nil)
-		return (0, "No 9P peers ready (start Net Worth, Property, or Spending)");
+		return (0, "No 9P peers ready (start Net Worth, Property, Spending, or Inflation)");
 	rules := load_sync_rules();
 	if(rules == nil)
 		return (0, "Configure /usr/inferno/lib/improv_sync.tsv for 9P sync");

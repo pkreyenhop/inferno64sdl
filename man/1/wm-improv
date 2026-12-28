@@ -227,8 +227,9 @@ where
 is
 .BR networth ,
 .BR property ,
-or
 .BR spend ,
+or
+.BR inflation ,
 and
 .I target_sheet
 is either a sheet name (with an A1 cell target) or

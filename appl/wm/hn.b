@@ -1708,6 +1708,21 @@ handle_key(win: ref Window, k: int)
 			redraw(win);
 			return;
 		}
+		if(k == (Keyboard->APP | 'c') || k == 3){
+			wmclient->snarfput(search_text);
+			return;
+		}
+		if(k == (Keyboard->APP | 'v') || k == 22){
+			sn := wmclient->snarfget();
+			for(i := 0; i < len sn; i++){
+				ch := sn[i];
+				if(ch == '\n' || ch == '\r') break;
+				if(ch >= 32 && ch < 127)
+					search_text[len search_text] = ch;
+			}
+			redraw(win);
+			return;
+		}
 		if(k == 21){	# Ctrl+U
 			search_text = "";
 			redraw(win);

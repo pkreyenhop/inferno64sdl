@@ -1455,6 +1455,25 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		'\b' or 127 =>
 			s := dlg_fields[dlg_focus];
 			if(len s > 0) dlg_fields[dlg_focus] = s[0:len s - 1];
+		(Keyboard->APP | 'c') or 3 =>
+			wmclient->snarfput(dlg_fields[dlg_focus]);
+		(Keyboard->APP | 'x') or 24 =>
+			wmclient->snarfput(dlg_fields[dlg_focus]);
+			dlg_fields[dlg_focus] = "";
+		(Keyboard->APP | 'v') or 22 =>
+			sn := wmclient->snarfget();
+			if(sn != nil){
+				out := "";
+				for(i := 0; i < len sn && len out < 12; i++){
+					ch := sn[i];
+					if(ch == '\n' || ch == '\r')
+						break;
+					if((ch >= '0' && ch <= '9') || ch == '.' || ch == '-')
+						out[len out] = ch;
+				}
+				if(out != "")
+					dlg_fields[dlg_focus] = out;
+			}
 		21 =>
 			dlg_fields[dlg_focus] = "";
 		* =>

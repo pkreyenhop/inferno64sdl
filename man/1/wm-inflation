@@ -1,0 +1,122 @@
+.TH WM-INFLATION 1
+.SH NAME
+inflation \- New Zealand CPI inflation tracker with Styx/9P
+.SH SYNOPSIS
+.B wm/inflation
+[
+.B -t
+]
+.SH DESCRIPTION
+.I Inflation
+is a graphical Limbo application that tracks New Zealand's official quarterly
+Consumer Price Index (CPI) annual (% year-on-year) inflation rate from the
+OECD SDMX / Stats NZ dataset, renders an interactive historical chart with the
+Reserve Bank of New Zealand (RBNZ) 1%\(en3% target band, caches observations locally,
+and feeds the live decimal inflation rate into
+.IR wm-improv (1)
+over 9P/Styx.
+.PP
+Options:
+.TP
+.B -t
+Run the built-in CLI self-test (CSV parsing, chronological sorting, averages, and TSV cache round-trip).
+.SH CONTROLS
+.TP
+.B Refresh / R
+Fetch the latest quarterly NZ CPI series from OECD / Stats NZ and update the local cache.
+.TP
+.B "Sync -> Improv / S"
+Push the latest annual CPI rate as a decimal (e.g.
+.BR 0.0371 )
+directly to
+.B /mnt/improv/names/inflation
+over 9P.
+Live refreshes also auto-push to
+.I Improv
+when
+.B /tmp/improv.addr
+is active.
+.TP
+.B 1 \(en 5
+Switch chart range between
+.BR 2Y ,
+.BR 5Y ,
+.BR 10Y ,
+.BR 20Y ,
+and
+.BR All .
+.TP
+.B Q
+Cleanly unmount
+.B /mnt/inflation
+and exit.
+.SH CONFIGURATION
+To pull NZ inflation automatically whenever
+.I Improv
+runs
+.BR "Sync 9P" ,
+add a mapping line to
+.B /usr/inferno/lib/improv_sync.tsv
+(see
+.BR /lib/finance/improv_sync.tsv.example ):
+.EX
+inflation	rate	*	inflation
+.EE
+Supported fields from
+.B /mnt/inflation/summary
+are
+.BR rate ,
+.BR rate_pct ,
+.BR avg_5y ,
+.BR avg_5y_pct ,
+.BR avg_10y ,
+and
+.BR avg_10y_pct .
+.SH FILES
+.TF /usr/inferno/lib/nz_inflation.tsv
+.TP
+.B /mnt/inflation/rate
+Latest annual CPI inflation rate as a decimal (e.g.
+.BR 0.0371 ).
+.TP
+.B /mnt/inflation/rate_pct
+Latest annual CPI inflation rate in percent (e.g.
+.BR 3.71 ).
+.TP
+.B /mnt/inflation/avg5y
+5-year average annual CPI as a decimal.
+.TP
+.B /mnt/inflation/avg10y
+10-year average annual CPI as a decimal.
+.TP
+.B /mnt/inflation/summary
+Key-value TSV of period, decimal/percent rates, QoQ delta, 5Y/10Y averages, and RBNZ target bounds.
+.TP
+.B /mnt/inflation/history
+Chronological TSV of all quarterly observations
+.RB ( period ,
+.BR rate_pct ,
+.BR rate_dec ).
+.TP
+.B /mnt/inflation/ctl
+Write
+.B refresh
+or
+.B push .
+.TP
+.B /mnt/inflation/event
+Blocking change-notification stream.
+.TP
+.B /tmp/inflation.addr
+Loopback TCP 9P address
+.RB ( tcp!127.0.0.1!19970 \(en 19979 ).
+.TP
+.B /usr/inferno/lib/nz_inflation.tsv
+Persistent local TSV cache.
+.SH SOURCE
+.B /appl/wm/inflation.b
+.SH SEE ALSO
+.IR wm-improv (1),
+.IR wm-fire (1),
+.IR wm-networth (1),
+.IR wm-vtstock (1)

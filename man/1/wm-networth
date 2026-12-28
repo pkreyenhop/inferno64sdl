@@ -10,9 +10,14 @@ networth \- Net Worth tracker with multi-currency milestones and 9P sync
 .I Networth
 tracks six asset components in
 .BR /usr/inferno/lib/networth.tsv ,
-visualizes Investments vs. Property history, and computes 1M
-.BR NZD / USD / EUR / GBP
-milestones.
+visualizes Investments vs. Property history, and computes six milestones:
+.BR "1M NZD" ,
+.BR "1M USD" ,
+.BR "1M EUR" ,
+.BR "2M NZD" ,
+.BR "1M CHF" ,
+and
+.BR "1M GBP" .
 It syncs live FX rates from
 .IR wm-vtstock (1)
 .RB ( /mnt/vt/rates )
@@ -31,6 +36,18 @@ for
 The
 .B -t
 option runs the headless self-test.
+.SH CONTROLS
+In the Add/Edit Snapshot dialog, focused fields automatically select their full value
+(highlighted in blue) so typing or pasting replaces the old number immediately.
+.TP
+.B Cmd+V / Ctrl+V
+Paste from the system clipboard (sanitizing currency symbols and whitespace).
+.TP
+.B Cmd+C / Cmd+X / Cmd+A
+Copy, cut, or select all in the active field.
+.TP
+.B N / E / R / Q
+New snapshot, edit selected snapshot, refresh FX/property sync, or quit.
 .SH CONFIGURATION
 Account keys and display labels are configured in
 .B /usr/inferno/lib/networth_accounts.tsv

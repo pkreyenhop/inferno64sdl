@@ -9,7 +9,7 @@ implement WmNetWorth;
 #   Property:             Investment Property, Home
 #
 # Milestones (live ECB FX rates via Frankfurter API):
-#   1 Million NZD, 1 Million USD, 1 Million EUR, 1 Million GBP
+#   1M NZD, 1M USD, 1M EUR, 2M NZD, 1M CHF, 1M GBP
 #
 # Plan 9 / 9P Filesystem mounted at /mnt/networth (and tcp!127.0.0.1!19920..19939 via /tmp/networth.addr):
 #   /mnt/networth/total         Current total net worth (NZD)
@@ -63,8 +63,9 @@ MOUNT_PT:      con "/mnt/networth";
 
 # Layout constants
 HERO_H: con 72;
-MID_H:  con 168;
+MID_H:  con 218;
 STAT_H: con 28;
+NMILESTONES: con 6;
 
 # Palette (Neutral Modern Light)
 C_BG:       con int 16rffffffff;
@@ -114,6 +115,7 @@ FxRates: adt {
 	usd: real;		# 1 NZD in USD
 	eur: real;		# 1 NZD in EUR
 	gbp: real;		# 1 NZD in GBP
+	chf: real;		# 1 NZD in CHF
 	date: string;
 	live: int;
 };
@@ -181,6 +183,7 @@ fxsyncc: chan of ref FxSyncMsg;
 dlg_open := 0;		# 0=closed, 1=add, 2=edit
 dlg_edit_idx := -1;
 dlg_focus := 0;		# 0=date, 1..6=components
+dlg_sel_all := 0;	# 1 when full field value is selected for overwrite
 dlg_fields: array of string;
 dlg_err := "";
 
@@ -205,7 +208,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		raise "fail:load";
 	}
 
-	rates = ref FxRates(0.58, 0.53, 0.45, "default", 0);
+	rates = ref FxRates(0.58, 0.53, 0.45, 0.50, "default", 0);
 	snaps = array[0] of ref Snapshot;
 	load_accounts_cfg();
 
@@ -431,6 +434,11 @@ milestone_nzd(idx: int): (string, real)
 		r := rates.eur;
 		if(r <= 0.0) r = 0.53;
 		return ("1M EUR", 1000000.0 / r);
+	3 => return ("2M NZD", 2000000.0);
+	4 =>
+		r := rates.chf;
+		if(r <= 0.0) r = 0.50;
+		return ("1M CHF", 1000000.0 / r);
 	* =>
 		r := rates.gbp;
 		if(r <= 0.0) r = 0.45;
@@ -641,6 +649,7 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 	usd := 0.0;
 	eur := 0.0;
 	gbp := 0.0;
+	chf := 0.0;
 	dt := "cached";
 	while((line := ib.gets('\n')) != nil){
 		(nf, fl) := sys->tokenize(line, " \t\r\n");
@@ -659,12 +668,15 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 		"USD" => usd = real v;
 		"EUR" => eur = real v;
 		"GBP" => gbp = real v;
+		"CHF" => chf = real v;
 		}
 	}
 	ib.close();
 	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0)
 		return nil;
-	return ref FxRates(usd, eur, gbp, dt, is_live);
+	if(chf <= 0.0)
+		chf = 0.50;
+	return ref FxRates(usd, eur, gbp, chf, dt, is_live);
 }
 
 save_fx_cache(fx: ref FxRates)
@@ -677,6 +689,7 @@ save_fx_cache(fx: ref FxRates)
 	out += sys->sprint("USD\t%.5f\n", fx.usd);
 	out += sys->sprint("EUR\t%.5f\n", fx.eur);
 	out += sys->sprint("GBP\t%.5f\n", fx.gbp);
+	out += sys->sprint("CHF\t%.5f\n", fx.chf);
 	b := array of byte out;
 	sys->write(fd, b, len b);
 }
@@ -835,6 +848,7 @@ render_file(q: int): string
 		out += sys->sprint("total_usd\t%.0f\n", tot * rates.usd);
 		out += sys->sprint("total_eur\t%.0f\n", tot * rates.eur);
 		out += sys->sprint("total_gbp\t%.0f\n", tot * rates.gbp);
+		out += sys->sprint("total_chf\t%.0f\n", tot * rates.chf);
 		out += sys->sprint("investments_nzd\t%.0f\n", inv);
 		out += sys->sprint("investments_pct\t%.1f\n", inv_pct);
 		out += sys->sprint("property_nzd\t%.0f\n", prop);
@@ -862,7 +876,7 @@ render_file(q: int): string
 		return out;
 	QMILESTONES =>
 		out := "# milestone\ttarget_nzd\tcurrent_nzd\tgap_nzd\tstatus\n";
-		for(i := 0; i < 4; i++){
+		for(i := 0; i < NMILESTONES; i++){
 			(mname, mtgt) := milestone_nzd(i);
 			gap := mtgt - tot;
 			st := "in_progress";
@@ -876,6 +890,7 @@ render_file(q: int): string
 		out += sys->sprint("USD\t%.5f\n", rates.usd);
 		out += sys->sprint("EUR\t%.5f\n", rates.eur);
 		out += sys->sprint("GBP\t%.5f\n", rates.gbp);
+		out += sys->sprint("CHF\t%.5f\n", rates.chf);
 		return out;
 	QHISTORY =>
 		return serialize_history();
@@ -1248,6 +1263,7 @@ open_add_dlg()
 	dlg_open = 1;
 	dlg_edit_idx = -1;
 	dlg_focus = 0;
+	dlg_sel_all = 1;
 	dlg_err = "";
 	dlg_fields[0] = today_ymd();
 	base := latest_snap();
@@ -1266,6 +1282,7 @@ open_edit_dlg(idx: int)
 	dlg_open = 2;
 	dlg_edit_idx = idx;
 	dlg_focus = 1;
+	dlg_sel_all = 1;
 	dlg_err = "";
 	s := snaps[idx];
 	dlg_fields[0] = s.date;
@@ -1336,6 +1353,7 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 		for(i := 0; i < 7; i++){
 			if(in_rect(lx, ly, r_dlg_inputs[i])){
 				dlg_focus = i;
+				dlg_sel_all = (len dlg_fields[i] > 0);
 				redraw(win);
 				return;
 			}
@@ -1392,34 +1410,103 @@ update_hover(win: ref Window, lx, ly: int)
 	}
 }
 
+sanitize_dlg_paste(s: string, is_date: int): string
+{
+	out := "";
+	maxl := 14;
+	if(is_date)
+		maxl = 10;
+	for(i := 0; i < len s && len out < maxl; i++){
+		ch := s[i];
+		if(ch == '\n' || ch == '\r')
+			break;
+		if(is_date){
+			if((ch >= '0' && ch <= '9') || ch == '-')
+				out[len out] = ch;
+		} else {
+			if((ch >= '0' && ch <= '9') || ch == '.' || ch == ',')
+				out[len out] = ch;
+		}
+	}
+	return out;
+}
+
 handle_key(win: ref Window, srv: ref Styxserver, c: int)
 {
 	if(dlg_open){
 		case c {
 		Keyboard->Esc =>
 			dlg_open = 0;
+			dlg_sel_all = 0;
 		'\n' or '\r' =>
 			commit_dlg(srv);
 		'\t' or Keyboard->Down =>
 			dlg_focus = (dlg_focus + 1) % 7;
+			dlg_sel_all = (len dlg_fields[dlg_focus] > 0);
 		Keyboard->Up =>
 			dlg_focus = (dlg_focus + 6) % 7;
+			dlg_sel_all = (len dlg_fields[dlg_focus] > 0);
+		Keyboard->Left or Keyboard->Right =>
+			dlg_sel_all = 0;
+		(Keyboard->APP | 'a') or 1 =>	# Cmd+A / Ctrl+A select all
+			dlg_sel_all = (len dlg_fields[dlg_focus] > 0);
+		(Keyboard->APP | 'c') or 3 =>	# Cmd+C / Ctrl+C copy
+			wmclient->snarfput(dlg_fields[dlg_focus]);
+		(Keyboard->APP | 'x') or 24 =>	# Cmd+X / Ctrl+X cut
+			wmclient->snarfput(dlg_fields[dlg_focus]);
+			dlg_fields[dlg_focus] = "";
+			dlg_sel_all = 0;
+		(Keyboard->APP | 'v') or 22 =>	# Cmd+V / Ctrl+V paste
+			sn := wmclient->snarfget();
+			if(sn != nil){
+				cl := sanitize_dlg_paste(sn, dlg_focus == 0);
+				if(cl != ""){
+					if(dlg_sel_all){
+						dlg_fields[dlg_focus] = cl;
+						dlg_sel_all = 0;
+					} else {
+						maxl := 14;
+						if(dlg_focus == 0)
+							maxl = 10;
+						comb := dlg_fields[dlg_focus] + cl;
+						if(len comb > maxl)
+							comb = comb[0:maxl];
+						dlg_fields[dlg_focus] = comb;
+					}
+				}
+			}
 		'\b' or 127 =>
-			s := dlg_fields[dlg_focus];
-			if(len s > 0)
-				dlg_fields[dlg_focus] = s[0:len s - 1];
+			if(dlg_sel_all){
+				dlg_fields[dlg_focus] = "";
+				dlg_sel_all = 0;
+			} else {
+				s := dlg_fields[dlg_focus];
+				if(len s > 0)
+					dlg_fields[dlg_focus] = s[0:len s - 1];
+			}
 		21 =>	# Ctrl+U clear field
 			dlg_fields[dlg_focus] = "";
+			dlg_sel_all = 0;
 		* =>
 			if(c >= 32 && c < 127){
 				if(dlg_focus == 0){
-					if((c >= '0' && c <= '9') || c == '-')
+					if((c >= '0' && c <= '9') || c == '-'){
+						if(dlg_sel_all){
+							dlg_fields[0] = "";
+							dlg_sel_all = 0;
+						}
 						if(len dlg_fields[0] < 10)
 							dlg_fields[0][len dlg_fields[0]] = c;
+					}
 				} else {
-					if((c >= '0' && c <= '9') || c == '.' || c == ',')
+					if((c >= '0' && c <= '9') || c == '.' || c == ','){
+						if(dlg_sel_all){
+							dlg_fields[dlg_focus] = "";
+							dlg_sel_all = 0;
+						}
 						if(len dlg_fields[dlg_focus] < 14)
 							dlg_fields[dlg_focus][len dlg_fields[dlg_focus]] = c;
+					}
 				}
 			}
 		}
@@ -1556,9 +1643,10 @@ draw_hero(img: ref Image, w: int)
 	}
 
 	# Multi-currency equivalents line
-	eq := sys->sprint("USD $%.0fK   |   EUR %.0fK   |   GBP %.0fK   (as of %s)",
+	eq := sys->sprint("USD $%.0fK   |   EUR %.0fK   |   CHF %.0fK   |   GBP %.0fK   (as of %s)",
 		(tot * rates.usd) / 1000.0,
 		(tot * rates.eur) / 1000.0,
+		(tot * rates.chf) / 1000.0,
 		(tot * rates.gbp) / 1000.0,
 		s.date);
 	if(vt_price_str != "")
@@ -1651,15 +1739,15 @@ draw_milestones_card(img: ref Image, r: Rect)
 	img.draw(r, c_cardbg, nil, (0, 0));
 	img.border(r, 1, c_border, (0, 0));
 
-	img.text((r.min.x + 12, r.min.y + 8), c_ink, (0, 0), f_uibd, "1 Million Milestones (NZD / USD / EUR / GBP)");
+	img.text((r.min.x + 12, r.min.y + 8), c_ink, (0, 0), f_uibd, "Milestones (NZD / USD / EUR / CHF / GBP)");
 
 	tot := snap_total(active_snap());
 	bx := r.min.x + 12;
 	bw := r.dx() - 24;
-	y := r.min.y + 32;
-	step := 30;
+	y := r.min.y + 30;
+	step := 28;
 
-	for(i := 0; i < 4; i++){
+	for(i := 0; i < NMILESTONES; i++){
 		(mname, mtgt) := milestone_nzd(i);
 		gap := mtgt - tot;
 		done := (tot >= mtgt);
@@ -1735,10 +1823,12 @@ draw_chart(img: ref Image, w, h: int)
 		t := snap_total(snaps[i]);
 		if(t > ymax) ymax = t;
 	}
-	# Include highest milestone if close or at least 1M GBP
-	(nil, gbp_m) := milestone_nzd(3);
-	if(gbp_m > ymax)
-		ymax = gbp_m;
+	# Include highest milestone target on y-axis
+	for(m0 := 0; m0 < NMILESTONES; m0++){
+		(nil, mt0) := milestone_nzd(m0);
+		if(mt0 > ymax)
+			ymax = mt0;
+	}
 	ymax *= 1.08;
 	ymin := 0.0;
 	yspan := ymax - ymin;
@@ -1784,8 +1874,8 @@ draw_chart(img: ref Image, w, h: int)
 	}
 
 	# Dashed milestone horizontal lines on chart
-	mcols := array[] of { c_teal, c_blue, c_purple, c_amber };
-	for(m := 0; m < 4; m++){
+	mcols := array[] of { c_teal, c_blue, c_purple, c_green, c_red, c_amber };
+	for(m := 0; m < NMILESTONES; m++){
 		(mname, mtgt) := milestone_nzd(m);
 		if(mtgt < ymin || mtgt > ymax)
 			continue;
@@ -1912,8 +2002,15 @@ draw_modal(img: ref Image, w, h: int)
 		img.draw(ir, bg, nil, (0, 0));
 		img.border(ir, 1, bdr, (0, 0));
 		val := dlg_fields[i];
-		if(i == dlg_focus) val += "_";
-		img.text((ir.min.x + 8, ir.min.y + 6), c_ink, (0, 0), f_ui, val);
+		if(i == dlg_focus && dlg_sel_all && len val > 0){
+			sw := f_ui.width(val);
+			if(sw > ir.dx() - 16) sw = ir.dx() - 16;
+			img.draw(Rect((ir.min.x + 6, ir.min.y + 4), (ir.min.x + 10 + sw, ir.max.y - 4)), c_bluebg, nil, (0, 0));
+			img.text((ir.min.x + 8, ir.min.y + 6), c_ink, (0, 0), f_ui, val);
+		} else {
+			if(i == dlg_focus) val += "_";
+			img.text((ir.min.x + 8, ir.min.y + 6), c_ink, (0, 0), f_ui, val);
+		}
 		y += 35;
 	}
 
@@ -1955,7 +2052,7 @@ draw_statusbar(img: ref Image, w, h: int)
 
 run_selftest()
 {
-	rates = ref FxRates(0.50, 0.40, 0.40, "test", 0);
+	rates = ref FxRates(0.50, 0.40, 0.40, 0.50, "test", 0);
 	s := ref Snapshot("2026-12-01", 100000.0, 200000.0, 50000.0, 450000.0, 500000.0, 700000.0);
 	snaps = array[] of { s };
 
@@ -1967,8 +2064,10 @@ run_selftest()
 		raise "fail:test";
 	}
 	(m1, t1) := milestone_nzd(1);
-	if(m1 != "1M USD" || t1 != 2000000.0){
-		sys->fprint(sys->fildes(2), "FAIL: milestone 1M USD expected 2000000, got %.0f\n", t1);
+	(m3, t3) := milestone_nzd(3);
+	(m4, t4) := milestone_nzd(4);
+	if(m1 != "1M USD" || t1 != 2000000.0 || m3 != "2M NZD" || t3 != 2000000.0 || m4 != "1M CHF" || t4 != 2000000.0){
+		sys->fprint(sys->fildes(2), "FAIL: milestones got %s=%.0f %s=%.0f %s=%.0f\n", m1, t1, m3, t3, m4, t4);
 		raise "fail:test";
 	}
 	# Verify TSV round-trip

@@ -565,6 +565,20 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				update_filter();
 				redraw(win);
 			}
+		Keyboard->APP | 'c' =>
+			wmclient->snarfput(query);
+		(Keyboard->APP | 'v') or 22 =>
+			sn := wmclient->snarfget();
+			if(sn != nil){
+				for(i := 0; i < len sn; i++){
+					ch := sn[i];
+					if(ch == '\n' || ch == '\r') break;
+					if(ch >= 32 && ch < 127)
+						query[len query] = ch;
+				}
+				update_filter();
+				redraw(win);
+			}
 		21 =>
 			query = "";
 			update_filter();

@@ -836,6 +836,18 @@ handle_key(win: ref Window, k: int)
 		if(dlg_mode == 1 || dlg_mode == 2){
 			if(k == '\b' || k == 127){
 				if(len dlg_buf > 0) dlg_buf = dlg_buf[0:len dlg_buf - 1];
+			} else if(k == (Keyboard->APP | 'c') || k == 3){
+				wmclient->snarfput(dlg_buf);
+			} else if(k == (Keyboard->APP | 'v') || k == 22){
+				sn := wmclient->snarfget();
+				for(i := 0; i < len sn && len dlg_buf < 80; i++){
+					ch := sn[i];
+					if(ch == '\n' || ch == '\r') break;
+					if(ch >= 32 && ch < 127 && ch != '/')
+						dlg_buf[len dlg_buf] = ch;
+				}
+			} else if(k == 21){
+				dlg_buf = "";
 			} else if(k >= 32 && k < 127 && k != '/' && len dlg_buf < 80){
 				dlg_buf[len dlg_buf] = k;
 			}
