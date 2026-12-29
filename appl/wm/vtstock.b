@@ -401,7 +401,7 @@ start_fetch(idx: int)
 
 fetch_daemon(ready: chan of int)
 {
-	sys->pctl(Sys->FORKFD, nil);
+	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	ready <-= 1;
 	for(;;){
 		(seq, idx) := <-fetchreqc;
@@ -675,9 +675,9 @@ handle_fetch_msg(win: ref Window, msg: ref FetchMsg)
 	} else {
 		chart = msg.data;
 		hover_idx = -1;
-		status_msg = sys->sprint("9P: /mnt/vt  |  %d pts (%s)  |  NZD: %.4f USD / %.4f EUR / %.4f GBP",
+		status_msg = sys->sprint("9P: /mnt/vt  |  %d pts (%s)  |  NZD: %.4f AUD / %.4f USD / %.4f EUR / %.4f CHF / %.4f GBP",
 			len chart.pts, RANGES[chart.range_idx].title,
-			fxrates.usd, fxrates.eur, fxrates.gbp);
+			fxrates.aud, fxrates.usd, fxrates.eur, fxrates.chf, fxrates.gbp);
 		emit_event(vtsrv, "update\n");
 	}
 	redraw(win);
@@ -736,7 +736,7 @@ update_hover(win: ref Window, lx, ly: int)
 handle_key(win: ref Window, c: int)
 {
 	case c {
-	'q' or 'Q' =>
+	'q' or 'Q' or 17 =>
 		shutdown_vtfs(MOUNT_PT);
 		sys->sleep(50);
 		win.wmctl("exit");
@@ -1478,5 +1478,5 @@ run_selftest()
 		sys->fprint(sys->fildes(2), "FAIL: fmt_vol expected 2.48M, got %s\n", fv);
 		raise "fail:test";
 	}
-	sys->print("wm/vt: self-test passed (8 ranges: 1D..All, vol=%s)\n", fv);
+	sys->print("wm/vt: self-test passed (%d ranges: 1D..All, vol=%s)\n", len RANGES, fv);
 }

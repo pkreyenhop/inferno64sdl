@@ -11,7 +11,7 @@ implement WmNetWorth;
 # Milestones (live ECB FX rates via /mnt/currency):
 #   1M NZD, 1M AUD, 1M USD, 1M EUR, 2M NZD, 1M CHF, 1M GBP
 #
-# Plan 9 / 9P Filesystem mounted at /mnt/networth (and tcp!127.0.0.1!19920..19939 via /tmp/networth.addr):
+# Plan 9 / 9P Filesystem mounted at /mnt/networth (and tcp!127.0.0.1!19920..19929 via /tmp/networth.addr):
 #   /mnt/networth/total         Current total net worth (NZD)
 #   /mnt/networth/summary       Full human/script-readable summary
 #   /mnt/networth/components    TSV: component, amount_nzd, category, pct
@@ -1550,7 +1550,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 	}
 
 	case c {
-	'q' or 'Q' =>
+	'q' or 'Q' or 17 =>
 		shutdown_nwfs(MOUNT_PT);
 		sys->sleep(50);
 		win.wmctl("exit");
@@ -2123,6 +2123,6 @@ run_selftest()
 		raise "fail:test";
 	}
 	sys->remove(tpath);
-	sys->print("wm/networth: self-test passed (tot=%s, inv=%.0f%%, prop=%.0f%%, 1M USD=%s)\n",
-		fmt_nzd(tot), (inv / tot) * 100.0, (prop / tot) * 100.0, fmt_nzd(t1));
+	sys->print("wm/networth: self-test passed (tot=%s, inv=%.0f%%, prop=%.0f%%, 1M AUD=%s, 1M USD=%s)\n",
+		fmt_nzd(tot), (inv / tot) * 100.0, (prop / tot) * 100.0, fmt_nzd(t1), fmt_nzd(t2));
 }

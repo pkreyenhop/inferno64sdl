@@ -1068,7 +1068,7 @@ update_hover(win: ref Window, lx, ly: int)
 handle_key(win: ref Window, c: int)
 {
 	case c {
-	'q' or 'Q' =>
+	'q' or 'Q' or 17 =>
 		shutdown_fxfs(MOUNT_PT);
 		win.wmctl("exit");
 		exit;

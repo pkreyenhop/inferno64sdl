@@ -26,6 +26,7 @@ MNT: con "/mnt/improv";
 FIRE_MNT: con "/mnt/fire";
 INFL_MNT: con "/mnt/inflation";
 ADDR_FILE: con "/tmp/improv.addr";
+FIRE_ADDR_FILE: con "/tmp/fire.addr";
 INFL_ADDR_FILE: con "/tmp/inflation.addr";
 INFL_CACHE: con "/usr/inferno/lib/nz_inflation.tsv";
 DEF_ADDR: con "tcp!127.0.0.1!19900";
@@ -95,6 +96,10 @@ FsReq: adt {
 firesrv: ref Styxserver;
 fire_evc: chan of ref EvMsg;
 fire_closing := 0;
+fire_bound_addr := "";
+fire_listen_donec: chan of int;
+fire_listen_cfd: ref Sys->FD;
+fire_tcp_cfds: list of ref Sys->FD;
 last_rg := "";
 last_p1_1 := "";
 last_p2_1 := "";
@@ -204,13 +209,21 @@ get_sheet_addr(): string
 
 connect_worker(force: int, donec: chan of (int, string))
 {
-	# Also mount /mnt/inflation if wm/inflation is running
-	iaddr := readfile(INFL_ADDR_FILE);
-	if(len iaddr > 0){
-		sys->unmount(nil, INFL_MNT);
-		(iok, ic) := sys->dial(iaddr, nil);
-		if(iok >= 0)
-			sys->mount(ic.dfd, nil, INFL_MNT, Sys->MREPL, nil);
+	# Also mount optional sibling 9P peers (/mnt/inflation, /mnt/networth, /mnt/vt)
+	peers := array[] of {
+		("/tmp/inflation.addr", INFL_MNT),
+		("/tmp/networth.addr",  "/mnt/networth"),
+		("/tmp/vt.addr",        "/mnt/vt"),
+	};
+	for(pi := 0; pi < len peers; pi++){
+		(af, mp) := peers[pi];
+		pa := readfile(af);
+		if(len pa > 0){
+			sys->unmount(nil, mp);
+			(pok, pc) := sys->dial(pa, nil);
+			if(pok >= 0)
+				sys->mount(pc.dfd, nil, mp, Sys->MREPL, nil);
+		}
 	}
 	if(!force && readfile(MNT + "/index") != nil){
 		donec <-= (1, nil);
@@ -680,16 +693,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		}
 	s := <-top.ctxt.kbd =>
 		if(s == 17 || s == 'q' || s == 'Q'){	# Ctrl+Q or q
-			fire_closing = 1;
-			if(fire_evc != nil){
-				ack := chan of int;
-				fire_evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
-				<-ack;
-			}
-			sys->unmount(nil, MNT);
-			sys->unmount(nil, INFL_MNT);
-			sys->unmount(nil, FIRE_MNT);
-			sys->sleep(50);
+			shutdown_firefs();
 			tkclient->wmctl(top, "exit");
 		}
 		tk->keyboard(top, s);
@@ -698,18 +702,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	s := <-top.ctxt.ctl or
 	s = <-top.wreq or
 	s = <-titlectl =>
-		if(s == "exit"){
-			fire_closing = 1;
-			if(fire_evc != nil){
-				ack := chan of int;
-				fire_evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
-				<-ack;
-			}
-			sys->unmount(nil, MNT);
-			sys->unmount(nil, INFL_MNT);
-			sys->unmount(nil, FIRE_MNT);
-			sys->sleep(50);
-		}
+		if(s == "exit")
+			shutdown_firefs();
 		tkclient->wmctl(top, s);
 
 	msg := <-cmdc =>
@@ -1097,6 +1091,77 @@ mount_firefs(fd: ref Sys->FD, mountpt: string)
 		sys->fprint(sys->fildes(2), "wm/fire: mount %s failed: %r\n", mountpt);
 }
 
+listen_firefs(navc: chan of ref Navop, reqc: chan of ref FsReq)
+{
+	c: Sys->Connection;
+	addr := "";
+	for(port := 19930; port < 19940; port++){
+		a := sys->sprint("tcp!127.0.0.1!%d", port);
+		(ok, lc) := sys->announce(a);
+		if(ok >= 0){
+			c = lc;
+			addr = a;
+			break;
+		}
+	}
+	if(addr == ""){
+		if(fire_listen_donec != nil) fire_listen_donec <-= 1;
+		return;
+	}
+	fire_bound_addr = addr;
+	fire_listen_cfd = c.cfd;
+	fd := sys->create(FIRE_ADDR_FILE, Sys->OWRITE, 8r664);
+	if(fd != nil){
+		b := array of byte (addr + "\n");
+		sys->write(fd, b, len b);
+	}
+	for(;;){
+		(lok, nc) := sys->listen(c);
+		if(lok < 0 || fire_closing){
+			if(fire_listen_donec != nil) fire_listen_donec <-= 1;
+			return;
+		}
+		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
+		if(dfd != nil){
+			if(nc.cfd != nil)
+				fire_tcp_cfds = nc.cfd :: fire_tcp_cfds;
+			(tchan, tsrv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
+			dfd = nil;
+			spawn styx_fire_loop(tchan, tsrv, reqc);
+		}
+	}
+}
+
+shutdown_firefs()
+{
+	fire_closing = 1;
+	sys->remove(FIRE_ADDR_FILE);
+	if(fire_bound_addr != ""){
+		sys->dial(fire_bound_addr, nil);
+		if(fire_listen_donec != nil)
+			<-fire_listen_donec;
+		fire_bound_addr = "";
+	}
+	if(fire_listen_cfd != nil){
+		sys->fprint(fire_listen_cfd, "hangup");
+		fire_listen_cfd = nil;
+	}
+	for(l := fire_tcp_cfds; l != nil; l = tl l)
+		if(hd l != nil) sys->fprint(hd l, "hangup");
+	fire_tcp_cfds = nil;
+	if(fire_evc != nil){
+		ack := chan of int;
+		fire_evc <-= ref EvMsg(6, nil, nil, 0, nil, ack);
+		<-ack;
+	}
+	sys->unmount(nil, MNT);
+	sys->unmount(nil, INFL_MNT);
+	sys->unmount(nil, "/mnt/networth");
+	sys->unmount(nil, "/mnt/vt");
+	sys->unmount(nil, FIRE_MNT);
+	sys->sleep(50);
+}
+
 start_firefs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 {
 	styx = load Styx Styx->PATH;
@@ -1111,10 +1176,12 @@ start_firefs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref F
 	navc := chan of ref Navop;
 	reqc := chan of ref FsReq;
 	fire_evc = chan of ref EvMsg;
+	fire_listen_donec = chan of int;
 	spawn fire_ev_loop(fire_evc);
 	(tchan, srv) := Styxserver.new(fds[0], Navigator.new(navc), big QROOT);
 	fds[0] = nil;
 	spawn styx_fire_loop(tchan, srv, reqc);
 	spawn mount_firefs(fds[1], mountpt);
+	spawn listen_firefs(navc, reqc);
 	return (srv, navc, reqc);
 }

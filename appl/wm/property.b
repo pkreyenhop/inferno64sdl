@@ -293,7 +293,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	dlg_fields = array[2] of string;
 
 	# Draw first frame immediately before async fetch
-	status_msg = "9P: /mnt/property  |  Fetching live QV & Homes.co.nz estimates...";
+	status_msg = "9P: /mnt/property  |  Fetching live QV, Homes.co.nz & OneRoof estimates...";
 	redraw(win);
 
 	(srv, navc, reqc) := start_propfs(MOUNT_PT);
@@ -1670,7 +1670,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 	}
 
 	case c {
-	'q' or 'Q' =>
+	'q' or 'Q' or 17 =>
 		shutdown_propfs(MOUNT_PT);
 		win.wmctl("exit");
 		exit;
@@ -1680,10 +1680,13 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 	'e' or 'E' or 'a' or 'A' =>
 		open_adj_dlg();
 		redraw(win);
-	'1' =>
-		sel_prop = 0; hover_idx = -1; redraw(win);
-	'2' =>
-		if(len props > 1){ sel_prop = 1; hover_idx = -1; redraw(win); }
+	'1' to '9' =>
+		pi := c - '1';
+		if(pi >= 0 && pi < len props){
+			sel_prop = pi;
+			hover_idx = -1;
+			redraw(win);
+		}
 	Keyboard->Left =>
 		if(cur_range > 0){ cur_range--; hover_idx = -1; redraw(win); }
 	Keyboard->Right =>

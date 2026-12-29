@@ -236,6 +236,7 @@ r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_list, r_dlg_cancel: Rect;
 
 # 9P/Styx State
 spendsrv: ref Styxserver;
+syncc: chan of string;
 evwaiters: list of ref Tmsg.Read;
 evqueue: list of string;
 fs_closing := 0;
@@ -316,6 +317,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 
 	(srv, navc, reqc) := start_spendfs(MOUNT_PT);
 	spendsrv = srv;
+	syncc = chan of string;
 
 	prev_b := 0;
 	for(;;) alt {
@@ -335,6 +337,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	req := <-reqc =>
 		if(handle_fsreq(srv, req))
 			redraw(win);
+
+	smsg := <-syncc =>
+		status_msg = smsg;
+		redraw(win);
 
 	p := <-win.ctxt.ptr =>
 		if(win.pointer(*p))
@@ -1308,6 +1314,14 @@ sync_to_improv(): string
 {
 	if(fire_annual_spend <= 0.0)
 		return "Load CSV data before syncing to Improv";
+	val := fire_annual_spend;
+	spawn sync_improv_worker(val, syncc);
+	return "Syncing annual_spend to Improv (/mnt/improv)...";
+}
+
+sync_improv_worker(annual_val: real, outc: chan of string)
+{
+	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	addr := "";
 	fd := sys->open("/tmp/improv.addr", Sys->OREAD);
 	if(fd != nil){
@@ -1315,22 +1329,32 @@ sync_to_improv(): string
 		n := sys->read(fd, buf, len buf);
 		if(n > 0) addr = trim_str(string buf[0:n]);
 	}
-	if(addr == "")
-		return "Improv not running (/tmp/improv.addr not found)";
+	if(addr == ""){
+		outc <-= "Improv not running (/tmp/improv.addr not found)";
+		return;
+	}
 	sys->unmount(nil, "/mnt/improv");
 	(ok, c) := sys->dial(addr, nil);
-	if(ok < 0)
-		return sys->sprint("cannot dial Improv: %r");
-	if(sys->mount(c.dfd, nil, "/mnt/improv", Sys->MREPL, nil) < 0)
-		return sys->sprint("cannot mount /mnt/improv: %r");
+	if(ok < 0){
+		outc <-= sys->sprint("cannot dial Improv: %r");
+		return;
+	}
+	if(sys->mount(c.dfd, nil, "/mnt/improv", Sys->MREPL, nil) < 0){
+		outc <-= sys->sprint("cannot mount /mnt/improv: %r");
+		return;
+	}
 	wfd := sys->open("/mnt/improv/names/annual_spend", Sys->OWRITE);
-	if(wfd == nil)
-		return "cannot open /mnt/improv/names/annual_spend";
-	val := sys->sprint("%.0f\n", fire_annual_spend);
+	if(wfd == nil){
+		outc <-= "cannot open /mnt/improv/names/annual_spend";
+		return;
+	}
+	val := sys->sprint("%.0f\n", annual_val);
 	b := array of byte val;
-	if(sys->write(wfd, b, len b) != len b)
-		return "write to Improv failed";
-	return sys->sprint("Synced annual_spend = %s to Improv (/mnt/improv)", fmt_nzd(fire_annual_spend));
+	if(sys->write(wfd, b, len b) != len b){
+		outc <-= "write to Improv failed";
+		return;
+	}
+	outc <-= sys->sprint("Synced annual_spend = %s to Improv (/mnt/improv)", fmt_nzd(annual_val));
 }
 
 # --- 9P / Styx Filesystem (/mnt/spend + TCP 19950..19959) ---
@@ -1965,7 +1989,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		return;
 	}
 	case c {
-	'q' or 'Q' =>
+	'q' or 'Q' or 17 =>
 		shutdown_spendfs(MOUNT_PT);
 		win.wmctl("exit");
 		exit;

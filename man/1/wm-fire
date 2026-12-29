@@ -72,6 +72,12 @@ Loopback address of the target
 .I wm/improv
 instance.
 .TP
+.B /tmp/fire.addr
+Loopback TCP 9P address
+.RB ( tcp!127.0.0.1!19930 \(en 19939 )
+published by
+.IR wm/fire .
+.TP
 .B /mnt/fire/{summary,inputs,outputs,ctl,event}
 Synthetic 9P filesystem served by
 .IR wm/fire .
