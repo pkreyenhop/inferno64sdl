@@ -161,12 +161,15 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | `appl/cmd/lisp.b`, `Apps/!Lisp/` | Native Scheme-flavored Lisp interpreter (`lisp`) with closures, TCO, and macros |
 | `appl/cmd/mira.b`, `Apps/!Mira/` | Native lazy functional Miranda interpreter (`mira`) with thunks, comprehensions, and pattern matching |
 | `appl/wm/pdf.b`, `Apps/!Pdf/` | Xerox Cedar / Tioga document viewer (`wm/pdf`) for PDF, Markdown, TXT, Man pages, Limbo, and mkfiles |
+| `appl/wm/launcher.b` | Omarchy-style keyboard App Starter (`Cmd+K` / `Ctrl+Space`) |
 | `appl/improv/`, `Apps/!Improv/` | Modular multi-file Improv/Quantrix-style spreadsheet (`wm/improv`) with Scenarios, Compare Matrix, flat `.ss9`, and `/mnt/improv` 9P FS |
-| `appl/wm/fire.b`, `Apps/!Fire/` | FIRE Scenario Explorer GUI driving `wm/improv` over 9P/Styx |
-| `appl/wm/vtstock.b`, `Apps/!VT/` | Vanguard VT live stock chart & ECB FX rate daemon serving `/mnt/vt` |
-| `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker with 1M NZD/USD/EUR/GBP gap milestones, `/mnt/vt` + `/mnt/property` sync, and `/mnt/networth` |
-| `appl/wm/property.b`, `Apps/!Property/` | NZ Property Tracker (QV + Homes.co.nz + OneRoof 3-anchor blend) serving `/mnt/property` |
-| `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Westpac Bank & CC CSV transaction classifier, FIRE spend/savings analyzer, `/mnt/spend` 9P FS, and Sheet sync |
+| `appl/wm/fire.b`, `Apps/!Fire/` | FIRE Scenario Explorer GUI driving `wm/improv` over 9P/Styx, synced with `/mnt/inflation`, serving `/mnt/fire` |
+| `appl/wm/currency.b`, `Apps/!Currency/` | Configurable ECB FX tracker (`AUD/USD/EUR/CHF/GBP` vs `NZD`, `1W`–`All`) serving `/mnt/currency` |
+| `appl/wm/vtstock.b`, `Apps/!VT/` | Vanguard VT live stock chart (`1D`–`All`) & fallback ECB FX daemon serving `/mnt/vt` |
+| `appl/wm/inflation.b`, `Apps/!Inflation/` | NZ CPI annual (% YoY) tracker (OECD / Stats NZ, RBNZ 1%–3% band) feeding `wm/improv` & `wm/fire` via `/mnt/inflation` |
+| `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker with 7 milestones (`1M NZD/AUD/USD/EUR/CHF/GBP`, `2M NZD`), `/mnt/currency` + `/mnt/property` sync, and `/mnt/networth` |
+| `appl/wm/property.b`, `Apps/!Property/` | NZ Property Tracker (3-portal blend + ~20Y Homes.co.nz CV/Sales timeline, `1Y`–`All`) serving `/mnt/property` |
+| `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Bank & CC CSV classifier with 5 sortable views (**Categories**, **Monthly**, **By Cat/Mo**, **Yearly**, **Transactions**), `/mnt/spend` 9P FS, and Improv sync |
 | `Apps/!Finance/`, `FINANCE_APPS.md` | **Finance → Launch All** launcher and 9P/Styx Finance app developer guide |
 | `Limbo.md`, `LIMBO_STYLE_GUIDE.md`, `STYLE_GUIDE.md` | Limbo snags/gotchas guide, Limbo code style guide, and Neutral Modern Light UI/UX style guide |
 | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b`, `Apps/!Pleasant/` | NZ Weather Pleasantness GUI (`wm/pleasant`) and CLI (`pleasant`) across 17 NZ cities |
