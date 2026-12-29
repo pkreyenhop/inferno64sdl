@@ -89,10 +89,10 @@ C_REDBG:   con int 16rfee2e2ff;
 C_PURPLE:  con int 16r7c3aedff;
 
 # 9P Qid paths
-QROOT, QANNUAL, QMONTHLY, QSAVINGS, QSUMMARY, QCATEGORIES, QTXNS, QCTL, QEVENT: con iota;
+QROOT, QANNUAL, QMONTHLY, QSAVINGS, QSUMMARY, QCATEGORIES, QMONTHS, QCATMO, QYEARS, QTXNS, QCTL, QEVENT: con iota;
 SPEND_FS_NAMES := array[] of {
 	"", "annual_spend", "monthly_spend", "savings_rate",
-	"summary", "categories", "transactions", "ctl", "event",
+	"summary", "categories", "monthly", "monthly_by_cat", "yearly", "transactions", "ctl", "event",
 };
 
 Rule: adt {
@@ -127,9 +127,25 @@ CatStat: adt {
 	count: int;
 };
 
+PeriodStat: adt {
+	period: string;		# "YYYY-MM" or "YYYY"
+	income: real;
+	expense: real;
+	invest: real;
+	oneoff: real;
+	net: real;
+	sav_pct: real;
+	count: int;
+};
+
 FileEnt: adt {
 	name: string;
 	is_dir: int;
+};
+
+HdrCol: adt {
+	r: Rect;
+	col: int;
 };
 
 FsReq: adt {
@@ -164,6 +180,10 @@ default_type := "expense";
 loaded_files: array of string;
 txns: array of ref Txn;
 cat_stats: array of ref CatStat;
+month_stats: array of ref PeriodStat;
+year_stats: array of ref PeriodStat;
+cat_mo_grid: array of real;	# [ci * len month_stats + mi]
+cm_order: array of int;		# sorted row indices into cat_stats for By Cat/Mo
 
 min_date := "";
 max_date := "";
@@ -181,9 +201,24 @@ income_annual := 0.0;
 savings_rate_pct := 0.0;
 
 # UI State
-active_tab := 0;	# 0=Categories, 1=Transactions
-filter_cat := "";	# ""=all transactions
+active_tab := 0;	# 0=Categories, 1=Monthly, 2=By Cat/Mo, 3=Yearly, 4=Transactions
+filter_cat := "";	# ""=all categories
+filter_period := "";	# ""=all periods, else "YYYY-MM" or "YYYY"
 scroll_y := 0;
+scroll_x := 0;		# horizontal month column offset for By Cat/Mo view
+
+# Column sort state per tab
+cat_sort_col := -1;	# -1=default, 0=Cat, 1=Type, 2=LastMo, 3=Annual, 4=%Exp, 5=Txns
+cat_sort_desc := 1;
+mo_sort_col := 0;	# 0=Period, 1=Inc, 2=Exp, 3=Net, 4=Sav%, 5=Inv, 6=Txns
+mo_sort_desc := 1;
+yr_sort_col := 0;
+yr_sort_desc := 1;
+cm_sort_col := -1;	# -1=default, 0=Cat, 1+mi=month_stats[mi]
+cm_sort_desc := 1;
+txn_sort_col := 0;	# 0=Date, 1=Src, 2=Desc, 3=Cat, 4=Amount
+txn_sort_desc := 1;
+
 status_msg := "9P: /mnt/spend  |  Click + Load CSV (or press O) to load Bank / CC exports";
 
 # Modal CSV File Picker State
@@ -194,8 +229,9 @@ dlg_scroll := 0;
 
 # Hit Rects
 r_btn_load, r_btn_clear, r_btn_sync: Rect;
-r_tab_cat, r_tab_txn, r_clear_flt: Rect;
+r_tab_cat, r_tab_mo, r_tab_cm, r_tab_yr, r_tab_txn, r_clear_flt: Rect;
 r_table: Rect;
+hdr_cols: array of HdrCol;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_list, r_dlg_cancel: Rect;
 
 # 9P/Styx State
@@ -223,6 +259,11 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	loaded_files = array[0] of string;
 	txns = array[0] of ref Txn;
 	cat_stats = array[0] of ref CatStat;
+	month_stats = array[0] of ref PeriodStat;
+	year_stats = array[0] of ref PeriodStat;
+	cat_mo_grid = array[0] of real;
+	cm_order = array[0] of int;
+	hdr_cols = array[0] of HdrCol;
 	load_rules();
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
@@ -892,8 +933,14 @@ clear_all_data()
 	loaded_files = array[0] of string;
 	txns = array[0] of ref Txn;
 	cat_stats = array[0] of ref CatStat;
+	month_stats = array[0] of ref PeriodStat;
+	year_stats = array[0] of ref PeriodStat;
+	cat_mo_grid = array[0] of real;
+	cm_order = array[0] of int;
 	filter_cat = "";
+	filter_period = "";
 	scroll_y = 0;
+	scroll_x = 0;
 	save_files_list();
 	recompute_metrics();
 	status_msg = "Cleared — click + Load CSV (or press O) to load Bank / CC CSVs";
@@ -1005,6 +1052,234 @@ recompute_metrics()
 		}
 	}
 	cat_stats = acc[0:nc];
+	sort_cat_stats();
+	month_stats = build_period_stats(1);
+	sort_period_stats(month_stats, mo_sort_col, mo_sort_desc);
+	year_stats = build_period_stats(0);
+	sort_period_stats(year_stats, yr_sort_col, yr_sort_desc);
+	build_cat_mo_grid();
+}
+
+absr(x: real): real
+{
+	if(x < 0.0) return -x;
+	return x;
+}
+
+sort_cat_stats()
+{
+	n := len cat_stats;
+	for(i := 0; i < n; i++){
+		for(j := i + 1; j < n; j++){
+			a := cat_stats[j];
+			b := cat_stats[i];
+			before := 0;
+			case cat_sort_col {
+			-1 => before = cat_comes_before(a, b);
+			0  => if(cat_sort_desc) before = (a.category > b.category); else before = (a.category < b.category);
+			1  => if(cat_sort_desc) before = (a.rtype > b.rtype); else before = (a.rtype < b.rtype);
+			2  => if(cat_sort_desc) before = (a.last_month_nzd > b.last_month_nzd); else before = (a.last_month_nzd < b.last_month_nzd);
+			3  => if(cat_sort_desc) before = (a.annual_nzd > b.annual_nzd); else before = (a.annual_nzd < b.annual_nzd);
+			4  => if(cat_sort_desc) before = (a.pct > b.pct); else before = (a.pct < b.pct);
+			5  => if(cat_sort_desc) before = (a.count > b.count); else before = (a.count < b.count);
+			}
+			if(before){
+				cat_stats[i] = a;
+				cat_stats[j] = b;
+			}
+		}
+	}
+}
+
+sort_period_stats(stats: array of ref PeriodStat, col, desc: int)
+{
+	n := len stats;
+	for(i := 0; i < n; i++){
+		for(j := i + 1; j < n; j++){
+			a := stats[j];
+			b := stats[i];
+			before := 0;
+			case col {
+			0 => if(desc) before = (a.period > b.period); else before = (a.period < b.period);
+			1 => if(desc) before = (a.income > b.income); else before = (a.income < b.income);
+			2 => if(desc) before = (a.expense > b.expense); else before = (a.expense < b.expense);
+			3 => if(desc) before = (a.net > b.net); else before = (a.net < b.net);
+			4 => if(desc) before = (a.sav_pct > b.sav_pct); else before = (a.sav_pct < b.sav_pct);
+			5 => if(desc) before = (a.invest > b.invest); else before = (a.invest < b.invest);
+			6 => if(desc) before = (a.count > b.count); else before = (a.count < b.count);
+			}
+			if(before){
+				stats[i] = a;
+				stats[j] = b;
+			}
+		}
+	}
+}
+
+sort_cm_order()
+{
+	nc := len cat_stats;
+	nm := len month_stats;
+	cm_order = array[nc] of int;
+	for(i := 0; i < nc; i++)
+		cm_order[i] = i;
+	if(cm_sort_col < 0)
+		return;
+	for(i = 0; i < nc; i++){
+		for(j := i + 1; j < nc; j++){
+			ia := cm_order[j];
+			ib := cm_order[i];
+			before := 0;
+			if(cm_sort_col == 0){
+				if(cm_sort_desc) before = (cat_stats[ia].category > cat_stats[ib].category);
+				else before = (cat_stats[ia].category < cat_stats[ib].category);
+			} else {
+				mi := cm_sort_col - 1;
+				if(mi >= 0 && mi < nm){
+					va := cat_mo_grid[ia * nm + mi];
+					vb := cat_mo_grid[ib * nm + mi];
+					if(cm_sort_desc) before = (va > vb);
+					else before = (va < vb);
+				}
+			}
+			if(before){
+				cm_order[i] = ia;
+				cm_order[j] = ib;
+			}
+		}
+	}
+}
+
+sort_txns_arr(arr: array of ref Txn)
+{
+	n := len arr;
+	if(n <= 1 || (txn_sort_col == 0 && txn_sort_desc))
+		return;
+	qsort_txns(arr, 0, n - 1);
+}
+
+txn_before(a, b: ref Txn): int
+{
+	case txn_sort_col {
+	0 => if(txn_sort_desc) return a.jdn > b.jdn; return a.jdn < b.jdn;
+	1 => if(txn_sort_desc) return a.source > b.source; return a.source < b.source;
+	2 => if(txn_sort_desc) return a.desc > b.desc; return a.desc < b.desc;
+	3 => if(txn_sort_desc) return a.category > b.category; return a.category < b.category;
+	4 => if(txn_sort_desc) return absr(a.amount) > absr(b.amount); return absr(a.amount) < absr(b.amount);
+	}
+	return 0;
+}
+
+qsort_txns(a: array of ref Txn, lo, hi: int)
+{
+	if(lo >= hi) return;
+	piv := a[(lo + hi) / 2];
+	i := lo;
+	j := hi;
+	while(i <= j){
+		while(txn_before(a[i], piv)) i++;
+		while(txn_before(piv, a[j])) j--;
+		if(i <= j){
+			tmp := a[i]; a[i] = a[j]; a[j] = tmp;
+			i++; j--;
+		}
+	}
+	if(lo < j) qsort_txns(a, lo, j);
+	if(i < hi) qsort_txns(a, i, hi);
+}
+
+build_cat_mo_grid()
+{
+	nc := len cat_stats;
+	nm := len month_stats;
+	if(nc == 0 || nm == 0){
+		cat_mo_grid = array[0] of real;
+		return;
+	}
+	cat_mo_grid = array[nc * nm] of real;
+	for(i := 0; i < len cat_mo_grid; i++)
+		cat_mo_grid[i] = 0.0;
+	for(ti := 0; ti < len txns; ti++){
+		t := txns[ti];
+		ci := -1;
+		for(k := 0; k < nc; k++){
+			if(cat_stats[k].category == t.category){
+				ci = k;
+				break;
+			}
+		}
+		if(ci < 0) continue;
+		mi := -1;
+		for(m := 0; m < nm; m++){
+			if(month_stats[m].period == t.ym){
+				mi = m;
+				break;
+			}
+		}
+		if(mi < 0) continue;
+		val := -t.amount;
+		if(t.rtype == "income")
+			val = t.amount;
+		cat_mo_grid[ci * nm + mi] += val;
+	}
+	sort_cm_order();
+}
+
+build_period_stats(by_month: int): array of ref PeriodStat
+{
+	n := len txns;
+	if(n == 0)
+		return array[0] of ref PeriodStat;
+	acc := array[16] of ref PeriodStat;
+	np := 0;
+	for(i := 0; i < n; i++){
+		t := txns[i];
+		key := t.ym;
+		if(!by_month){
+			if(len t.date >= 4) key = t.date[0:4];
+			else key = t.date;
+		}
+		if(key == "") continue;
+		idx := -1;
+		for(k := 0; k < np; k++){
+			if(acc[k].period == key){
+				idx = k;
+				break;
+			}
+		}
+		if(idx < 0){
+			if(np >= len acc){
+				na := array[len acc * 2] of ref PeriodStat;
+				na[0:] = acc;
+				acc = na;
+			}
+			idx = np++;
+			acc[idx] = ref PeriodStat(key, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0);
+		}
+		ps := acc[idx];
+		case t.rtype {
+		"expense"    => ps.expense += (-t.amount);
+		"income"     => ps.income += t.amount;
+		"investment" => ps.invest += (-t.amount);
+		"one_off"    => ps.oneoff += (-t.amount);
+		}
+		ps.count++;
+	}
+	for(i = 0; i < np; i++){
+		ps := acc[i];
+		ps.net = ps.income - ps.expense;
+		if(ps.income > 0.0)
+			ps.sav_pct = (ps.net / ps.income) * 100.0;
+	}
+	# Sort newest period first
+	for(i = 0; i < np; i++){
+		for(j := i + 1; j < np; j++){
+			if(acc[j].period > acc[i].period){
+				tmp := acc[i]; acc[i] = acc[j]; acc[j] = tmp;
+			}
+		}
+	}
+	return acc[0:np];
 }
 
 type_order(rt: string): int
@@ -1090,6 +1365,35 @@ render_file(q: int): string
 			out += sys->sprint("%s\t%s\t%.0f\t%.0f\t%.0f\t%.1f\t%d\n",
 				cs.category, cs.rtype, cs.last_month_nzd, cs.annual_nzd,
 				cs.total_nzd, cs.pct, cs.count);
+		}
+		return out;
+	QMONTHS =>
+		out := "# month\tincome_nzd\texpense_nzd\tnet_saved_nzd\tsavings_pct\tinvest_nzd\tcount\n";
+		for(i := 0; i < len month_stats; i++){
+			ps := month_stats[i];
+			out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%.1f\t%.0f\t%d\n",
+				ps.period, ps.income, ps.expense, ps.net, ps.sav_pct, ps.invest, ps.count);
+		}
+		return out;
+	QCATMO =>
+		nm := len month_stats;
+		out := "# category\ttype";
+		for(m := 0; m < nm; m++)
+			out += "\t" + month_stats[m].period;
+		out += "\n";
+		for(ci := 0; ci < len cat_stats; ci++){
+			out += cat_stats[ci].category + "\t" + cat_stats[ci].rtype;
+			for(m = 0; m < nm; m++)
+				out += sys->sprint("\t%.0f", cat_mo_grid[ci * nm + m]);
+			out += "\n";
+		}
+		return out;
+	QYEARS =>
+		out := "# year\tincome_nzd\texpense_nzd\tnet_saved_nzd\tsavings_pct\tinvest_nzd\tcount\n";
+		for(i := 0; i < len year_stats; i++){
+			ps := year_stats[i];
+			out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%.1f\t%.0f\t%d\n",
+				ps.period, ps.income, ps.expense, ps.net, ps.sav_pct, ps.invest, ps.count);
 		}
 		return out;
 	QTXNS =>
@@ -1453,17 +1757,38 @@ in_rect(x, y: int, r: Rect): int
 	return x >= r.min.x && x < r.max.x && y >= r.min.y && y < r.max.y;
 }
 
+txn_matches_filter(t: ref Txn): int
+{
+	if(filter_cat != "" && t.category != filter_cat)
+		return 0;
+	if(filter_period != ""){
+		if(len filter_period == 4){
+			if(len t.date < 4 || t.date[0:4] != filter_period)
+				return 0;
+		} else {
+			if(t.ym != filter_period)
+				return 0;
+		}
+	}
+	return 1;
+}
+
 filtered_txns(): array of ref Txn
 {
-	if(filter_cat == "")
-		return txns;
-	cnt := 0;
-	for(i := 0; i < len txns; i++)
-		if(txns[i].category == filter_cat) cnt++;
-	out := array[cnt] of ref Txn;
-	k := 0;
-	for(i = 0; i < len txns; i++)
-		if(txns[i].category == filter_cat) out[k++] = txns[i];
+	out: array of ref Txn;
+	if(filter_cat == "" && filter_period == ""){
+		out = array[len txns] of ref Txn;
+		out[0:] = txns;
+	} else {
+		cnt := 0;
+		for(i := 0; i < len txns; i++)
+			if(txn_matches_filter(txns[i])) cnt++;
+		out = array[cnt] of ref Txn;
+		k := 0;
+		for(i = 0; i < len txns; i++)
+			if(txn_matches_filter(txns[i])) out[k++] = txns[i];
+	}
+	sort_txns_arr(out);
 	return out;
 }
 
@@ -1473,7 +1798,12 @@ clamp_scroll(win: ref Window)
 	vh := win.image.r.dy() - (HERO_H + TBAR_H + HDR_H + STAT_H);
 	if(vh < ROW_H) vh = ROW_H;
 	nrows := len cat_stats;
-	if(active_tab == 1) nrows = len filtered_txns();
+	case active_tab {
+	1 => nrows = len month_stats;
+	2 => nrows = len cat_stats;
+	3 => nrows = len year_stats;
+	4 => nrows = len filtered_txns();
+	}
 	maxs := nrows * ROW_H - vh;
 	if(maxs < 0) maxs = 0;
 	if(scroll_y < 0) scroll_y = 0;
@@ -1539,18 +1869,86 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 	if(in_rect(lx, ly, r_tab_cat)){
 		active_tab = 0; scroll_y = 0; redraw(win); return;
 	}
-	if(in_rect(lx, ly, r_tab_txn)){
+	if(in_rect(lx, ly, r_tab_mo)){
 		active_tab = 1; scroll_y = 0; redraw(win); return;
 	}
-	if(filter_cat != "" && in_rect(lx, ly, r_clear_flt)){
-		filter_cat = ""; scroll_y = 0; redraw(win); return;
+	if(in_rect(lx, ly, r_tab_cm)){
+		active_tab = 2; scroll_y = 0; redraw(win); return;
 	}
-	# Click a category row -> jump to Transactions filtered by that category
-	if(active_tab == 0 && in_rect(lx, ly, r_table)){
+	if(in_rect(lx, ly, r_tab_yr)){
+		active_tab = 3; scroll_y = 0; redraw(win); return;
+	}
+	if(in_rect(lx, ly, r_tab_txn)){
+		active_tab = 4; scroll_y = 0; redraw(win); return;
+	}
+	if((filter_cat != "" || filter_period != "") && in_rect(lx, ly, r_clear_flt)){
+		filter_cat = ""; filter_period = ""; scroll_y = 0; redraw(win); return;
+	}
+	# Click a column header -> toggle sort
+	for(hi := 0; hi < len hdr_cols; hi++){
+		if(in_rect(lx, ly, hdr_cols[hi].r)){
+			col := hdr_cols[hi].col;
+			case active_tab {
+			0 =>
+				if(cat_sort_col == col) cat_sort_desc = !cat_sort_desc;
+				else { cat_sort_col = col; cat_sort_desc = 1; }
+				sort_cat_stats();
+				build_cat_mo_grid();
+			1 =>
+				if(mo_sort_col == col) mo_sort_desc = !mo_sort_desc;
+				else { mo_sort_col = col; mo_sort_desc = 1; }
+				sort_period_stats(month_stats, mo_sort_col, mo_sort_desc);
+				build_cat_mo_grid();
+			2 =>
+				if(cm_sort_col == col) cm_sort_desc = !cm_sort_desc;
+				else { cm_sort_col = col; cm_sort_desc = 1; }
+				sort_cm_order();
+			3 =>
+				if(yr_sort_col == col) yr_sort_desc = !yr_sort_desc;
+				else { yr_sort_col = col; yr_sort_desc = 1; }
+				sort_period_stats(year_stats, yr_sort_col, yr_sort_desc);
+			4 =>
+				if(txn_sort_col == col) txn_sort_desc = !txn_sort_desc;
+				else { txn_sort_col = col; txn_sort_desc = 1; }
+			}
+			scroll_y = 0;
+			redraw(win);
+			return;
+		}
+	}
+	# Click a category / month / cat-mo cell / year row -> jump to filtered Transactions
+	if(in_rect(lx, ly, r_table)){
 		idx := (ly - r_table.min.y + scroll_y) / ROW_H;
-		if(idx >= 0 && idx < len cat_stats){
+		if(active_tab == 0 && idx >= 0 && idx < len cat_stats){
 			filter_cat = cat_stats[idx].category;
-			active_tab = 1;
+			filter_period = "";
+			active_tab = 4;
+			scroll_y = 0;
+			redraw(win);
+		} else if(active_tab == 1 && idx >= 0 && idx < len month_stats){
+			filter_period = month_stats[idx].period;
+			filter_cat = "";
+			active_tab = 4;
+			scroll_y = 0;
+			redraw(win);
+		} else if(active_tab == 2 && idx >= 0 && idx < len cm_order){
+			ci := cm_order[idx];
+			filter_cat = cat_stats[ci].category;
+			filter_period = "";
+			cat_w := 186;
+			col_w := 86;
+			if(lx >= cat_w){
+				mi := scroll_x + (lx - cat_w) / col_w;
+				if(mi >= 0 && mi < len month_stats)
+					filter_period = month_stats[mi].period;
+			}
+			active_tab = 4;
+			scroll_y = 0;
+			redraw(win);
+		} else if(active_tab == 3 && idx >= 0 && idx < len year_stats){
+			filter_period = year_stats[idx].period;
+			filter_cat = "";
+			active_tab = 4;
 			scroll_y = 0;
 			redraw(win);
 		}
@@ -1583,9 +1981,29 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		status_msg = sync_to_improv();
 		redraw(win);
 	'\t' =>
-		active_tab = 1 - active_tab;
+		active_tab = (active_tab + 1) % 5;
 		scroll_y = 0;
 		redraw(win);
+	'1' =>
+		active_tab = 0; scroll_y = 0; redraw(win);
+	'2' =>
+		active_tab = 1; scroll_y = 0; redraw(win);
+	'3' =>
+		active_tab = 2; scroll_y = 0; redraw(win);
+	'4' =>
+		active_tab = 3; scroll_y = 0; redraw(win);
+	'5' =>
+		active_tab = 4; scroll_y = 0; redraw(win);
+	Keyboard->Left or 'h' =>
+		if(active_tab == 2 && scroll_x > 0){
+			scroll_x--;
+			redraw(win);
+		}
+	Keyboard->Right or 'l' =>
+		if(active_tab == 2 && scroll_x + 1 < len month_stats){
+			scroll_x++;
+			redraw(win);
+		}
 	Keyboard->Up or 'k' =>
 		scroll_y -= ROW_H; clamp_scroll(win); redraw(win);
 	Keyboard->Down or 'j' =>
@@ -1615,10 +2033,13 @@ redraw(win: ref Window)
 
 	draw_hero(img, w);
 	draw_tabbar(img, w);
-	if(active_tab == 0)
-		draw_categories(img, w, h);
-	else
-		draw_transactions(img, w, h);
+	case active_tab {
+	0 => draw_categories(img, w, h);
+	1 => draw_periods(img, w, h, month_stats, "Month");
+	2 => draw_cat_monthly(img, w, h);
+	3 => draw_periods(img, w, h, year_stats, "Year");
+	* => draw_transactions(img, w, h);
+	}
 	draw_statusbar(img, w, h);
 	if(dlg_open)
 		draw_file_picker(img, w, h);
@@ -1695,20 +2116,211 @@ draw_tabbar(img: ref Image, w: int)
 	img.draw(Rect((0, y1 - 1), (w, y1)), c_border, nil, (0, 0));
 
 	r_tab_cat = draw_btn(img, 12, y0 + 5, "Categories", active_tab == 0);
-	r_tab_txn = draw_btn(img, r_tab_cat.max.x + 8, y0 + 5, "Transactions", active_tab == 1);
+	r_tab_mo  = draw_btn(img, r_tab_cat.max.x + 6, y0 + 5, "Monthly", active_tab == 1);
+	r_tab_cm  = draw_btn(img, r_tab_mo.max.x + 6, y0 + 5, "By Cat/Mo", active_tab == 2);
+	r_tab_yr  = draw_btn(img, r_tab_cm.max.x + 6, y0 + 5, "Yearly", active_tab == 3);
+	r_tab_txn = draw_btn(img, r_tab_yr.max.x + 6, y0 + 5, "Transactions", active_tab == 4);
 
-	if(filter_cat != ""){
-		flbl := "Filter: " + filter_cat + "  [x]";
-		r_clear_flt = draw_btn(img, r_tab_txn.max.x + 12, y0 + 5, flbl, 1);
+	flt := "";
+	if(filter_cat != "" && filter_period != "")
+		flt = filter_cat + " @ " + filter_period;
+	else if(filter_cat != "")
+		flt = filter_cat;
+	else if(filter_period != "")
+		flt = filter_period;
+	if(flt != ""){
+		flbl := "Filter: " + flt + "  [x]";
+		r_clear_flt = draw_btn(img, r_tab_txn.max.x + 10, y0 + 5, flbl, 1);
 	} else {
 		r_clear_flt = Rect((0, 0), (0, 0));
 	}
 
-	hint := "Click any category to inspect its transactions";
-	if(active_tab == 1) hint = "Showing classified transactions (newest first)";
+	hint := "Click any category to inspect";
+	case active_tab {
+	1 => hint = "Click month row to inspect";
+	2 => hint = "Left/Right: scroll months  |  Click cell to inspect";
+	3 => hint = "Click year row to inspect";
+	4 => hint = "Classified transactions (newest first)";
+	}
 	hw := f_sm.width(hint);
-	if(w - 14 - hw > r_tab_txn.max.x + 20 && filter_cat == "")
+	if(w - 14 - hw > r_tab_txn.max.x + 16 && flt == "")
 		img.text((w - 14 - hw, y0 + (TBAR_H - f_sm.height) / 2), c_muted, (0, 0), f_sm, hint);
+}
+
+draw_hdr_lbl(img: ref Image, x0, x1, hy0, hy1, ht, col, active_col, desc: int, lbl: string): HdrCol
+{
+	txt := lbl;
+	fg := c_body;
+	if(col == active_col){
+		if(desc) txt += " v";
+		else txt += " ^";
+		fg = c_blue;
+	}
+	img.text((x0, ht), fg, (0, 0), f_smbd, txt);
+	return HdrCol(Rect((x0 - 4, hy0), (x1, hy1)), col);
+}
+
+draw_cat_monthly(img: ref Image, w, h: int)
+{
+	hy0 := HERO_H + TBAR_H;
+	hy1 := hy0 + HDR_H;
+	ty1 := h - STAT_H;
+	tw := w - SB_W;
+	r_table = Rect((0, hy1), (tw, ty1));
+
+	cat_w := 186;
+	col_w := 86;
+	nm := len month_stats;
+	if(scroll_x >= nm && nm > 0) scroll_x = nm - 1;
+	if(scroll_x < 0) scroll_x = 0;
+
+	vis_cols := (tw - cat_w) / col_w;
+	if(vis_cols < 1) vis_cols = 1;
+
+	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
+	ht := hy0 + (HDR_H - f_smbd.height) / 2;
+
+	nvis := vis_cols;
+	if(scroll_x + nvis > nm) nvis = nm - scroll_x;
+	if(nvis < 0) nvis = 0;
+	hdr_cols = array[1 + nvis] of HdrCol;
+	hdr_cols[0] = draw_hdr_lbl(img, 14, cat_w - 4, hy0, hy1, ht, 0, cm_sort_col, cm_sort_desc, "Category");
+	for(c := 0; c < nvis; c++){
+		cx := cat_w + c * col_w;
+		mi := scroll_x + c;
+		img.draw(Rect((cx - 4, hy0 + 4), (cx - 3, hy1 - 4)), c_grid, nil, (0, 0));
+		hdr_cols[1 + c] = draw_hdr_lbl(img, cx + 2, cx + col_w - 4, hy0, hy1, ht, 1 + mi, cm_sort_col, cm_sort_desc, month_stats[mi].period);
+	}
+
+	oldclip := img.clipr;
+	img.clipr = Rect((0, hy1), (w, ty1));
+
+	nc := len cm_order;
+	for(i := 0; i < nc; i++){
+		ry0 := hy1 + i * ROW_H - scroll_y;
+		ry1 := ry0 + ROW_H;
+		if(ry1 <= hy1 || ry0 >= ty1) continue;
+
+		ci := cm_order[i];
+		cs := cat_stats[ci];
+		rbg := c_bg;
+		if(i % 2 == 1) rbg = c_altrow;
+		img.draw(Rect((0, ry0), (tw, ry1)), rbg, nil, (0, 0));
+		img.draw(Rect((0, ry1 - 1), (tw, ry1)), c_grid, nil, (0, 0));
+
+		ty := ry0 + (ROW_H - f_sm.height) / 2;
+		img.text((14, ty), type_color(cs.rtype), (0, 0), f_smbd, clipstr(cs.category, f_smbd, cat_w - 22));
+
+		for(c = 0; c < nvis; c++){
+			mi := scroll_x + c;
+			cx := cat_w + c * col_w;
+			img.draw(Rect((cx - 4, ry0), (cx - 3, ry1)), c_grid, nil, (0, 0));
+			v := cat_mo_grid[ci * nm + mi];
+			if(v > 0.5 || v < -0.5){
+				vc := type_color(cs.rtype);
+				img.text((cx + 2, ty), vc, (0, 0), f_sm, fmt_nzd(v));
+			} else {
+				img.text((cx + 2, ty), c_muted, (0, 0), f_sm, "—");
+			}
+		}
+	}
+
+	if(nc == 0 || nm == 0)
+		img.text((16, hy1 + 16), c_muted, (0, 0), f_ui, "No transactions loaded yet.");
+
+	img.clipr = oldclip;
+	draw_scrollbar(img, tw, w, hy1, ty1, nc * ROW_H);
+}
+
+draw_periods(img: ref Image, w, h: int, stats: array of ref PeriodStat, col_hdr: string)
+{
+	hy0 := HERO_H + TBAR_H;
+	hy1 := hy0 + HDR_H;
+	ty1 := h - STAT_H;
+	tw := w - SB_W;
+	r_table = Rect((0, hy1), (tw, ty1));
+
+	x_per := 14;
+	x_inc := tw * 16 / 100;
+	x_exp := tw * 30 / 100;
+	x_net := tw * 44 / 100;
+	x_sav := tw * 58 / 100;
+	x_inv := tw * 69 / 100;
+	x_cnt := tw * 81 / 100;
+	x_bar := tw * 87 / 100;
+
+	scol := mo_sort_col;
+	sdesc := mo_sort_desc;
+	if(active_tab == 3){ scol = yr_sort_col; sdesc = yr_sort_desc; }
+
+	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
+	ht := hy0 + (HDR_H - f_smbd.height) / 2;
+	hdr_cols = array[] of {
+		draw_hdr_lbl(img, x_per, x_inc - 4, hy0, hy1, ht, 0, scol, sdesc, col_hdr),
+		draw_hdr_lbl(img, x_inc, x_exp - 4, hy0, hy1, ht, 1, scol, sdesc, "Income"),
+		draw_hdr_lbl(img, x_exp, x_net - 4, hy0, hy1, ht, 2, scol, sdesc, "Spending"),
+		draw_hdr_lbl(img, x_net, x_sav - 4, hy0, hy1, ht, 3, scol, sdesc, "Net Saved"),
+		draw_hdr_lbl(img, x_sav, x_inv - 4, hy0, hy1, ht, 4, scol, sdesc, "Savings %"),
+		draw_hdr_lbl(img, x_inv, x_cnt - 4, hy0, hy1, ht, 5, scol, sdesc, "Invest"),
+		draw_hdr_lbl(img, x_cnt, x_bar - 4, hy0, hy1, ht, 6, scol, sdesc, "Txns"),
+	};
+
+	oldclip := img.clipr;
+	img.clipr = Rect((0, hy1), (w, ty1));
+
+	n := len stats;
+	for(i := 0; i < n; i++){
+		ry0 := hy1 + i * ROW_H - scroll_y;
+		ry1 := ry0 + ROW_H;
+		if(ry1 <= hy1 || ry0 >= ty1) continue;
+
+		ps := stats[i];
+		rbg := c_bg;
+		if(i % 2 == 1) rbg = c_altrow;
+		img.draw(Rect((0, ry0), (tw, ry1)), rbg, nil, (0, 0));
+		img.draw(Rect((0, ry1 - 1), (tw, ry1)), c_grid, nil, (0, 0));
+
+		ty := ry0 + (ROW_H - f_sm.height) / 2;
+		img.text((x_per, ty), c_ink, (0, 0), f_smbd, ps.period);
+		img.text((x_inc, ty), c_green, (0, 0), f_sm, fmt_nzd(ps.income));
+		img.text((x_exp, ty), c_ink, (0, 0), f_smbd, fmt_nzd(ps.expense));
+
+		nc := c_green;
+		if(ps.net < 0.0) nc = c_red;
+		img.text((x_net, ty), nc, (0, 0), f_smbd, fmt_nzd(ps.net));
+
+		sc := c_green;
+		if(ps.sav_pct < 15.0) sc = c_red;
+		else if(ps.sav_pct < 30.0) sc = c_amber;
+		if(ps.income > 0.0)
+			img.text((x_sav, ty), sc, (0, 0), f_smbd, sys->sprint("%.1f%%", ps.sav_pct));
+		else
+			img.text((x_sav, ty), c_muted, (0, 0), f_sm, "—");
+
+		img.text((x_inv, ty), c_blue, (0, 0), f_sm, fmt_nzd(ps.invest));
+		img.text((x_cnt, ty), c_muted, (0, 0), f_sm, string ps.count);
+
+		# Mini savings rate bar
+		bw := tw - x_bar - 10;
+		if(bw > 18 && ps.income > 0.0){
+			by := ry0 + (ROW_H - 8) / 2;
+			img.draw(Rect((x_bar, by), (x_bar + bw, by + 8)), c_track, nil, (0, 0));
+			pct := ps.sav_pct;
+			if(pct < 0.0) pct = 0.0;
+			if(pct > 100.0) pct = 100.0;
+			fw := int (real bw * pct / 100.0);
+			if(fw > 0)
+				img.draw(Rect((x_bar, by), (x_bar + fw, by + 8)), sc, nil, (0, 0));
+		}
+	}
+
+	if(n == 0)
+		img.text((16, hy1 + 16), c_muted, (0, 0), f_ui, "No transactions loaded yet.");
+
+	img.clipr = oldclip;
+	draw_scrollbar(img, tw, w, hy1, ty1, n * ROW_H);
 }
 
 type_color(rt: string): ref Image
@@ -1745,12 +2357,14 @@ draw_categories(img: ref Image, w, h: int)
 	ht := hy0 + (HDR_H - f_smbd.height) / 2;
 	lm_hdr := "Last Month";
 	if(last_month != "") lm_hdr = last_month;
-	img.text((x_cat,  ht), c_body, (0, 0), f_smbd, "Category");
-	img.text((x_type, ht), c_body, (0, 0), f_smbd, "Type");
-	img.text((x_lm,   ht), c_body, (0, 0), f_smbd, lm_hdr);
-	img.text((x_ann,  ht), c_body, (0, 0), f_smbd, "Per Year");
-	img.text((x_pct,  ht), c_body, (0, 0), f_smbd, "% Exp");
-	img.text((x_cnt,  ht), c_body, (0, 0), f_smbd, "Txns");
+	hdr_cols = array[] of {
+		draw_hdr_lbl(img, x_cat,  x_type - 4, hy0, hy1, ht, 0, cat_sort_col, cat_sort_desc, "Category"),
+		draw_hdr_lbl(img, x_type, x_lm - 4,   hy0, hy1, ht, 1, cat_sort_col, cat_sort_desc, "Type"),
+		draw_hdr_lbl(img, x_lm,   x_ann - 4,  hy0, hy1, ht, 2, cat_sort_col, cat_sort_desc, lm_hdr),
+		draw_hdr_lbl(img, x_ann,  x_pct - 4,  hy0, hy1, ht, 3, cat_sort_col, cat_sort_desc, "Per Year"),
+		draw_hdr_lbl(img, x_pct,  x_cnt - 4,  hy0, hy1, ht, 4, cat_sort_col, cat_sort_desc, "% Exp"),
+		draw_hdr_lbl(img, x_cnt,  x_bar - 4,  hy0, hy1, ht, 5, cat_sort_col, cat_sort_desc, "Txns"),
+	};
 
 	oldclip := img.clipr;
 	img.clipr = Rect((0, hy1), (w, ty1));
@@ -1810,11 +2424,13 @@ draw_transactions(img: ref Image, w, h: int)
 	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
 	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
 	ht := hy0 + (HDR_H - f_smbd.height) / 2;
-	img.text((x_dt,  ht), c_body, (0, 0), f_smbd, "Date");
-	img.text((x_src, ht), c_body, (0, 0), f_smbd, "Src");
-	img.text((x_dsc, ht), c_body, (0, 0), f_smbd, "Merchant / Description");
-	img.text((x_cat, ht), c_body, (0, 0), f_smbd, "Category");
-	img.text((x_amt, ht), c_body, (0, 0), f_smbd, "Amount");
+	hdr_cols = array[] of {
+		draw_hdr_lbl(img, x_dt,  x_src - 4, hy0, hy1, ht, 0, txn_sort_col, txn_sort_desc, "Date"),
+		draw_hdr_lbl(img, x_src, x_dsc - 4, hy0, hy1, ht, 1, txn_sort_col, txn_sort_desc, "Src"),
+		draw_hdr_lbl(img, x_dsc, x_cat - 4, hy0, hy1, ht, 2, txn_sort_col, txn_sort_desc, "Merchant / Description"),
+		draw_hdr_lbl(img, x_cat, x_amt - 4, hy0, hy1, ht, 3, txn_sort_col, txn_sort_desc, "Category"),
+		draw_hdr_lbl(img, x_amt, tw,        hy0, hy1, ht, 4, txn_sort_col, txn_sort_desc, "Amount"),
+	};
 
 	oldclip := img.clipr;
 	img.clipr = Rect((0, hy1), (w, ty1));

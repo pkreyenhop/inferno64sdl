@@ -54,6 +54,7 @@ CACHE_PATH:  con "/usr/inferno/lib/nz_inflation.tsv";
 MOUNT_PT:    con "/mnt/inflation";
 ADDR_FILE:   con "/tmp/inflation.addr";
 IMPROV_ADDR: con "/tmp/improv.addr";
+FIRE_ADDR:   con "/tmp/fire.addr";
 OECD_URL:    con "https://sdmx.oecd.org/public/rest/data/OECD.SDD.TPS,DSD_PRICES@DF_PRICES_ALL,1.0/NZL.Q.N.CPI.PA._T.N.GY?startPeriod=2000-Q1&format=csvfile";
 
 # RBNZ Monetary Policy Remit target band (%)
@@ -579,40 +580,51 @@ read_small_file(path: string): string
 push_to_improv_worker(rate_dec: real, period: string, quiet: int)
 {
 	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
-	addr := read_small_file(IMPROV_ADDR);
-	if(addr == ""){
-		if(quiet)
-			pushc <-= ref PushMsg(0, "");
-		else
-			pushc <-= ref PushMsg(0, "Improv not running (no /tmp/improv.addr)");
-		return;
-	}
-	sys->unmount(nil, "/mnt/improv");
-	(ok, c) := sys->dial(addr, nil);
-	if(ok < 0 || sys->mount(c.dfd, nil, "/mnt/improv", Sys->MREPL, nil) < 0){
-		if(quiet)
-			pushc <-= ref PushMsg(0, "");
-		else
-			pushc <-= ref PushMsg(0, "Could not mount /mnt/improv");
-		return;
-	}
-	fd := sys->open("/mnt/improv/names/inflation", Sys->OWRITE);
-	if(fd == nil){
-		if(quiet)
-			pushc <-= ref PushMsg(0, "");
-		else
-			pushc <-= ref PushMsg(0, "Improv has no 'inflation' named range");
-		return;
-	}
+	pushed_improv := 0;
+	pushed_fire := 0;
 	val := sys->sprint("%.4f", rate_dec);
-	b := array of byte val;
-	nw := sys->write(fd, b, len b);
-	if(nw < 0){
-		pushc <-= ref PushMsg(0, "Failed writing to /mnt/improv/names/inflation");
-		return;
+	pct_str := sys->sprint("%.2f%%", rate_dec * 100.0);
+
+	# 1. Push percentage rate to Improv (/mnt/improv/names/inflation)
+	addr := read_small_file(IMPROV_ADDR);
+	if(addr != ""){
+		sys->unmount(nil, "/mnt/improv");
+		(ok, c) := sys->dial(addr, nil);
+		if(ok >= 0 && sys->mount(c.dfd, nil, "/mnt/improv", Sys->MREPL, nil) >= 0){
+			fd := sys->open("/mnt/improv/names/inflation", Sys->OWRITE);
+			if(fd != nil){
+				b := array of byte pct_str;
+				if(sys->write(fd, b, len b) >= 0)
+					pushed_improv = 1;
+			}
+		}
 	}
-	pushc <-= ref PushMsg(1, sys->sprint("9P: Pushed %s (%.2f%% -> %s) to /mnt/improv/names/inflation",
-		period, rate_dec * 100.0, val));
+
+	# 2. Push percent rate to FIRE (/mnt/fire/ctl -> "inflation X.XX%")
+	faddr := read_small_file(FIRE_ADDR);
+	if(faddr != ""){
+		sys->unmount(nil, "/mnt/fire");
+		(fok, fc) := sys->dial(faddr, nil);
+		if(fok >= 0 && sys->mount(fc.dfd, nil, "/mnt/fire", Sys->MREPL, nil) >= 0){
+			ffd := sys->open("/mnt/fire/ctl", Sys->OWRITE);
+			if(ffd != nil){
+				fb := array of byte ("inflation " + pct_str + "\n");
+				if(sys->write(ffd, fb, len fb) >= 0)
+					pushed_fire = 1;
+			}
+		}
+	}
+
+	if(pushed_improv && pushed_fire)
+		pushc <-= ref PushMsg(1, sys->sprint("9P: Synced %s (%s) -> Improv & FIRE", period, pct_str));
+	else if(pushed_improv)
+		pushc <-= ref PushMsg(1, sys->sprint("9P: Synced %s (%s -> %s) -> /mnt/improv", period, pct_str, val));
+	else if(pushed_fire)
+		pushc <-= ref PushMsg(1, sys->sprint("9P: Synced %s (%s) -> /mnt/fire", period, pct_str));
+	else if(quiet)
+		pushc <-= ref PushMsg(0, "");
+	else
+		pushc <-= ref PushMsg(0, "Improv and FIRE not running (start either app to sync)");
 }
 
 # --- 9P / Styx Filesystem (/mnt/inflation) ---
@@ -1047,7 +1059,7 @@ draw_hero(img: ref Image, w: int)
 	rw := f_uibd.width(rlbl) + 20;
 	r_btn_ref = draw_btn(img, w - 14 - rw, 10, rlbl, 0);
 
-	slbl := "Sync -> Improv";
+	slbl := "Sync -> Improv/FIRE";
 	if(syncing) slbl = "Syncing...";
 	sw := f_uibd.width(slbl) + 20;
 	r_btn_sync = draw_btn(img, r_btn_ref.min.x - 8 - sw, 10, slbl, 1);

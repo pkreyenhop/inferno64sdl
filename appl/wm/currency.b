@@ -104,6 +104,7 @@ FxDay: adt {
 
 FetchMsg: adt {
 	seq:  int;
+	yrs:  int;
 	days: array of ref FxDay;
 	date: string;
 	err:  string;
@@ -116,16 +117,20 @@ FsReq: adt {
 
 RangeSpec: adt {
 	label: string;
-	days:  int;		# approximate trading days (0 = all)
+	days:  int;		# approximate trading days (-1 = YTD, 0 = all)
 };
 
 RANGES := array[] of {
-	RangeSpec("1M", 22),
-	RangeSpec("3M", 65),
-	RangeSpec("6M", 130),
-	RangeSpec("1Y", 252),
-	RangeSpec("2Y", 504),
-	RangeSpec("5Y", 0),
+	RangeSpec("1W",  6),
+	RangeSpec("1M",  22),
+	RangeSpec("3M",  65),
+	RangeSpec("6M",  130),
+	RangeSpec("YTD", -1),
+	RangeSpec("1Y",  252),
+	RangeSpec("2Y",  504),
+	RangeSpec("5Y",  1260),
+	RangeSpec("10Y", 2520),
+	RangeSpec("All", 0),
 };
 
 # Graphics resources
@@ -145,8 +150,9 @@ targets: array of string;
 latest_vals: array of real;
 latest_date := "default";
 days: array of ref FxDay;
+fetched_years := 5;	# 5, 10, or 99 (all since 1999)
 sel_target := 0;
-cur_range := 3;		# default 1Y
+cur_range := 5;		# default 1Y
 hover_idx := -1;
 loading := 0;
 fetch_seq := 0;
@@ -274,6 +280,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			status_msg = sys->sprint("9P: /mnt/currency  |  Fetch failed (%s) — cached %s", fm.err, latest_date);
 		} else if(len fm.days > 0){
 			days = fm.days;
+			if(fm.yrs > fetched_years)
+				fetched_years = fm.yrs;
 			last := days[len days - 1];
 			latest_date = fm.date;
 			if(latest_date == "")
@@ -536,18 +544,32 @@ jreal(obj: ref JValue, key: string): real
 	return 0.0;
 }
 
-sort_days(a: array of ref FxDay)
+qsort_days(a: array of ref FxDay, lo, hi: int)
 {
-	n := len a;
-	for(i := 1; i < n; i++){
-		key := a[i];
-		j := i - 1;
-		while(j >= 0 && a[j].date > key.date){
-			a[j + 1] = a[j];
+	if(lo >= hi)
+		return;
+	piv := a[(lo + hi) / 2].date;
+	i := lo;
+	j := hi;
+	while(i <= j){
+		while(a[i].date < piv) i++;
+		while(a[j].date > piv) j--;
+		if(i <= j){
+			tmp := a[i];
+			a[i] = a[j];
+			a[j] = tmp;
+			i++;
 			j--;
 		}
-		a[j + 1] = key;
 	}
+	if(lo < j) qsort_days(a, lo, j);
+	if(i < hi) qsort_days(a, i, hi);
+}
+
+sort_days(a: array of ref FxDay)
+{
+	if(len a > 1)
+		qsort_days(a, 0, len a - 1);
 }
 
 parse_series_json(path: string, tgts: array of string): (array of ref FxDay, string, string)
@@ -603,14 +625,25 @@ parse_series_json(path: string, tgts: array of string): (array of ref FxDay, str
 	return (arr, end_dt, nil);
 }
 
-start_date_5y(): string
+start_date_years(yrs: int): string
 {
+	if(yrs >= 50)
+		return "1999-01-04";
 	tm := daytime->local(daytime->now());
-	yr := tm.year + 1900 - 5;
+	yr := tm.year + 1900 - yrs;
 	mo := tm.mon + 1;
 	dy := tm.mday;
 	if(dy > 28) dy = 28;
 	return sys->sprint("%04d-%02d-%02d", yr, mo, dy);
+}
+
+needed_years_for_range(ridx: int): int
+{
+	if(ridx == len RANGES - 1)
+		return 99;
+	if(ridx == len RANGES - 2)
+		return 10;
+	return 5;
 }
 
 trigger_fetch()
@@ -622,25 +655,28 @@ trigger_fetch()
 	tgts := array[len targets] of string;
 	tgts[0:] = targets;
 	tcsv := targets_csv();
-	sdate := start_date_5y();
-	spawn fetch_worker(seq, b, tgts, tcsv, sdate);
+	yrs := needed_years_for_range(cur_range);
+	if(yrs < fetched_years)
+		yrs = fetched_years;
+	sdate := start_date_years(yrs);
+	spawn fetch_worker(seq, yrs, b, tgts, tcsv, sdate);
 }
 
-fetch_worker(seq: int, bccy: string, tgts: array of string, tcsv, sdate: string)
+fetch_worker(seq, yrs: int, bccy: string, tgts: array of string, tcsv, sdate: string)
 {
 	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	tmp_counter++;
 	path := sys->sprint("/tmp/wmfx_%d_%d.json", sys->pctl(0, nil), tmp_counter);
 	url := sys->sprint("%s/%s..?base=%s&symbols=%s", API_HOST, sdate, bccy, tcsv);
-	(nil, err) := httpget->get_file(url, path, nil, 1024 * 1024);
+	(nil, err) := httpget->get_file(url, path, nil, 2 * 1024 * 1024);
 	if(err != nil){
 		sys->remove(path);
-		fetchc <-= ref FetchMsg(seq, nil, "", err);
+		fetchc <-= ref FetchMsg(seq, yrs, nil, "", err);
 		return;
 	}
 	(arr, end_dt, perr) := parse_series_json(path, tgts);
 	sys->remove(path);
-	fetchc <-= ref FetchMsg(seq, arr, end_dt, perr);
+	fetchc <-= ref FetchMsg(seq, yrs, arr, end_dt, perr);
 }
 
 visible_days(): array of ref FxDay
@@ -649,6 +685,20 @@ visible_days(): array of ref FxDay
 	if(n == 0)
 		return days;
 	nd := RANGES[cur_range].days;
+	if(nd == -1){	# YTD
+		yr := days[n - 1].date;
+		if(len yr >= 4)
+			yr = yr[0:4] + "-01-01";
+		start := 0;
+		for(i := n - 1; i >= 0; i--){
+			if(days[i].date < yr){
+				start = i + 1;
+				break;
+			}
+		}
+		if(start >= n) start = 0;
+		return days[start:n];
+	}
 	if(nd <= 0 || nd >= n)
 		return days;
 	return days[n - nd:n];
@@ -981,6 +1031,13 @@ handle_click(win: ref Window, lx, ly: int)
 		if(in_rect(lx, ly, r_ranges[i])){
 			cur_range = i;
 			hover_idx = -1;
+			if(needed_years_for_range(i) > fetched_years){
+				status_msg = sys->sprint("Loading %s history for %s...", RANGES[i].label, base_ccy);
+				trigger_fetch();
+			} else {
+				status_msg = sys->sprint("9P: /mnt/currency  |  %s (%s, %d days)",
+					RANGES[i].label, latest_date, len visible_days());
+			}
 			redraw(win);
 			return;
 		}
@@ -1019,6 +1076,22 @@ handle_key(win: ref Window, c: int)
 		if(!loading){
 			status_msg = sys->sprint("Refreshing live ECB rates for %s...", base_ccy);
 			trigger_fetch();
+			redraw(win);
+		}
+	Keyboard->Left =>
+		if(cur_range > 0){
+			cur_range--;
+			hover_idx = -1;
+			redraw(win);
+		}
+	Keyboard->Right =>
+		if(cur_range < len RANGES - 1){
+			cur_range++;
+			hover_idx = -1;
+			if(needed_years_for_range(cur_range) > fetched_years){
+				status_msg = sys->sprint("Loading %s history for %s...", RANGES[cur_range].label, base_ccy);
+				trigger_fetch();
+			}
 			redraw(win);
 		}
 	* =>
@@ -1074,7 +1147,7 @@ draw_hero(img: ref Image, w: int)
 	img.draw(br, c_blue, nil, (0, 0));
 	img.text((br.min.x + 8, br.min.y + (24 - f_uibd.height) / 2), c_bg, (0, 0), f_uibd, badge);
 
-	title := sys->sprint("Currency Exchange — 1 %s", base_ccy);
+	title := sys->sprint("Currency Exchange — vs %s", base_ccy);
 	img.text((br.max.x + 10, 16), c_ink, (0, 0), f_big, title);
 
 	rlbl := "Refresh";
@@ -1124,21 +1197,23 @@ draw_cards(img: ref Image, w: int)
 		img.draw(r, bg, nil, (0, 0));
 		img.border(r, bw, bdr, (0, 0));
 
-		pair := sys->sprint("%s / %s", base_ccy, targets[i]);
+		pair := sys->sprint("%s / %s", targets[i], base_ccy);
 		img.text((x0 + 10, y0 + 8), c_muted, (0, 0), f_smbd, pair);
 
 		v := latest_vals[i];
 		vstr := "—";
 		if(v > 0.0)
-			vstr = sys->sprint("%.4f", v);
+			vstr = sys->sprint("%.4f", 1.0 / v);
 		img.text((x0 + 10, y0 + 26), c_ink, (0, 0), f_big, vstr);
 
-		# Period % change pill on top-right of card
+		# Period % change pill on top-right of card (for 1 TARGET in BASE)
 		if(len vd >= 2 && i < len vd[0].vals && i < len vd[len vd - 1].vals){
 			v0 := vd[0].vals[i];
 			v1 := vd[len vd - 1].vals[i];
 			if(v0 > 0.0 && v1 > 0.0){
-				pct := ((v1 - v0) / v0) * 100.0;
+				inv0 := 1.0 / v0;
+				inv1 := 1.0 / v1;
+				pct := ((inv1 - inv0) / inv0) * 100.0;
 				sign := "+";
 				fg := c_green;
 				pbg := c_greenbg;
@@ -1157,9 +1232,9 @@ draw_cards(img: ref Image, w: int)
 			}
 		}
 
-		# Inverse rate on bottom line
+		# Inverse rate on bottom line (1 BASE in TARGET)
 		if(v > 0.0){
-			inv := sys->sprint("1 %s = %.4f %s", targets[i], 1.0 / v, base_ccy);
+			inv := sys->sprint("1 %s = %.4f %s", base_ccy, v, targets[i]);
 			img.text((x0 + 10, y0 + 50), c_body, (0, 0), f_sm, inv);
 		}
 	}
@@ -1192,7 +1267,7 @@ draw_range_bar(img: ref Image, w: int)
 	}
 
 	if(sel_target >= 0 && sel_target < len targets){
-		leg := sys->sprint("Selected: %s / %s  (dashed: period average)", base_ccy, targets[sel_target]);
+		leg := sys->sprint("Selected: 1 %s in %s  (dashed: period average)", targets[sel_target], base_ccy);
 		lw := f_sm.width(leg);
 		if(x + 16 + lw < w - 14)
 			img.text((w - 14 - lw, y0 + (TBAR_H - f_sm.height) / 2), c_muted, (0, 0), f_sm, leg);
@@ -1227,8 +1302,9 @@ draw_chart(img: ref Image, w, h: int)
 	sum := 0.0;
 	cnt := 0;
 	for(i := 0; i < n; i++){
-		v := vd[i].vals[sel_target];
-		if(v <= 0.0) continue;
+		raw := vd[i].vals[sel_target];
+		if(raw <= 0.0) continue;
+		v := 1.0 / raw;
 		if(v < ymin) ymin = v;
 		if(v > ymax) ymax = v;
 		sum += v;
@@ -1262,14 +1338,17 @@ draw_chart(img: ref Image, w, h: int)
 		img.draw(Rect((dx, yavg), (x2, yavg + 1)), c_amber, nil, (0, 0));
 	}
 
-	# Line plot
+	# Line plot (1 TARGET in BASE)
 	ppts := array[n] of Point;
 	pw := r_plot.dx();
 	for(i = 0; i < n; i++){
 		px := r_plot.min.x;
 		if(n > 1)
 			px = r_plot.min.x + (i * (pw - 1)) / (n - 1);
-		ppts[i] = Point(px, val_to_y(vd[i].vals[sel_target], ymin, yspan));
+		pv := avg;
+		if(vd[i].vals[sel_target] > 0.0)
+			pv = 1.0 / vd[i].vals[sel_target];
+		ppts[i] = Point(px, val_to_y(pv, ymin, yspan));
 	}
 	for(i = 0; i < n - 1; i++)
 		img.line(ppts[i], ppts[i + 1], Draw->Enddisc, Draw->Enddisc, 1, c_blue, (0, 0));
@@ -1301,12 +1380,14 @@ draw_chart(img: ref Image, w, h: int)
 		img.fillellipse(hp, 2, 2, c_bg, (0, 0));
 
 		d0 := vd[hover_idx];
-		v := d0.vals[sel_target];
+		raw := d0.vals[sel_target];
 		tc := targets[sel_target];
-		l1 := sys->sprint("%s  —  1 %s = %.4f %s", d0.date, base_ccy, v, tc);
+		l1 := "";
 		l2 := "";
-		if(v > 0.0)
-			l2 = sys->sprint("Inverse: 1 %s = %.4f %s   (Avg: %.4f)", tc, 1.0 / v, base_ccy, avg);
+		if(raw > 0.0){
+			l1 = sys->sprint("%s  —  1 %s = %.4f %s", d0.date, tc, 1.0 / raw, base_ccy);
+			l2 = sys->sprint("Inverse: 1 %s = %.4f %s   (Avg: %.4f %s)", base_ccy, raw, tc, avg, base_ccy);
+		}
 		tw1 := f_smbd.width(l1);
 		tw2 := f_sm.width(l2);
 		tip_w := tw1;

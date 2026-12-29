@@ -14,9 +14,16 @@ instance over loopback 9P/Styx
 .RB ( /tmp/improv.addr
 mounted at
 .BR /mnt/improv ).
-It provides real-time sliders for Stock Growth, Inflation, Withdrawal Rate,
+It provides real-time sliders for Stock Growth, Inflation (0.1% steps, auto-synced
+with
+.IR wm-inflation (1)
+via
+.B /mnt/inflation
+and the
+.B "Sync CPI"
+button), Withdrawal Rate,
 and Annual Spending, one-click scenario presets, live outcome readouts,
-and sensitivity sweeps.
+and sensitivity sweeps ($5,000 spending steps).
 .PP
 .I Fire
 watches

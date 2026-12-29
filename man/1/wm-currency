@@ -15,9 +15,9 @@ currency \- configurable FX exchange rate tracker and 9P/Styx daemon
 is a graphical Limbo application that tracks live and historical European Central Bank
 (ECB) exchange rates via the Frankfurter API
 .RB ( api.frankfurter.dev ),
-displays clickable currency pair cards with inverse rates and period percentage changes,
-plots interactive historical charts
-.RB ( 1M / 3M / 6M / 1Y / 2Y / 5Y ),
+displays clickable currency pair cards (1 foreign currency in base, with inverse rates
+and period percentage changes), plots interactive historical charts
+.RB ( 1W / 1M / 3M / 6M / YTD / 1Y / 2Y / 5Y / 10Y / All ),
 caches latest rates to
 .BR /usr/inferno/lib/fx_rates.tsv ,
 and feeds sibling Finance applications

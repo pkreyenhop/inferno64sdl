@@ -144,6 +144,21 @@ FetchResult: adt {
 	qv: array of real;
 	homes: array of real;
 	oneroof: array of real;
+	timeline: list of ref HistRow;
+};
+
+RangeSpec: adt {
+	label: string;
+	years: int;		# 0 = All
+};
+
+RANGES := array[] of {
+	RangeSpec("1Y",  1),
+	RangeSpec("2Y",  2),
+	RangeSpec("5Y",  5),
+	RangeSpec("10Y", 10),
+	RangeSpec("20Y", 20),
+	RangeSpec("All", 0),
 };
 
 FsReq: adt {
@@ -176,6 +191,7 @@ bufh := 0;
 props: array of ref PropState;
 history: array of ref HistRow;
 sel_prop := 0;
+cur_range := 5;		# default All (full 20Y+ history)
 hover_idx := -1;
 fetching := 0;
 status_msg := "9P: /mnt/property";
@@ -194,6 +210,7 @@ dlg_fields: array of string;
 # Hit rects
 r_btn_adj, r_btn_ref: Rect;
 r_cards: array of Rect;
+r_ranges: array of Rect;
 r_plot: Rect;
 r_dlg_box, r_dlg_save, r_dlg_cancel, r_dlg_reset: Rect;
 r_dlg_inputs: array of Rect;
@@ -271,6 +288,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	win.startinput("kbd" :: "ptr" :: nil);
 
 	r_cards = array[len props] of Rect;
+	r_ranges = array[len RANGES] of Rect;
 	r_dlg_inputs = array[2] of Rect;
 	dlg_fields = array[2] of string;
 
@@ -820,9 +838,11 @@ load_or_seed_history(path: string)
 				history[i] = hd acc;
 				acc = tl acc;
 			}
-			# Populate latest state per property from history
+			# Populate latest state per property from live/cached AVM history (skip historical cv/sale rows)
 			for(i = 0; i < len history; i++){
 				h := history[i];
+				if(h.status == "cv" || h.status == "sale")
+					continue;
 				for(k := 0; k < len props; k++){
 					if(props[k].cfg.key == h.key){
 						props[k].date = h.date;
@@ -864,12 +884,95 @@ trigger_fetch()
 
 fetch_daemon(ready: chan of int)
 {
-	sys->pctl(Sys->FORKFD, nil);
+	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	ready <-= 1;
 	for(;;){
 		<-fetchreqc;
 		do_portal_fetch();
 	}
+}
+
+parse_homes_pid(html: string): string
+{
+	pat := "\"property_id\":\"";
+	pos := find_substr(html, pat, 0);
+	if(pos < 0)
+		return "";
+	s := pos + len pat;
+	if(s + 36 > len html)
+		return "";
+	pid := html[s:s + 36];
+	# Verify UUID-like shape (8-4-4-4-12)
+	if(pid[8] != '-' || pid[13] != '-' || pid[18] != '-' || pid[23] != '-')
+		return "";
+	return pid;
+}
+
+parse_json_str_after(s, key: string, start, lim: int): string
+{
+	p := find_substr(s, key, start);
+	if(p < 0 || p >= lim)
+		return "";
+	i := p + len key;
+	while(i < lim && (s[i] == ' ' || s[i] == ':' || s[i] == '\t'))
+		i++;
+	if(i >= lim || s[i] != '"')
+		return "";
+	i++;
+	j := i;
+	while(j < lim && s[j] != '"')
+		j++;
+	return s[i:j];
+}
+
+parse_json_num_after(s, key: string, start, lim: int): real
+{
+	p := find_substr(s, key, start);
+	if(p < 0 || p >= lim)
+		return 0.0;
+	i := p + len key;
+	while(i < lim && (s[i] == ' ' || s[i] == ':' || s[i] == '\t'))
+		i++;
+	j := i;
+	while(j < lim && ((s[j] >= '0' && s[j] <= '9') || s[j] == '.'))
+		j++;
+	if(j <= i)
+		return 0.0;
+	return real s[i:j];
+}
+
+parse_homes_timeline(jtxt, prop_key: string): list of ref HistRow
+{
+	out: list of ref HistRow;
+	if(jtxt == "")
+		return nil;
+	pos := 0;
+	n := len jtxt;
+	while(pos < n){
+		kp := find_substr(jtxt, "\"key\":\"", pos);
+		if(kp < 0)
+			break;
+		nxt := find_substr(jtxt, "\"source\":", kp + 7);
+		if(nxt < 0) nxt = n;
+
+		evkey := parse_json_str_after(jtxt, "\"key\"", kp, nxt);
+		dt := parse_json_str_after(jtxt, "\"date\"", kp, nxt);
+		if(len dt >= 10)
+			dt = dt[0:10];
+		if(len dt == 10 && dt[4] == '-' && dt[7] == '-'){
+			if(evkey == "valuation"){
+				cv := parse_json_num_after(jtxt, "\"capital_value\"", kp, nxt);
+				if(cv >= 50000.0 && cv <= 20000000.0)
+					out = ref HistRow(dt, prop_key, 0.0, 0.0, 0.0, cv, cv, cv, cv, "cv") :: out;
+			} else if(evkey == "property_sale"){
+				pr := parse_json_num_after(jtxt, "\"price\"", kp, nxt);
+				if(pr >= 50000.0 && pr <= 20000000.0)
+					out = ref HistRow(dt, prop_key, 0.0, 0.0, 0.0, pr, pr, pr, pr, "sale") :: out;
+			}
+		}
+		pos = nxt;
+	}
+	return out;
 }
 
 do_portal_fetch()
@@ -878,21 +981,35 @@ do_portal_fetch()
 	qv := array[n] of { * => 0.0 };
 	hm := array[n] of { * => 0.0 };
 	orv := array[n] of { * => 0.0 };
+	tl_all: list of ref HistRow;
 	for(i := 0; i < n; i++){
 		if(len PROPS_CFG[i].qv_url > 0){
 			qhtml := fetch_url_text(PROPS_CFG[i].qv_url);
 			if(qhtml != "") qv[i] = parse_qv_html(qhtml);
+			qhtml = nil;
 		}
 		if(len PROPS_CFG[i].homes_url > 0){
 			hhtml := fetch_url_text(PROPS_CFG[i].homes_url);
-			if(hhtml != "") hm[i] = parse_homes_html(hhtml);
+			if(hhtml != ""){
+				hm[i] = parse_homes_html(hhtml);
+				pid := parse_homes_pid(hhtml);
+				hhtml = nil;
+				if(pid != ""){
+					tljson := fetch_url_text("https://gateway.homes.co.nz/property/" + pid + "/timeline");
+					evs := parse_homes_timeline(tljson, PROPS_CFG[i].key);
+					tljson = nil;
+					for(; evs != nil; evs = tl evs)
+						tl_all = hd evs :: tl_all;
+				}
+			}
 		}
 		if(len PROPS_CFG[i].oneroof_url > 0){
 			ohtml := fetch_url_text(PROPS_CFG[i].oneroof_url);
 			if(ohtml != "") orv[i] = parse_oneroof_html(ohtml);
+			ohtml = nil;
 		}
 	}
-	fetchresc <-= ref FetchResult(today_ymd(), qv, hm, orv);
+	fetchresc <-= ref FetchResult(today_ymd(), qv, hm, orv, tl_all);
 }
 
 fetch_url_text(url: string): string
@@ -932,7 +1049,24 @@ apply_fetch_result(srv: ref Styxserver, res: ref FetchResult)
 				p.blended_avm, p.realistic_est, p.range_low, p.range_high, p.status));
 		}
 	}
-	if(live_cnt > 0){
+	# Merge historical Homes.co.nz CV/Sale timeline rows (without overwriting live AVM rows)
+	tl_added := 0;
+	for(tlst := res.timeline; tlst != nil; tlst = tl tlst){
+		hr := hd tlst;
+		has_live := 0;
+		for(hi := 0; hi < len history; hi++){
+			if(history[hi].date == hr.date && history[hi].key == hr.key &&
+			   history[hi].status != "cv" && history[hi].status != "sale"){
+				has_live = 1;
+				break;
+			}
+		}
+		if(!has_live){
+			upsert_history(hr);
+			tl_added++;
+		}
+	}
+	if(live_cnt > 0 || tl_added > 0){
 		save_history(HIST_PATH);
 		parts := "";
 		for(i = 0; i < len props; i++){
@@ -1409,6 +1543,23 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 			return;
 		}
 	}
+	for(i = 0; i < len r_ranges && i < len RANGES; i++){
+		if(in_rect(lx, ly, r_ranges[i])){
+			cur_range = i;
+			hover_idx = -1;
+			redraw(win);
+			return;
+		}
+	}
+}
+
+ymd_to_days(d: string): int
+{
+	if(len d < 10) return 0;
+	y := int d[0:4];
+	m := int d[5:7];
+	day := int d[8:10];
+	return y * 365 + (m - 1) * 30 + day;
 }
 
 prop_history(key: string): array of ref HistRow
@@ -1416,24 +1567,56 @@ prop_history(key: string): array of ref HistRow
 	cnt := 0;
 	for(i := 0; i < len history; i++)
 		if(history[i].key == key) cnt++;
-	out := array[cnt] of ref HistRow;
+	all := array[cnt] of ref HistRow;
 	k := 0;
 	for(i = 0; i < len history; i++)
-		if(history[i].key == key) out[k++] = history[i];
+		if(history[i].key == key) all[k++] = history[i];
+	if(cnt == 0 || cur_range < 0 || cur_range >= len RANGES || RANGES[cur_range].years <= 0)
+		return all;
+
+	yrs := RANGES[cur_range].years;
+	ref_dt := today_ymd();
+	if(len all > 0 && all[len all - 1].date > ref_dt)
+		ref_dt = all[len all - 1].date;
+	cut_yr := int ref_dt[0:4] - yrs;
+	cutoff := sys->sprint("%04d%s", cut_yr, ref_dt[4:10]);
+
+	fc := 0;
+	for(i = 0; i < len all; i++)
+		if(all[i].date >= cutoff) fc++;
+	if(fc == 0)
+		return all[len all - 1:len all];
+	out := array[fc] of ref HistRow;
+	k = 0;
+	for(i = 0; i < len all; i++)
+		if(all[i].date >= cutoff) out[k++] = all[i];
 	return out;
 }
 
 update_hover(win: ref Window, lx, ly: int)
 {
 	ph := prop_history(props[sel_prop].cfg.key);
+	n := len ph;
 	nh := -1;
-	if(len ph > 0 && in_rect(lx, ly, r_plot)){
+	if(n > 0 && in_rect(lx, ly, r_plot)){
 		pw := r_plot.dx();
-		if(len ph == 1) nh = 0;
-		else if(pw > 1){
-			nh = ((lx - r_plot.min.x) * (len ph - 1) + pw / 2) / pw;
-			if(nh < 0) nh = 0;
-			if(nh >= len ph) nh = len ph - 1;
+		if(n == 1){
+			nh = 0;
+		} else if(pw > 1){
+			d0 := ymd_to_days(ph[0].date);
+			d1 := ymd_to_days(ph[n - 1].date);
+			best_dist := 999999;
+			for(i := 0; i < n; i++){
+				sx := r_plot.min.x + (i * (pw - 1)) / (n - 1);
+				if(d1 > d0)
+					sx = r_plot.min.x + ((ymd_to_days(ph[i].date) - d0) * (pw - 1)) / (d1 - d0);
+				dist := lx - sx;
+				if(dist < 0) dist = -dist;
+				if(dist < best_dist){
+					best_dist = dist;
+					nh = i;
+				}
+			}
 		}
 	}
 	if(nh != hover_idx){
@@ -1500,7 +1683,11 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 	'1' =>
 		sel_prop = 0; hover_idx = -1; redraw(win);
 	'2' =>
-		sel_prop = 1; hover_idx = -1; redraw(win);
+		if(len props > 1){ sel_prop = 1; hover_idx = -1; redraw(win); }
+	Keyboard->Left =>
+		if(cur_range > 0){ cur_range--; hover_idx = -1; redraw(win); }
+	Keyboard->Right =>
+		if(cur_range + 1 < len RANGES){ cur_range++; hover_idx = -1; redraw(win); }
 	}
 }
 
@@ -1683,40 +1870,67 @@ draw_chart(img: ref Image, w, h: int)
 {
 	cy0 := HERO_H + CARD_H;
 	cy1 := h - STAT_H;
-	if(cy1 - cy0 < 90) return;
+	if(cy1 - cy0 < 100) return;
 
 	p := props[sel_prop];
-	title := sys->sprint("Valuation History — %s (%s)", p.cfg.role, p.cfg.address);
-	img.text((14, cy0 + 4), c_ink, (0, 0), f_uibd, title);
+	title := sys->sprint("Valuation History — %s", p.cfg.role);
+	img.text((14, cy0 + 5), c_ink, (0, 0), f_uibd, title);
 
-	# Legend
-	lx := w - 320;
-	if(lx > 300){
-		img.draw(Rect((lx, cy0 + 10), (lx + 12, cy0 + 13)), c_blue, nil, (0, 0));
-		img.text((lx + 16, cy0 + 4), c_muted, (0, 0), f_sm, "Realistic");
-		img.draw(Rect((lx + 82, cy0 + 10), (lx + 94, cy0 + 13)), c_teal, nil, (0, 0));
-		img.text((lx + 98, cy0 + 4), c_muted, (0, 0), f_sm, "QV");
-		img.draw(Rect((lx + 126, cy0 + 10), (lx + 138, cy0 + 13)), c_amber, nil, (0, 0));
-		img.text((lx + 142, cy0 + 4), c_muted, (0, 0), f_sm, "Homes");
-		img.draw(Rect((lx + 192, cy0 + 10), (lx + 204, cy0 + 13)), c_purple, nil, (0, 0));
-		img.text((lx + 208, cy0 + 4), c_muted, (0, 0), f_sm, "OneRoof");
-		img.draw(Rect((lx + 270, cy0 + 10), (lx + 282, cy0 + 13)), c_cross, nil, (0, 0));
-		img.text((lx + 286, cy0 + 4), c_muted, (0, 0), f_sm, "CV");
+	# Range selector pills (1Y / 2Y / 5Y / 10Y / 20Y / All)
+	rx := 14 + f_uibd.width(title) + 14;
+	ry := cy0 + 2;
+	for(ri := 0; ri < len RANGES; ri++){
+		rlbl := RANGES[ri].label;
+		rw := f_smbd.width(rlbl) + 14;
+		rr := Rect((rx, ry), (rx + rw, ry + 22));
+		r_ranges[ri] = rr;
+		if(ri == cur_range){
+			img.draw(rr, c_blue, nil, (0, 0));
+			img.text((rx + 7, ry + (22 - f_smbd.height) / 2), c_bg, (0, 0), f_smbd, rlbl);
+		} else {
+			img.draw(rr, c_bg, nil, (0, 0));
+			img.border(rr, 1, c_border, (0, 0));
+			img.text((rx + 7, ry + (22 - f_sm.height) / 2), c_body, (0, 0), f_sm, rlbl);
+		}
+		rx += rw + 4;
 	}
 
-	r_plot = Rect((16, cy0 + 26), (w - 82, cy1 - 26));
+	# Legend on right if space permits
+	lx := w - 340;
+	if(lx > rx + 12){
+		img.draw(Rect((lx, cy0 + 10), (lx + 10, cy0 + 13)), c_blue, nil, (0, 0));
+		img.text((lx + 14, cy0 + 5), c_muted, (0, 0), f_sm, "Est");
+		img.draw(Rect((lx + 46, cy0 + 10), (lx + 56, cy0 + 13)), c_green, nil, (0, 0));
+		img.text((lx + 60, cy0 + 5), c_muted, (0, 0), f_sm, "Sale");
+		img.draw(Rect((lx + 96, cy0 + 10), (lx + 106, cy0 + 13)), c_cross, nil, (0, 0));
+		img.text((lx + 110, cy0 + 5), c_muted, (0, 0), f_sm, "CV");
+		img.draw(Rect((lx + 138, cy0 + 10), (lx + 148, cy0 + 13)), c_teal, nil, (0, 0));
+		img.text((lx + 152, cy0 + 5), c_muted, (0, 0), f_sm, "QV");
+		img.draw(Rect((lx + 180, cy0 + 10), (lx + 190, cy0 + 13)), c_amber, nil, (0, 0));
+		img.text((lx + 194, cy0 + 5), c_muted, (0, 0), f_sm, "Homes");
+		img.draw(Rect((lx + 244, cy0 + 10), (lx + 254, cy0 + 13)), c_purple, nil, (0, 0));
+		img.text((lx + 258, cy0 + 5), c_muted, (0, 0), f_sm, "OneRoof");
+	}
+
+	r_plot = Rect((16, cy0 + 30), (w - 82, cy1 - 26));
 	if(r_plot.dx() < 80 || r_plot.dy() < 50) return;
 
 	ph := prop_history(p.cfg.key);
 	n := len ph;
 	if(n == 0) return;
 
-	ymin := p.cfg.cv;
-	ymax := p.cfg.cv;
+	ymin := ph[0].realistic_est;
+	ymax := ph[0].realistic_est;
+	if(p.cfg.cv > 0.0){
+		if(p.cfg.cv < ymin) ymin = p.cfg.cv;
+		if(p.cfg.cv > ymax) ymax = p.cfg.cv;
+	}
 	for(i := 0; i < n; i++){
 		hr := ph[i];
-		if(hr.range_low < ymin) ymin = hr.range_low;
+		if(hr.range_low > 0.0 && hr.range_low < ymin) ymin = hr.range_low;
 		if(hr.range_high > ymax) ymax = hr.range_high;
+		if(hr.realistic_est > 0.0 && hr.realistic_est < ymin) ymin = hr.realistic_est;
+		if(hr.realistic_est > ymax) ymax = hr.realistic_est;
 		if(hr.qv_est > 0.0 && hr.qv_est < ymin) ymin = hr.qv_est;
 		if(hr.qv_est > ymax) ymax = hr.qv_est;
 		if(hr.homes_est > 0.0 && hr.homes_est < ymin) ymin = hr.homes_est;
@@ -1742,13 +1956,17 @@ draw_chart(img: ref Image, w, h: int)
 		img.text((r_plot.max.x + 8, gy - f_sm.height / 2), c_muted, (0, 0), f_sm, fmt_short(val));
 	}
 
-	# Dashed CV baseline
+	# Dashed current CV baseline
 	cvy := val_to_y(p.cfg.cv, ymin, yspan);
 	for(dx := r_plot.min.x; dx < r_plot.max.x; dx += 12){
 		x2 := dx + 6; if(x2 > r_plot.max.x) x2 = r_plot.max.x;
 		img.draw(Rect((dx, cvy), (x2, cvy + 1)), c_cross, nil, (0, 0));
 	}
 	img.text((r_plot.min.x + 6, cvy - f_sm.height - 1), c_muted, (0, 0), f_sm, "CV " + fmt_short(p.cfg.cv));
+
+	# Time-proportional X coordinates
+	d0 := ymd_to_days(ph[0].date);
+	d1 := ymd_to_days(ph[n - 1].date);
 
 	rpts := array[n] of Point;
 	lpts := array[n] of Point;
@@ -1758,7 +1976,12 @@ draw_chart(img: ref Image, w, h: int)
 	opts := array[n] of Point;
 	for(i = 0; i < n; i++){
 		sx := r_plot.min.x + pw / 2;
-		if(n > 1) sx = r_plot.min.x + (i * (pw - 1)) / (n - 1);
+		if(n > 1){
+			if(d1 > d0)
+				sx = r_plot.min.x + ((ymd_to_days(ph[i].date) - d0) * (pw - 1)) / (d1 - d0);
+			else
+				sx = r_plot.min.x + (i * (pw - 1)) / (n - 1);
+		}
 		rpts[i] = Point(sx, val_to_y(ph[i].realistic_est, ymin, yspan));
 		lpts[i] = Point(sx, val_to_y(ph[i].range_low, ymin, yspan));
 		hpts[i] = Point(sx, val_to_y(ph[i].range_high, ymin, yspan));
@@ -1767,8 +1990,10 @@ draw_chart(img: ref Image, w, h: int)
 		opts[i] = Point(sx, val_to_y(ph[i].oneroof_est, ymin, yspan));
 	}
 
-	# Confidence band fill
+	# Confidence band fill (between AVM points only)
 	for(i = 0; i < n - 1; i++){
+		if(ph[i].status == "cv" || ph[i].status == "sale" || ph[i + 1].status == "cv" || ph[i + 1].status == "sale")
+			continue;
 		x0 := rpts[i].x; x1 := rpts[i + 1].x;
 		spanx := x1 - x0;
 		if(spanx <= 0) continue;
@@ -1782,26 +2007,38 @@ draw_chart(img: ref Image, w, h: int)
 
 	# Lines & dots
 	for(i = 0; i < n - 1; i++){
-		img.line(qpts[i], qpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_teal, (0, 0));
-		img.line(mpts[i], mpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_amber, (0, 0));
+		if(ph[i].qv_est > 0.0 && ph[i + 1].qv_est > 0.0)
+			img.line(qpts[i], qpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_teal, (0, 0));
+		if(ph[i].homes_est > 0.0 && ph[i + 1].homes_est > 0.0)
+			img.line(mpts[i], mpts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_amber, (0, 0));
 		if(ph[i].oneroof_est > 0.0 && ph[i + 1].oneroof_est > 0.0)
 			img.line(opts[i], opts[i + 1], Draw->Enddisc, Draw->Enddisc, 0, c_purple, (0, 0));
 		img.line(rpts[i], rpts[i + 1], Draw->Enddisc, Draw->Enddisc, 1, c_blue, (0, 0));
 	}
 	for(i = 0; i < n; i++){
-		if(n == 1)
-			img.draw(Rect((rpts[i].x - 14, hpts[i].y), (rpts[i].x + 14, lpts[i].y)), c_bandfil, nil, (0, 0));
-		img.fillellipse(qpts[i], 3, 3, c_teal, (0, 0));
-		img.fillellipse(mpts[i], 3, 3, c_amber, (0, 0));
-		if(ph[i].oneroof_est > 0.0)
-			img.fillellipse(opts[i], 3, 3, c_purple, (0, 0));
-		img.fillellipse(rpts[i], 4, 4, c_blue, (0, 0));
+		if(ph[i].status == "sale"){
+			img.fillellipse(rpts[i], 5, 5, c_green, (0, 0));
+			img.fillellipse(rpts[i], 2, 2, c_bg, (0, 0));
+		} else if(ph[i].status == "cv"){
+			img.fillellipse(rpts[i], 4, 4, c_cross, (0, 0));
+			img.fillellipse(rpts[i], 2, 2, c_bg, (0, 0));
+		} else {
+			if(n == 1)
+				img.draw(Rect((rpts[i].x - 14, hpts[i].y), (rpts[i].x + 14, lpts[i].y)), c_bandfil, nil, (0, 0));
+			if(ph[i].qv_est > 0.0)
+				img.fillellipse(qpts[i], 3, 3, c_teal, (0, 0));
+			if(ph[i].homes_est > 0.0)
+				img.fillellipse(mpts[i], 3, 3, c_amber, (0, 0));
+			if(ph[i].oneroof_est > 0.0)
+				img.fillellipse(opts[i], 3, 3, c_purple, (0, 0));
+			img.fillellipse(rpts[i], 4, 4, c_blue, (0, 0));
+		}
 	}
 
 	img.draw(Rect((r_plot.min.x, r_plot.max.y), (r_plot.max.x, r_plot.max.y + 1)), c_border, nil, (0, 0));
 
 	# X-axis dates
-	nxl := 5;
+	nxl := 6;
 	if(n < nxl) nxl = n;
 	last_x := -999;
 	for(k := 0; k < nxl; k++){
@@ -1823,10 +2060,20 @@ draw_chart(img: ref Image, w, h: int)
 		hp := rpts[hover_idx];
 		hr := ph[hover_idx];
 		img.draw(Rect((hp.x, r_plot.min.y), (hp.x + 1, r_plot.max.y)), c_cross, nil, (0, 0));
-		l1 := sys->sprint("%s  —  Realistic %s (%s - %s)", hr.date,
-			fmt_nzd(hr.realistic_est), fmt_short(hr.range_low), fmt_short(hr.range_high));
-		l2 := sys->sprint("QV %s  |  Homes %s  |  OneRoof %s",
-			fmt_short(hr.qv_est), fmt_short(hr.homes_est), fmt_short(hr.oneroof_est));
+		l1 := "";
+		l2 := "";
+		if(hr.status == "sale"){
+			l1 = sys->sprint("%s  —  Confirmed Sale %s", hr.date, fmt_nzd(hr.realistic_est));
+			l2 = "Source: Homes.co.nz / Council Sales History";
+		} else if(hr.status == "cv"){
+			l1 = sys->sprint("%s  —  Council Valuation (CV) %s", hr.date, fmt_nzd(hr.realistic_est));
+			l2 = "Source: Homes.co.nz / Council Rating Valuation";
+		} else {
+			l1 = sys->sprint("%s  —  Realistic %s (%s - %s)", hr.date,
+				fmt_nzd(hr.realistic_est), fmt_short(hr.range_low), fmt_short(hr.range_high));
+			l2 = sys->sprint("QV %s  |  Homes %s  |  OneRoof %s",
+				fmt_short(hr.qv_est), fmt_short(hr.homes_est), fmt_short(hr.oneroof_est));
+		}
 		tw := f_smbd.width(l1);
 		if(f_sm.width(l2) > tw) tw = f_sm.width(l2);
 		tw += 20;

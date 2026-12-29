@@ -24,7 +24,10 @@ WmFire: module
 
 MNT: con "/mnt/improv";
 FIRE_MNT: con "/mnt/fire";
+INFL_MNT: con "/mnt/inflation";
 ADDR_FILE: con "/tmp/improv.addr";
+INFL_ADDR_FILE: con "/tmp/inflation.addr";
+INFL_CACHE: con "/usr/inferno/lib/nz_inflation.tsv";
 DEF_ADDR: con "tcp!127.0.0.1!19900";
 FIRE_CONF: con "/usr/inferno/lib/fire.conf";
 DEF_FIRE_CONF: con "/lib/finance/fire.conf.example";
@@ -201,6 +204,14 @@ get_sheet_addr(): string
 
 connect_worker(force: int, donec: chan of (int, string))
 {
+	# Also mount /mnt/inflation if wm/inflation is running
+	iaddr := readfile(INFL_ADDR_FILE);
+	if(len iaddr > 0){
+		sys->unmount(nil, INFL_MNT);
+		(iok, ic) := sys->dial(iaddr, nil);
+		if(iok >= 0)
+			sys->mount(ic.dfd, nil, INFL_MNT, Sys->MREPL, nil);
+	}
 	if(!force && readfile(MNT + "/index") != nil){
 		donec <-= (1, nil);
 		return;
@@ -228,6 +239,40 @@ connect_worker(force: int, donec: chan of (int, string))
 	donec <-= (0, "open Improv, then click Connect");
 }
 
+read_live_cpi(): real
+{
+	# Non-blocking: read /mnt/inflation/rate_pct if connect_worker mounted it,
+	# otherwise fall back immediately to the local TSV cache.
+	s := readfile(INFL_MNT + "/rate_pct");
+	if(len s > 0){
+		v := real s;
+		if(v > 0.0)
+			return v;
+	}
+	# Fallback to local cache (/usr/inferno/lib/nz_inflation.tsv)
+	fd := sys->open(INFL_CACHE, Sys->OREAD);
+	if(fd == nil)
+		return 0.0;
+	buf := array[8192] of byte;
+	n := sys->read(fd, buf, len buf);
+	if(n <= 0)
+		return 0.0;
+	(nil, lines) := sys->tokenize(string buf[0:n], "\n\r");
+	last_v := 0.0;
+	for(; lines != nil; lines = tl lines){
+		ln := trim(hd lines);
+		if(len ln == 0 || ln[0] == '#')
+			continue;
+		(nf, fl) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			v := real trim(hd tl fl);
+			if(v > 0.0)
+				last_v = v;
+		}
+	}
+	return last_v;
+}
+
 start_connect(top: ref Tk->Toplevel, force: int, connc: chan of (int, string))
 {
 	if(connecting)
@@ -249,7 +294,7 @@ cmd(top: ref Tk->Toplevel, s: string): string
 sync_sliders(top: ref Tk->Toplevel)
 {
 	cmd(top, sys->sprint(".in.g.s set %d", int math->rint(cur_growth * 2.0)));
-	cmd(top, sys->sprint(".in.i.s set %d", int math->rint(cur_infl * 2.0)));
+	cmd(top, sys->sprint(".in.i.s set %d", int math->rint(cur_infl * 10.0)));
 	cmd(top, sys->sprint(".in.w.s set %d", int math->rint(cur_wr * 4.0)));
 	cmd(top, sys->sprint(".in.sp.s set %d", cur_spend / 5000));
 	cmd(top, ".in.g.v configure -text {" + fmt_pct(cur_growth) + "}");
@@ -298,6 +343,9 @@ refresh_outputs(top: ref Tk->Toplevel)
 	vtp := readfile("/mnt/vt/price");
 	if(vtp != nil && len vtp > 0 && vtp != "0.00")
 		st += "  |  VT: $" + vtp;
+	cpi := readfile(INFL_MNT + "/rate_pct");
+	if(cpi != nil && len cpi > 0 && real cpi > 0.0)
+		st += "  |  CPI: " + cpi + "%";
 
 	cmd(top, ".st configure -text {" + st + "} -fg #15803d");
 	cmd(top, ".out.rg.v configure -text {" + rg + "}");
@@ -374,7 +422,7 @@ run_sweep_spend(top: ref Tk->Toplevel)
 	saved := cur_spend;
 	txt := "Annual Spend   | 1st Batch (P1 / P2) | All Investments (P1 / P2)\n";
 	txt += "---------------+---------------------+------------------------------\n";
-	for(sp := 80000; sp <= 200000; sp += 15000){
+	for(sp := 80000; sp <= 200000; sp += 5000){
 		if(writefile(MNT + "/names/" + cfg_in_spend, string sp) < 0){
 			connected = 0;
 			refresh_outputs(top);
@@ -455,7 +503,8 @@ tkcfg := array[] of {
 	"label .hdr.t -text {FIRE Scenario Explorer} -bg #f8fafc -fg #09090b -font " + FONT_BIG,
 	"pack .hdr.t -side left -padx 8",
 	"button .hdr.conn -text {Connect} -bg #2563eb -fg #ffffff -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd connect}",
-	"pack .hdr.conn -side right -padx 6",
+	"button .hdr.cpi -text {Sync CPI} -bg #ffffff -fg #09090b -bd 1 -relief raised -font " + FONT_UI + " -padx 10 -pady 4 -command {send cmd sync_cpi}",
+	"pack .hdr.conn .hdr.cpi -side right -padx 6",
 	"pack .hdr -fill x",
 
 	"label .st -text {Connecting to /mnt/improv...} -anchor w -font " + FONT_UI + " -bg #f4f4f5 -fg #71717a -padx 10 -pady 5",
@@ -485,7 +534,7 @@ tkcfg := array[] of {
 
 	"frame .in.i -bg #ffffff",
 	"label .in.i.l -text {Inflation} -width 160 -anchor w -bg #ffffff -fg #09090b -font " + FONT_UI,
-	"scale .in.i.s -orient horizontal -from 2 -to 14 -showvalue 0 -length 300 -command {send cmd si}",
+	"scale .in.i.s -orient horizontal -from 0 -to 100 -showvalue 0 -length 300 -command {send cmd si}",
 	"label .in.i.v -text {3%} -width 100 -anchor e -bg #ffffff -fg #09090b -font " + FONT_UI,
 	"pack .in.i.l .in.i.s .in.i.v -side left -padx 8 -pady 4",
 	"pack .in.i -fill x",
@@ -601,6 +650,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		last_err = cerr;
 		if(connected){
 			load_from_sheet(top, 1);
+			cpi0 := read_live_cpi();
+			if(cpi0 > 0.0 && math->fabs(cpi0 - cur_infl) > 0.01){
+				cur_infl = cpi0;
+				orig_infl = cpi0;
+				writefile(MNT + "/names/" + cfg_in_infl, fmt_pct(cur_infl));
+				sync_sliders(top);
+				refresh_outputs(top);
+			}
 			if(!ev_watching){
 				ev_watching = 1;
 				spawn watch_sheet_events(sheet_evc);
@@ -630,6 +687,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				<-ack;
 			}
 			sys->unmount(nil, MNT);
+			sys->unmount(nil, INFL_MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
 			tkclient->wmctl(top, "exit");
@@ -648,6 +706,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				<-ack;
 			}
 			sys->unmount(nil, MNT);
+			sys->unmount(nil, INFL_MNT);
 			sys->unmount(nil, FIRE_MNT);
 			sys->sleep(50);
 		}
@@ -671,6 +730,16 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		case op {
 		"connect" =>
 			start_connect(top, 1, connc);
+		"sync_cpi" =>
+			cpi := read_live_cpi();
+			if(cpi > 0.0){
+				cur_infl = cpi;
+				sync_sliders(top);
+				if(connected){
+					writefile(MNT + "/names/" + cfg_in_infl, fmt_pct(cur_infl));
+					refresh_outputs(top);
+				}
+			}
 		"sg" =>
 			if(tl flds != nil){
 				nv := real (int hd tl flds) / 2.0;
@@ -678,19 +747,19 @@ init(ctxt: ref Draw->Context, argv: list of string)
 					cur_growth = nv;
 					cmd(top, ".in.g.v configure -text {" + fmt_pct(cur_growth) + "}");
 					if(connected){
-						writefile(MNT + "/names/stock_growth", fmt_pct(cur_growth));
+						writefile(MNT + "/names/" + cfg_in_growth, fmt_pct(cur_growth));
 						refresh_outputs(top);
 					}
 				}
 			}
 		"si" =>
 			if(tl flds != nil){
-				nv := real (int hd tl flds) / 2.0;
-				if(math->fabs(nv - cur_infl) > 0.01){
+				nv := real (int hd tl flds) / 10.0;
+				if(math->fabs(nv - cur_infl) > 0.05){
 					cur_infl = nv;
 					cmd(top, ".in.i.v configure -text {" + fmt_pct(cur_infl) + "}");
 					if(connected){
-						writefile(MNT + "/names/inflation", fmt_pct(cur_infl));
+						writefile(MNT + "/names/" + cfg_in_infl, fmt_pct(cur_infl));
 						refresh_outputs(top);
 					}
 				}
@@ -1000,6 +1069,9 @@ handle_fire_fsreq(nil: ref Styxserver, top: ref Tk->Toplevel, connc: chan of (in
 		if(fl != nil){ cur_growth = parse_pct(hd fl, cur_growth); apply_all(top); }
 	"inflation" =>
 		if(fl != nil){ cur_infl = parse_pct(hd fl, cur_infl); apply_all(top); }
+	"sync_cpi" =>
+		cpi := read_live_cpi();
+		if(cpi > 0.0){ cur_infl = cpi; apply_all(top); }
 	"wr" =>
 		if(fl != nil){ cur_wr = parse_pct(hd fl, cur_wr); apply_all(top); }
 	"preset" =>

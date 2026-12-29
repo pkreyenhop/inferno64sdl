@@ -27,8 +27,8 @@ run_wm() {
     RESTART_FLAG="$ROOT/tmp/restart"
     mkdir -p "$ROOT/tmp"
     while :; do
-        rm -f "$RESTART_FLAG"
-        if INFERNO_FULLSCREEN="$FS" "$EMU" -pimage=256m -r "$ROOT" "$@" /dis/wm/wm.dis; then
+        rm -f "$RESTART_FLAG" "$ROOT"/tmp/*.addr "$ROOT"/tmp/launcher.open
+        if INFERNO_FULLSCREEN="$FS" "$EMU" -pmain=128m -pheap=128m -pimage=256m -r "$ROOT" "$@" /dis/wm/wm.dis; then
             rc=0
         else
             rc=$?

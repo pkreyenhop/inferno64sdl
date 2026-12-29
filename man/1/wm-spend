@@ -16,7 +16,14 @@ CSV exports, classifies every transaction via JSON rules in
 (falling back to the generic ruleset in
 .BR /lib/spend_rules.json ),
 computes FIRE Annual/Monthly spend, Savings Rate, and per-category
-Last Month and Per Year totals, and exposes
+Last Month and Per Year totals across five sortable views
+.RB ( Categories ,
+.BR Monthly ,
+.BR "By Cat/Mo" ,
+.BR Yearly ,
+and
+.BR Transactions ,
+with clickable column headers and click-to-filter drill-down), and exposes
 .B /mnt/spend
 (loopback TCP
 .BR 19950\-19959 ,
@@ -52,7 +59,7 @@ Generic fallback classification rules (also templated at
 .B /usr/inferno/lib/spend_files.txt
 Remembered CSV file paths.
 .TP
-.B /mnt/spend/{annual_spend,monthly_spend,savings_rate,summary,categories,transactions,ctl,event}
+.B /mnt/spend/{annual_spend,monthly_spend,savings_rate,summary,categories,monthly,monthly_by_cat,yearly,transactions,ctl,event}
 Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/spend.b

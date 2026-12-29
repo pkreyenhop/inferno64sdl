@@ -69,7 +69,7 @@ fn cd {
 plumber -v /lib/plumbing >/chan/wmstdout >[2=1]
 wmrun wm/pinboard
 if {ftest -f /usr/inferno/lib/wmsession} {
-	run /usr/inferno/lib/wmsession
+	{run /usr/inferno/lib/wmsession} &
 } {
 	wmapp /Apps/!Acme
 	wmapp /Apps/!Shell

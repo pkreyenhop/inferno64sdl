@@ -138,8 +138,11 @@ FetchMsg: adt {
 
 RANGES := array[] of {
 	RangeSpec("1D",  "Day",      "1d",  "5m"),
+	RangeSpec("1W",  "Week",     "5d",  "15m"),
 	RangeSpec("1M",  "Month",    "1mo", "1d"),
 	RangeSpec("3M",  "Quarter",  "3mo", "1d"),
+	RangeSpec("6M",  "6 Month",  "6mo", "1d"),
+	RangeSpec("YTD", "YTD",      "ytd", "1d"),
 	RangeSpec("1Y",  "Year",     "1y",  "1d"),
 	RangeSpec("2Y",  "2 Year",   "2y",  "1wk"),
 	RangeSpec("5Y",  "5 Year",   "5y",  "1wk"),
@@ -741,7 +744,7 @@ handle_key(win: ref Window, c: int)
 	'r' or 'R' =>
 		start_fetch(cur_range);
 		redraw(win);
-	'1' to '8' =>
+	'1' to '9' =>
 		idx := c - '1';
 		if(idx >= 0 && idx < len RANGES){
 			start_fetch(idx);
@@ -776,9 +779,9 @@ fmt_ts(ts, gmtoff, ridx: int): string
 	tm := daytime->gmt(ts + gmtoff);
 	if(ridx == 0)
 		return sys->sprint("%02d:%02d", tm.hour, tm.min);
-	if(ridx <= 3)
+	if(ridx <= 6)
 		return sys->sprint("%s %02d", SHORT_MONS[tm.mon], tm.mday);
-	if(ridx == 4)
+	if(ridx == 7)
 		return sys->sprint("%s %02d", SHORT_MONS[tm.mon], (tm.year + 1900) % 100);
 	return sys->sprint("%04d", tm.year + 1900);
 }
@@ -786,7 +789,7 @@ fmt_ts(ts, gmtoff, ridx: int): string
 fmt_ts_full(ts, gmtoff, ridx: int): string
 {
 	tm := daytime->gmt(ts + gmtoff);
-	if(ridx == 0)
+	if(ridx <= 1)
 		return sys->sprint("%s %02d, %02d:%02d EST", SHORT_MONS[tm.mon], tm.mday, tm.hour, tm.min);
 	return sys->sprint("%s %02d, %04d", SHORT_MONS[tm.mon], tm.mday, tm.year + 1900);
 }
@@ -1460,8 +1463,8 @@ start_vtfs(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsR
 
 run_selftest()
 {
-	if(len RANGES != 8){
-		sys->fprint(sys->fildes(2), "FAIL: expected 8 ranges\n");
+	if(len RANGES != 11){
+		sys->fprint(sys->fildes(2), "FAIL: expected 11 ranges\n");
 		raise "fail:test";
 	}
 	u0 := range_url(0);

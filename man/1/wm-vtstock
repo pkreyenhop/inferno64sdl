@@ -15,7 +15,7 @@ displays an interactive ETF or stock price chart (defaulting to
 Vanguard Total World Stock ETF, or any ticker configured in
 .B /usr/inferno/lib/ticker.conf
 or passed on the command line) across
-.BR 1D / 1M / 3M / 1Y / 2Y / 5Y / 10Y / All
+.BR 1D / 1W / 1M / 3M / 6M / YTD / 1Y / 2Y / 5Y / 10Y / All
 timeframes using native HTTPS
 .RI ( httpget (2)),
 fetches live ECB

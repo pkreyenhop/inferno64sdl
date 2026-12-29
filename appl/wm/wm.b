@@ -723,9 +723,13 @@ savesession()
 	if(fd == nil)
 		return;
 	out := "# Saved Inferno desktop session\n";
+	cnt := 0;
 	for(l := ordered; l != nil; l = tl l){
 		ai := hd l;
 		out += sys->sprint("wmrestore '%s' %s\n", r2s(ai.r), ai.cmd);
+		cnt++;
+		if(cnt % 3 == 0 && tl l != nil)
+			out += "sleep 1\n";
 	}
 	b := array of byte out;
 	sys->write(fd, b, len b);

@@ -16,7 +16,11 @@ computes a weighted realistic sale estimate
 with per-property condition adjustments
 .RB ( adj_pct ,
 .BR adj_fixed ),
-plots longitudinal history with confidence bands, and serves
+plots time-proportional longitudinal history (automatically pulling ~20 years of
+historical Council Valuations and Confirmed Sales from Homes.co.nz alongside live
+3-portal AVMs with confidence bands and
+.BR 1Y / 2Y / 5Y / 10Y / 20Y / All
+range views), and serves
 .B /mnt/property
 (loopback TCP
 .BR 19940\-19949 ,

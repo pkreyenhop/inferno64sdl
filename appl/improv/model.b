@@ -435,7 +435,8 @@ commit_cell_raw(b: ref Book, sidx, r, c: int, text: string)
 	}else{
 		(nok, num) := parse_numeric_str(t);
 		if(nok){
-			cell.vtype = "float";
+			if(cell.vtype != "percentage")
+				cell.vtype = "float";
 			cell.raw_num = num;
 		}else{
 			cell.vtype = "string";
