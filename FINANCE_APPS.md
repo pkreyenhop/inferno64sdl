@@ -1,6 +1,6 @@
 # Building 9P/Styx Finance Apps in `inferno64sdl`
 
-This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/improv`, `wm/vtstock`, `wm/inflation`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
+This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/improv`, `wm/currency`, `wm/vtstock`, `wm/inflation`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
 
 ---
 
@@ -24,13 +24,15 @@ Each Finance app is a self-contained Limbo GUI app that:
 | **Spending** | `appl/wm/spend.b` | `/mnt/spend` | `/tmp/spend.addr` | `19950–19959` | `/usr/inferno/lib/spend_rules.json` (fallback `/lib/spend_rules.json`), `/usr/inferno/lib/spend_files.txt` |
 | *(Charon)* | `appl/charon/` | `/mnt/charon` | `/tmp/charon.addr` | `19960–19969` | Browser 9P control |
 | **NZ Inflation** | `appl/wm/inflation.b` | `/mnt/inflation` | `/tmp/inflation.addr` | `19970–19979` | `/usr/inferno/lib/nz_inflation.tsv` (live OECD / Stats NZ quarterly CPI YoY) |
-| *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19980–19989` | `/usr/inferno/lib/<app>.tsv` |
+| **Currency** | `appl/wm/currency.b` | `/mnt/currency` | `/tmp/currency.addr` | `19980–19989` | `/usr/inferno/lib/currency.conf`, `/usr/inferno/lib/fx_rates.tsv` (live ECB daily FX) |
+| *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19990–19999` | `/usr/inferno/lib/<app>.tsv` |
 
-> **Single source of truth for market/FX data:** `wm/vtstock` is the market-data daemon—it fetches live `VT` quotes and ECB `NZD → USD/EUR/GBP/CHF` rates, exposes `/mnt/vt/price` and `/mnt/vt/rates`, and caches FX rates to `/usr/inferno/lib/fx_rates.tsv`. Other apps (like `wm/networth`) read `/mnt/vt/rates` over 9P and fall back to `/usr/inferno/lib/fx_rates.tsv` when `wm/vtstock` is closed.
+> **Single source of truth for FX & market data:** `wm/currency` is the configurable FX daemon—by default it tracks live and historical ECB `NZD → AUD/USD/EUR/CHF/GBP` rates (configurable via `/usr/inferno/lib/currency.conf`), exposes `/mnt/currency/{rates,summary,history,ctl,event}`, and caches rates to `/usr/inferno/lib/fx_rates.tsv`. `wm/networth` and `wm/improv` prefer `/mnt/currency/rates` over 9P and fall back to `/mnt/vt/rates` or `/usr/inferno/lib/fx_rates.tsv` when `wm/currency` is closed.
 
 ### Cross-App 9P Data Flows
 
-- **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and ECB `NZD → USD/EUR/GBP/CHF` FX rates (`/mnt/vt/rates`, cached in `/usr/inferno/lib/fx_rates.tsv`).
+- **`wm/currency` (`/mnt/currency`) → `wm/networth`, `wm/improv`**: Live configurable ECB FX rates (`/mnt/currency/rates`, default `NZD → AUD/USD/EUR/CHF/GBP`, cached in `/usr/inferno/lib/fx_rates.tsv`).
+- **`wm/vtstock` (`/mnt/vt`) → `wm/networth`, `wm/fire`**: Live `VT` price (`/mnt/vt/price`) and fallback ECB FX rates (`/mnt/vt/rates`).
 - **`wm/inflation` (`/mnt/inflation`) ↔ `wm/improv` (`/mnt/improv`)**: Live official quarterly NZ CPI annual (% YoY) inflation from OECD / Stats NZ (`/mnt/inflation/summary`, cached in `/usr/inferno/lib/nz_inflation.tsv`); pushes the latest decimal rate directly to `/mnt/improv/names/inflation` and is pulled by Improv's **Sync 9P** via `inflation	rate	*	inflation` in `/usr/inferno/lib/improv_sync.tsv`.
 - **`wm/property` (`/mnt/property`) → `wm/networth`, `wm/improv`**: Live 3-portal (`QV` + `Homes.co.nz` + `OneRoof`, weighted `0.40/0.35/0.25`) realistic sale estimates (`/mnt/property/summary`) synced into the `Home` and `Investment Property` rows of Net Worth and into any cell mapped in `/usr/inferno/lib/improv_sync.tsv`.
 - **`wm/networth` (`/mnt/networth`) → `wm/improv`**: Syncs configured accounts (`/usr/inferno/lib/networth_accounts.tsv`, with `/usr/inferno/lib/networth.tsv` cache fallback) into workbook cells defined in `/usr/inferno/lib/improv_sync.tsv` automatically on `wm/improv` startup or via the **Sync 9P** toolbar button.
@@ -48,6 +50,7 @@ All personal finance data and mappings live in `/usr/inferno/lib/` (excluded fro
 - `/lib/finance/improv_sync.tsv.example` → `/usr/inferno/lib/improv_sync.tsv` (9P source/field → workbook sheet/cell or named range)
 - `/lib/finance/fire.conf.example` → `/usr/inferno/lib/fire.conf` (FIRE slider inputs & output cell paths)
 - `/lib/finance/ticker.conf.example` → `/usr/inferno/lib/ticker.conf` (ETF/stock ticker symbol & name)
+- `/lib/finance/currency.conf.example` → `/usr/inferno/lib/currency.conf` (base & target currencies for `wm/currency`)
 
 ---
 

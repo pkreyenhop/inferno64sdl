@@ -949,6 +949,26 @@ collect_inflation_tsv_fallback(path: string, acc: list of ref SyncKV): (int, lis
 	return (0, acc);
 }
 
+collect_currency_rates(txt: string, acc: list of ref SyncKV): (int, list of ref SyncKV)
+{
+	got := 0;
+	(nil, lines) := sys->tokenize(txt, "\n\r");
+	for(; lines != nil; lines = tl lines){
+		ln := M->trim(hd lines);
+		if(len ln == 0 || ln[0] == '#') continue;
+		(nf, flds) := sys->tokenize(ln, "\t");
+		if(nf >= 2){
+			k := M->tolower(M->trim(hd flds));
+			v := M->trim(hd tl flds);
+			if(v != "" && real v > 0.0){
+				acc = ref SyncKV("currency", k, v) :: acc;
+				got = 1;
+			}
+		}
+	}
+	return (got, acc);
+}
+
 sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 {
 	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
@@ -997,6 +1017,17 @@ sync_9p_worker(delay_ms: int, outc: chan of ref Sync9pMsg)
 	}
 	if(!have_inf)
 		(have_inf, items) = collect_inflation_tsv_fallback("/usr/inferno/lib/nz_inflation.tsv", items);
+
+	have_fx := 0;
+	fxaddr := M->trim(read_small_file("/tmp/currency.addr"));
+	if(fxaddr != ""){
+		sys->unmount(nil, "/mnt/currency");
+		(ok4, c4) := sys->dial(fxaddr, nil);
+		if(ok4 >= 0 && sys->mount(c4.dfd, nil, "/mnt/currency", Sys->MREPL, nil) >= 0)
+			(have_fx, items) = collect_currency_rates(read_small_file("/mnt/currency/rates"), items);
+	}
+	if(!have_fx)
+		(have_fx, items) = collect_currency_rates(read_small_file("/usr/inferno/lib/fx_rates.tsv"), items);
 
 	outc <-= ref Sync9pMsg(items);
 }

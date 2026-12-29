@@ -1,0 +1,5 @@
+# Currency Exchange Tracker configuration
+# Copy to /usr/inferno/lib/currency.conf to customize base and target currencies.
+# UKP is accepted as an alias for GBP (ISO 4217).
+base=NZD
+targets=AUD,USD,EUR,CHF,GBP

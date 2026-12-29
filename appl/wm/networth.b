@@ -8,8 +8,8 @@ implement WmNetWorth;
 #   (customizable via /usr/inferno/lib/networth_accounts.tsv)
 #   Property:             Investment Property, Home
 #
-# Milestones (live ECB FX rates via Frankfurter API):
-#   1M NZD, 1M USD, 1M EUR, 2M NZD, 1M CHF, 1M GBP
+# Milestones (live ECB FX rates via /mnt/currency):
+#   1M NZD, 1M AUD, 1M USD, 1M EUR, 2M NZD, 1M CHF, 1M GBP
 #
 # Plan 9 / 9P Filesystem mounted at /mnt/networth (and tcp!127.0.0.1!19920..19939 via /tmp/networth.addr):
 #   /mnt/networth/total         Current total net worth (NZD)
@@ -63,9 +63,9 @@ MOUNT_PT:      con "/mnt/networth";
 
 # Layout constants
 HERO_H: con 72;
-MID_H:  con 218;
+MID_H:  con 236;
 STAT_H: con 28;
-NMILESTONES: con 6;
+NMILESTONES: con 7;
 
 # Palette (Neutral Modern Light)
 C_BG:       con int 16rffffffff;
@@ -112,6 +112,7 @@ Snapshot: adt {
 };
 
 FxRates: adt {
+	aud: real;		# 1 NZD in AUD
 	usd: real;		# 1 NZD in USD
 	eur: real;		# 1 NZD in EUR
 	gbp: real;		# 1 NZD in GBP
@@ -122,6 +123,7 @@ FxRates: adt {
 
 FxSyncMsg: adt {
 	fx: ref FxRates;
+	fx_src: string;
 	vt_price: string;
 	prop_home: real;
 	prop_rental: real;
@@ -208,7 +210,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		raise "fail:load";
 	}
 
-	rates = ref FxRates(0.58, 0.53, 0.45, 0.50, "default", 0);
+	rates = ref FxRates(0.90, 0.58, 0.53, 0.45, 0.50, "default", 0);
 	snaps = array[0] of ref Snapshot;
 	load_accounts_cfg();
 
@@ -427,15 +429,19 @@ milestone_nzd(idx: int): (string, real)
 	case idx {
 	0 => return ("1M NZD", 1000000.0);
 	1 =>
+		r := rates.aud;
+		if(r <= 0.0) r = 0.90;
+		return ("1M AUD", 1000000.0 / r);
+	2 =>
 		r := rates.usd;
 		if(r <= 0.0) r = 0.58;
 		return ("1M USD", 1000000.0 / r);
-	2 =>
+	3 =>
 		r := rates.eur;
 		if(r <= 0.0) r = 0.53;
 		return ("1M EUR", 1000000.0 / r);
-	3 => return ("2M NZD", 2000000.0);
-	4 =>
+	4 => return ("2M NZD", 2000000.0);
+	5 =>
 		r := rates.chf;
 		if(r <= 0.0) r = 0.50;
 		return ("1M CHF", 1000000.0 / r);
@@ -646,6 +652,7 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 	ib := bufio->open(path, Bufio->OREAD);
 	if(ib == nil)
 		return nil;
+	aud := 0.0;
 	usd := 0.0;
 	eur := 0.0;
 	gbp := 0.0;
@@ -665,6 +672,7 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 			continue;
 		}
 		case k {
+		"AUD" => aud = real v;
 		"USD" => usd = real v;
 		"EUR" => eur = real v;
 		"GBP" => gbp = real v;
@@ -674,9 +682,11 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 	ib.close();
 	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0)
 		return nil;
+	if(aud <= 0.0)
+		aud = 0.90;
 	if(chf <= 0.0)
 		chf = 0.50;
-	return ref FxRates(usd, eur, gbp, chf, dt, is_live);
+	return ref FxRates(aud, usd, eur, gbp, chf, dt, is_live);
 }
 
 save_fx_cache(fx: ref FxRates)
@@ -686,6 +696,7 @@ save_fx_cache(fx: ref FxRates)
 		return;
 	out := sys->sprint("# base=NZD date=%s\n", fx.date);
 	out += "NZD\t1.00000\n";
+	out += sys->sprint("AUD\t%.5f\n", fx.aud);
 	out += sys->sprint("USD\t%.5f\n", fx.usd);
 	out += sys->sprint("EUR\t%.5f\n", fx.eur);
 	out += sys->sprint("GBP\t%.5f\n", fx.gbp);
@@ -722,7 +733,23 @@ sync_fx_worker(delay_ms: int)
 	sys->pctl(Sys->FORKFD | Sys->FORKNS, nil);
 	if(delay_ms > 0)
 		sys->sleep(delay_ms);
-	# 1. Mount /mnt/vt from /tmp/vt.addr if not mounted in our private namespace
+	# 1. Prefer dedicated Currency daemon (/mnt/currency/rates via /tmp/currency.addr)
+	fx_src := "";
+	live: ref FxRates;
+	if(read_9p_line("/mnt/currency/rates") == ""){
+		caddr := read_9p_line("/tmp/currency.addr");
+		if(caddr != ""){
+			sys->unmount(nil, "/mnt/currency");
+			(cok, cc) := sys->dial(caddr, nil);
+			if(cok >= 0)
+				sys->mount(cc.dfd, nil, "/mnt/currency", Sys->MREPL, nil);
+		}
+	}
+	live = parse_rates_file("/mnt/currency/rates", 1);
+	if(live != nil)
+		fx_src = "/mnt/currency";
+
+	# 2. Mount /mnt/vt from /tmp/vt.addr for VT price (and FX fallback)
 	if(read_9p_line("/mnt/vt/rates") == ""){
 		addr := read_9p_line("/tmp/vt.addr");
 		if(addr != ""){
@@ -735,9 +762,13 @@ sync_fx_worker(delay_ms: int)
 	vtp := read_9p_line("/mnt/vt/price");
 	if(vtp == "0.00")
 		vtp = "";
-	live := parse_rates_file("/mnt/vt/rates", 1);
+	if(live == nil){
+		live = parse_rates_file("/mnt/vt/rates", 1);
+		if(live != nil)
+			fx_src = "/mnt/vt";
+	}
 
-	# 2. Mount /mnt/property from /tmp/property.addr if not mounted in our private namespace
+	# 3. Mount /mnt/property from /tmp/property.addr if not mounted in our private namespace
 	if(read_9p_line("/mnt/property/total") == ""){
 		paddr := read_9p_line("/tmp/property.addr");
 		if(paddr != ""){
@@ -749,7 +780,7 @@ sync_fx_worker(delay_ms: int)
 	}
 	(phome, prent, pok2) := parse_property_summary("/mnt/property/summary");
 
-	fxsyncc <-= ref FxSyncMsg(live, vtp, phome, prent, pok2);
+	fxsyncc <-= ref FxSyncMsg(live, fx_src, vtp, phome, prent, pok2);
 }
 
 apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
@@ -778,7 +809,9 @@ apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
 	if(msg.fx != nil){
 		rates = msg.fx;
 		save_fx_cache(rates);
-		status_msg = sys->sprint("9P: /mnt/networth <- /mnt/vt (%s)%s", rates.date, psuf);
+		src := msg.fx_src;
+		if(src == "") src = "/mnt/currency";
+		status_msg = sys->sprint("9P: /mnt/networth <- %s (%s)%s", src, rates.date, psuf);
 		emit_event(srv, "rates\n");
 		return;
 	}
@@ -845,6 +878,7 @@ render_file(q: int): string
 	QSUMMARY =>
 		out := sys->sprint("date\t%s\n", s.date);
 		out += sys->sprint("total_nzd\t%.0f\n", tot);
+		out += sys->sprint("total_aud\t%.0f\n", tot * rates.aud);
 		out += sys->sprint("total_usd\t%.0f\n", tot * rates.usd);
 		out += sys->sprint("total_eur\t%.0f\n", tot * rates.eur);
 		out += sys->sprint("total_gbp\t%.0f\n", tot * rates.gbp);
@@ -887,6 +921,7 @@ render_file(q: int): string
 	QRATES =>
 		out := sys->sprint("# base=NZD date=%s\n", rates.date);
 		out += "NZD\t1.00000\n";
+		out += sys->sprint("AUD\t%.5f\n", rates.aud);
 		out += sys->sprint("USD\t%.5f\n", rates.usd);
 		out += sys->sprint("EUR\t%.5f\n", rates.eur);
 		out += sys->sprint("GBP\t%.5f\n", rates.gbp);
@@ -1643,7 +1678,8 @@ draw_hero(img: ref Image, w: int)
 	}
 
 	# Multi-currency equivalents line
-	eq := sys->sprint("USD $%.0fK   |   EUR %.0fK   |   CHF %.0fK   |   GBP %.0fK   (as of %s)",
+	eq := sys->sprint("AUD $%.0fK  |  USD $%.0fK  |  EUR %.0fK  |  CHF %.0fK  |  GBP %.0fK  (%s)",
+		(tot * rates.aud) / 1000.0,
 		(tot * rates.usd) / 1000.0,
 		(tot * rates.eur) / 1000.0,
 		(tot * rates.chf) / 1000.0,
@@ -1739,13 +1775,13 @@ draw_milestones_card(img: ref Image, r: Rect)
 	img.draw(r, c_cardbg, nil, (0, 0));
 	img.border(r, 1, c_border, (0, 0));
 
-	img.text((r.min.x + 12, r.min.y + 8), c_ink, (0, 0), f_uibd, "Milestones (NZD / USD / EUR / CHF / GBP)");
+	img.text((r.min.x + 12, r.min.y + 8), c_ink, (0, 0), f_uibd, "Milestones (NZD / AUD / USD / EUR / CHF / GBP)");
 
 	tot := snap_total(active_snap());
 	bx := r.min.x + 12;
 	bw := r.dx() - 24;
 	y := r.min.y + 30;
-	step := 28;
+	step := 26;
 
 	for(i := 0; i < NMILESTONES; i++){
 		(mname, mtgt) := milestone_nzd(i);
@@ -1873,9 +1909,11 @@ draw_chart(img: ref Image, w, h: int)
 		}
 	}
 
-	# Dashed milestone horizontal lines on chart
-	mcols := array[] of { c_teal, c_blue, c_purple, c_green, c_red, c_amber };
+	# Dashed milestone horizontal lines on chart (skip 2M NZD — too close to 1M EUR)
+	mcols := array[] of { c_teal, c_green, c_blue, c_purple, c_green, c_red, c_amber };
 	for(m := 0; m < NMILESTONES; m++){
+		if(m == 4)
+			continue;
 		(mname, mtgt) := milestone_nzd(m);
 		if(mtgt < ymin || mtgt > ymax)
 			continue;
@@ -2052,7 +2090,7 @@ draw_statusbar(img: ref Image, w, h: int)
 
 run_selftest()
 {
-	rates = ref FxRates(0.50, 0.40, 0.40, 0.50, "test", 0);
+	rates = ref FxRates(0.80, 0.50, 0.40, 0.40, 0.50, "test", 0);
 	s := ref Snapshot("2026-12-01", 100000.0, 200000.0, 50000.0, 450000.0, 500000.0, 700000.0);
 	snaps = array[] of { s };
 
@@ -2064,10 +2102,11 @@ run_selftest()
 		raise "fail:test";
 	}
 	(m1, t1) := milestone_nzd(1);
-	(m3, t3) := milestone_nzd(3);
+	(m2, t2) := milestone_nzd(2);
 	(m4, t4) := milestone_nzd(4);
-	if(m1 != "1M USD" || t1 != 2000000.0 || m3 != "2M NZD" || t3 != 2000000.0 || m4 != "1M CHF" || t4 != 2000000.0){
-		sys->fprint(sys->fildes(2), "FAIL: milestones got %s=%.0f %s=%.0f %s=%.0f\n", m1, t1, m3, t3, m4, t4);
+	(m5, t5) := milestone_nzd(5);
+	if(m1 != "1M AUD" || t1 != 1250000.0 || m2 != "1M USD" || t2 != 2000000.0 || m4 != "2M NZD" || t4 != 2000000.0 || m5 != "1M CHF" || t5 != 2000000.0){
+		sys->fprint(sys->fildes(2), "FAIL: milestones got %s=%.0f %s=%.0f %s=%.0f %s=%.0f\n", m1, t1, m2, t2, m4, t4, m5, t5);
 		raise "fail:test";
 	}
 	# Verify TSV round-trip

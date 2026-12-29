@@ -10,8 +10,9 @@ networth \- Net Worth tracker with multi-currency milestones and 9P sync
 .I Networth
 tracks six asset components in
 .BR /usr/inferno/lib/networth.tsv ,
-visualizes Investments vs. Property history, and computes six milestones:
+visualizes Investments vs. Property history, and computes seven milestones:
 .BR "1M NZD" ,
+.BR "1M AUD" ,
 .BR "1M USD" ,
 .BR "1M EUR" ,
 .BR "2M NZD" ,
@@ -19,8 +20,10 @@ visualizes Investments vs. Property history, and computes six milestones:
 and
 .BR "1M GBP" .
 It syncs live FX rates from
-.IR wm-vtstock (1)
-.RB ( /mnt/vt/rates )
+.IR wm-currency (1)
+.RB ( /mnt/currency/rates ,
+falling back to
+.BR /mnt/vt/rates )
 and live property valuations from
 .IR wm-property (1)
 .RB ( /mnt/property/summary ),

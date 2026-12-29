@@ -359,6 +359,8 @@ wm-property wm-property
 wm-redactle wm-redactle
 wm-reddit wm-reddit
 wm-improv wm-improv
+wm-currency wm-currency
+currency wm-currency
 wm-inflation wm-inflation
 inflation wm-inflation
 wm-launcher wm-launcher

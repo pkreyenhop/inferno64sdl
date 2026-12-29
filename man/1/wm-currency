@@ -1,0 +1,120 @@
+.TH WM-CURRENCY 1
+.SH NAME
+currency \- configurable FX exchange rate tracker and 9P/Styx daemon
+.SH SYNOPSIS
+.B wm/currency
+[
+.B -t
+] [
+.I BASE
+[
+.I T1,T2,...
+] ]
+.SH DESCRIPTION
+.I Currency
+is a graphical Limbo application that tracks live and historical European Central Bank
+(ECB) exchange rates via the Frankfurter API
+.RB ( api.frankfurter.dev ),
+displays clickable currency pair cards with inverse rates and period percentage changes,
+plots interactive historical charts
+.RB ( 1M / 3M / 6M / 1Y / 2Y / 5Y ),
+caches latest rates to
+.BR /usr/inferno/lib/fx_rates.tsv ,
+and feeds sibling Finance applications
+.RI ( wm-networth (1),
+.IR wm-improv (1))
+over 9P/Styx at
+.BR /mnt/currency .
+.PP
+By default it tracks
+.B NZD
+against
+.BR AUD ,
+.BR USD ,
+.BR EUR ,
+.BR CHF ,
+and
+.B GBP
+.RB ( UKP
+is accepted as an alias for
+.BR GBP ).
+.PP
+Options:
+.TP
+.B -t
+Run the built-in CLI self-test (currency alias normalization, JSON series parsing, and sorting).
+.SH CONFIGURATION
+Configure default base and target currencies in
+.B /usr/inferno/lib/currency.conf
+(copy from
+.BR /lib/finance/currency.conf.example ):
+.EX
+base=NZD
+targets=AUD,USD,EUR,CHF,GBP
+.EE
+Passing
+.I BASE
+and optional comma-separated targets on the command line overrides
+.BR currency.conf .
+.SH CONTROLS
+.TP
+.B 1 \(en 6 / Click card
+Select a target currency pair for the historical chart.
+.TP
+.B R / Refresh
+Fetch the latest 5-year daily ECB series.
+.TP
+.B Q
+Cleanly unmount
+.B /mnt/currency
+and exit.
+.SH FILES
+.TF /usr/inferno/lib/currency.conf
+.TP
+.B /usr/inferno/lib/currency.conf
+Personal base and target currency configuration (template:
+.BR /lib/finance/currency.conf.example ).
+.TP
+.B /usr/inferno/lib/fx_rates.tsv
+Persistent FX rate cache shared across Finance apps.
+.TP
+.B /mnt/currency/rates
+TSV of current rates per 1 unit of base currency.
+.TP
+.B /mnt/currency/summary
+Key-value TSV of base, date, targets, direct rates
+.RB ( rate_\fIccy\fP ),
+and inverse rates
+.RB ( inv_\fIccy\fP ).
+.TP
+.B /mnt/currency/history
+Chronological daily TSV for the currently selected currency pair.
+.TP
+.B /mnt/currency/base
+Current base currency code.
+.TP
+.B /mnt/currency/targets
+Comma-separated target currency codes.
+.TP
+.B /mnt/currency/ctl
+Write
+.BR refresh ,
+.BR "base \fICCY\fP" ,
+.BR "targets \fIC1,C2,...\fP" ,
+or
+.BR "select \fICCY\fP" .
+.TP
+.B /mnt/currency/event
+Blocking change-notification stream
+.RB ( rates ).
+.TP
+.B /tmp/currency.addr
+Loopback TCP 9P address
+.RB ( tcp!127.0.0.1!19980 \(en 19989 ).
+.SH SOURCE
+.B /appl/wm/currency.b
+.SH SEE ALSO
+.IR wm-networth (1),
+.IR wm-improv (1),
+.IR wm-vtstock (1),
+.IR wm-inflation (1)

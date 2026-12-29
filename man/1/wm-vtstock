@@ -21,7 +21,7 @@ timeframes using native HTTPS
 fetches live ECB
 .B NZD
 to
-.BR USD / EUR / GBP / CHF
+.BR AUD / USD / EUR / GBP / CHF
 exchange rates, caches them to
 .BR /usr/inferno/lib/fx_rates.tsv ,
 and serves them over 9P/Styx at
@@ -43,7 +43,7 @@ The default ticker symbol and display name can be configured in
 ticker=VT
 name=Vanguard Total World Stock ETF
 base_currency=NZD
-fx_targets=USD,EUR,GBP,CHF
+fx_targets=AUD,USD,EUR,GBP,CHF
 .EE
 Passing a
 .I TICKER

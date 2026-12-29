@@ -62,6 +62,7 @@ QROOT, QPRICE, QSUMMARY, QHISTORY, QRATES, QCTL, QEVENT: con iota;
 VT_FS_NAMES := array[] of { "", "price", "summary", "history", "rates", "ctl", "event" };
 
 FxRates: adt {
+	aud: real;	# 1 NZD in AUD
 	usd: real;	# 1 NZD in USD
 	eur: real;	# 1 NZD in EUR
 	gbp: real;	# 1 NZD in GBP
@@ -430,7 +431,7 @@ fetch_worker(seq, idx: int)
 
 fetch_fx_rates(): ref FxRates
 {
-	url := "https://api.frankfurter.app/latest?from=NZD&to=USD,EUR,GBP,CHF";
+	url := "https://api.frankfurter.dev/v1/latest?base=NZD&symbols=AUD,USD,EUR,GBP,CHF";
 	tmp_counter++;
 	path := sys->sprint("/tmp/wmvt_fx_%d_%d.json", sys->pctl(0, nil), tmp_counter);
 	(nil, err) := httpget->get_file(url, path, nil, 65536);
@@ -451,6 +452,9 @@ fetch_fx_rates(): ref FxRates
 	rv := jv.get("rates");
 	if(rv == nil)
 		return nil;
+	aud := jreal(rv, "AUD");
+	if(aud <= 0.0)
+		aud = 0.90;
 	usd := jreal(rv, "USD");
 	eur := jreal(rv, "EUR");
 	gbp := jreal(rv, "GBP");
@@ -464,13 +468,14 @@ fetch_fx_rates(): ref FxRates
 	}
 	if(usd <= 0.0 || eur <= 0.0 || gbp <= 0.0)
 		return nil;
-	return ref FxRates(usd, eur, gbp, chf, dt, 1);
+	return ref FxRates(aud, usd, eur, gbp, chf, dt, 1);
 }
 
 format_rates_tsv(fx: ref FxRates): string
 {
 	out := sys->sprint("# base=NZD date=%s\n", fx.date);
 	out += "NZD\t1.00000\n";
+	out += sys->sprint("AUD\t%.5f\n", fx.aud);
 	out += sys->sprint("USD\t%.5f\n", fx.usd);
 	out += sys->sprint("EUR\t%.5f\n", fx.eur);
 	out += sys->sprint("GBP\t%.5f\n", fx.gbp);
@@ -489,7 +494,7 @@ save_fx_cache(fx: ref FxRates)
 
 load_fx_cache(): ref FxRates
 {
-	fx := ref FxRates(0.58, 0.53, 0.45, 0.50, "default", 0);
+	fx := ref FxRates(0.90, 0.58, 0.53, 0.45, 0.50, "default", 0);
 	ib := bufio->open(FX_CACHE, Bufio->OREAD);
 	if(ib == nil)
 		return fx;
@@ -507,6 +512,7 @@ load_fx_cache(): ref FxRates
 			continue;
 		}
 		case k {
+		"AUD" => fx.aud = real v;
 		"USD" => fx.usd = real v;
 		"EUR" => fx.eur = real v;
 		"GBP" => fx.gbp = real v;
