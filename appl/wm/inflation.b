@@ -662,8 +662,26 @@ nav_loop(navc: chan of ref Navop)
 
 styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
 {
-	while((gm := <-tchan) != nil)
-		reqc <-= ref FsReq(srv, gm);
+	while((gm := <-tchan) != nil){
+		pick m := gm {
+		Readerror =>
+			return;
+		Read =>
+			if(fs_closing){
+				srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
+				continue;
+			}
+			reqc <-= ref FsReq(srv, gm);
+		Write =>
+			if(fs_closing){
+				srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
+				continue;
+			}
+			reqc <-= ref FsReq(srv, gm);
+		* =>
+			srv.default(gm);
+		}
+	}
 }
 
 mount_local(fd: ref Sys->FD, mountpt: string)

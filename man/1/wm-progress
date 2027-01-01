@@ -1,0 +1,145 @@
+.TH WM-PROGRESS 1
+.SH NAME
+progress \- financial progress aggregator, real-return analyzer, and Markdown report generator
+.SH SYNOPSIS
+.B wm/progress
+[
+.B -t
+|
+.B -o
+[
+.I path.md
+] ]
+.SH DESCRIPTION
+.I Progress
+is a graphical and CLI Limbo application that aggregates live data from all eight
+Finance 9P/Styx peers
+.RB ( /mnt/networth ,
+.BR /mnt/spend ,
+.BR /mnt/property ,
+.BR /mnt/fire ,
+.BR /mnt/improv ,
+.BR /mnt/vt ,
+.BR /mnt/inflation ,
+and
+.BR /mnt/currency ),
+falling back seamlessly to cached TSV files under
+.B /usr/inferno/lib/
+for any peer that is currently closed.
+.PP
+It computes
+.B 1-month
+and
+.B 12-month
+nominal and Fisher inflation-adjusted
+.RB ( real )
+net worth returns using live New Zealand CPI:
+.EX
+real_pct = (((1 + nominal/100) / (1 + cpi/100)) - 1) * 100
+.EE
+and synthesizes a structured Markdown report containing:
+.IP \(bu 3
+Executive Snapshot (Nominal & Real Net Worth, Allocation, FIRE Spending, Savings Rate, NZ CPI, FIRE Runway)
+.IP \(bu 3
+Last Month Progress (Net Worth delta, Cashflow, Top 10 Expense Categories vs 12M Average)
+.IP \(bu 3
+Last 12 Months Progress (Nominal & Real Return, Trailing 12-Month Cashflow Table)
+.IP \(bu 3
+Milestones & Multi-Currency Progress
+.IP \(bu 3
+Property, Market & Macro Context (Property 1M/12M changes, NZ CPI, ECB FX, Vanguard VT)
+.IP \(bu 3
+FIRE & Improv Model Outlook and Data Source Provenance
+.PP
+Reports are saved to
+.BI /usr/inferno/reports/financial_progress_ YYYY-MM .md
+and mirrored to
+.B /usr/inferno/reports/latest.md
+so they can be opened directly in
+.IR wm-pdf (1)
+or any text editor.
+.PP
+Options:
+.TP
+.B -t
+Run the built-in CLI self-test (Fisher real-return math, 1M/12M delta calculation, and Markdown generation).
+.TP
+.B -o \fR[\fIpath.md\fR]
+Headless mode: collect all financial data, write the Markdown report to
+.I path.md
+(or the default
+.B /usr/inferno/reports/financial_progress_YYYY-MM.md
+when omitted), and exit without opening a window.
+.SH CONTROLS
+.TP
+.B Tab 1 / Overview
+KPI cards, 1M vs 12M nominal & real return breakdown, milestones, and 9P peer provenance.
+.TP
+.B Tab 2 / Markdown Preview
+Scrollable syntax-colored preview of the generated Markdown document.
+.TP
+.B R / Refresh
+Re-query all 9P peers and regenerate the report.
+.TP
+.B S / Save MD
+Write the report to
+.BR /usr/inferno/reports/ .
+.TP
+.B O / Open Viewer
+Save the report and open it in
+.IR wm-pdf (1).
+.TP
+.B C / Copy MD
+Copy the full Markdown text to the clipboard
+.RB ( /dev/snarf ).
+.TP
+.B Q
+Cleanly unmount
+.B /mnt/progress
+and exit.
+.SH FILES
+.TF /usr/inferno/reports/financial_progress_YYYY-MM.md
+.TP
+.B /usr/inferno/reports/financial_progress_YYYY-MM.md
+Monthly Markdown progress report.
+.TP
+.B /usr/inferno/reports/latest.md
+Latest generated Markdown progress report.
+.TP
+.B /mnt/progress/report.md
+Full Markdown report served over 9P/Styx.
+.TP
+.B /mnt/progress/summary
+Key-value TSV of current net worth, 1M/12M nominal and real returns, CPI, spending, and peer count.
+.TP
+.B /mnt/progress/ctl
+Write
+.B refresh
+or
+.B save
+.RI [ path.md ]
+to trigger report regeneration or export over 9P.
+.TP
+.B /mnt/progress/event
+Blocking notification stream emitting
+.B updated
+or
+.B saved
+events.
+.TP
+.B /tmp/progress.addr
+Loopback 9P TCP dial string
+.RB ( tcp!127.0.0.1!19990 \(en 19999 )
+while running.
+.SH SOURCE
+.B /appl/wm/progress.b
+.SH SEE ALSO
+.IR wm-networth (1),
+.IR wm-spend (1),
+.IR wm-property (1),
+.IR wm-inflation (1),
+.IR wm-currency (1),
+.IR wm-fire (1),
+.IR wm-improv (1),
+.IR wm-vtstock (1),
+.IR wm-pdf (1)

@@ -119,4 +119,5 @@ Persistent local TSV cache.
 .IR wm-improv (1),
 .IR wm-fire (1),
 .IR wm-networth (1),
-.IR wm-vtstock (1)
+.IR wm-vtstock (1),
+.IR wm-progress (1)

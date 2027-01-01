@@ -8,7 +8,9 @@ networth \- Net Worth tracker with multi-currency milestones and 9P sync
 ]
 .SH DESCRIPTION
 .I Networth
-tracks six asset components in
+tracks eight asset/liability components
+(six liquid accounts including Savings Account and Credit Card, supporting negative balances,
+plus Investment Property and Home; backward-compatible with legacy 6-component configs and TSVs) in
 .BR /usr/inferno/lib/networth.tsv ,
 visualizes Investments vs. Property history, and computes seven milestones:
 .BR "1M NZD" ,
@@ -93,6 +95,8 @@ Synthetic 9P filesystem.
 .SH SOURCE
 .B /appl/wm/networth.b
 .SH "SEE ALSO"
+.IR wm-currency (1),
 .IR wm-vtstock (1),
 .IR wm-property (1),
-.IR wm-improv (1)
+.IR wm-improv (1),
+.IR wm-progress (1)

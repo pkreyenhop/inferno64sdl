@@ -215,6 +215,7 @@ powers math-misc
 prefix sh-string
 primes math-misc
 prof prof
+progress wm-progress
 property wm-property
 ps ps
 puttar gettar

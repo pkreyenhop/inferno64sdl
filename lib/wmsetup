@@ -117,6 +117,7 @@ menu Finance			'NZ Inflation'		{wmapp /Apps/!Inflation}
 menu Finance			'Net Worth'		{wmapp /Apps/!NetWorth}
 menu Finance			'Property'		{wmapp /Apps/!Property}
 menu Finance			'Spending'		{wmapp /Apps/!Spend}
+menu Finance			'Progress'		{wmapp /Apps/!Progress}
 menu Games			'Go'			{wmapp /Apps/!Go}
 menu Games			'Life'			{wmapp /Apps/!Life}
 menu Games			'Wordle'		{wmapp /Apps/!Wordle}

@@ -117,4 +117,5 @@ Loopback TCP 9P address
 .IR wm-networth (1),
 .IR wm-improv (1),
 .IR wm-vtstock (1),
-.IR wm-inflation (1)
+.IR wm-inflation (1),
+.IR wm-progress (1)

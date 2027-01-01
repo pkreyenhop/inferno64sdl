@@ -66,6 +66,8 @@ HERO_H: con 72;
 MID_H:  con 236;
 STAT_H: con 28;
 NMILESTONES: con 7;
+NCOMPS: con 8;
+NDLG_FIELDS: con 9;
 
 # Palette (Neutral Modern Light)
 C_BG:       con int 16rffffffff;
@@ -107,6 +109,8 @@ Snapshot: adt {
 	acct2: real;
 	emergency: real;
 	investments: real;
+	savings: real;
+	credit_card: real;
 	inv_property: real;
 	home: real;
 };
@@ -146,6 +150,8 @@ COMP_LABELS := array[] of {
 	"Retirement 2",
 	"Emergency Fund",
 	"Investments",
+	"Savings Account",
+	"Credit Card",
 	"Investment Property",
 	"Home",
 };
@@ -155,6 +161,8 @@ COMP_KEYS := array[] of {
 	"retirement_2",
 	"emergency",
 	"investments",
+	"savings",
+	"credit_card",
 	"inv_property",
 	"home",
 };
@@ -253,8 +261,8 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	win.onscreen("place");
 	win.startinput("kbd" :: "ptr" :: nil);
 
-	dlg_fields = array[7] of string;
-	r_dlg_inputs = array[7] of Rect;
+	dlg_fields = array[NDLG_FIELDS] of string;
+	r_dlg_inputs = array[NDLG_FIELDS] of Rect;
 	fxsyncc = chan of ref FxSyncMsg;
 
 	# Load cached FX immediately (local disk, non-blocking) and draw first frame right away
@@ -370,23 +378,41 @@ load_accounts_cfg()
 		bio = bufio->open(DEF_ACCT_PATH, Bufio->OREAD);
 	if(bio == nil)
 		return;
+	keys := array[NCOMPS] of string;
+	lbls := array[NCOMPS] of string;
 	idx := 0;
-	while((line := bio.gets('\n')) != nil && idx < 6){
+	while((line := bio.gets('\n')) != nil && idx < NCOMPS){
 		ln := trim_str(line);
 		if(len ln == 0 || ln[0] == '#') continue;
 		(nf, flds) := sys->tokenize(ln, "\t");
 		if(nf >= 2){
-			COMP_KEYS[idx] = trim_str(hd flds);
-			COMP_LABELS[idx] = trim_str(hd tl flds);
+			keys[idx] = trim_str(hd flds);
+			lbls[idx] = trim_str(hd tl flds);
 			idx++;
 		}
 	}
 	bio.close();
+	if(idx == NCOMPS){
+		for(i := 0; i < NCOMPS; i++){
+			COMP_KEYS[i] = keys[i];
+			COMP_LABELS[i] = lbls[i];
+		}
+	} else if(idx == 6){
+		# Backward compatibility with legacy 6-account config
+		for(i := 0; i < 4; i++){
+			COMP_KEYS[i] = keys[i];
+			COMP_LABELS[i] = lbls[i];
+		}
+		COMP_KEYS[6] = keys[4];
+		COMP_LABELS[6] = lbls[4];
+		COMP_KEYS[7] = keys[5];
+		COMP_LABELS[7] = lbls[5];
+	}
 }
 
 snap_investments(s: ref Snapshot): real
 {
-	return s.acct1 + s.acct2 + s.emergency + s.investments;
+	return s.acct1 + s.acct2 + s.emergency + s.investments + s.savings + s.credit_card;
 }
 
 snap_property(s: ref Snapshot): real
@@ -406,8 +432,10 @@ snap_comp(s: ref Snapshot, idx: int): real
 	1 => return s.acct2;
 	2 => return s.emergency;
 	3 => return s.investments;
-	4 => return s.inv_property;
-	5 => return s.home;
+	4 => return s.savings;
+	5 => return s.credit_card;
+	6 => return s.inv_property;
+	7 => return s.home;
 	* => return 0.0;
 	}
 }
@@ -419,8 +447,10 @@ set_snap_comp(s: ref Snapshot, idx: int, val: real)
 	1 => s.acct2 = val;
 	2 => s.emergency = val;
 	3 => s.investments = val;
-	4 => s.inv_property = val;
-	5 => s.home = val;
+	4 => s.savings = val;
+	5 => s.credit_card = val;
+	6 => s.inv_property = val;
+	7 => s.home = val;
 	}
 }
 
@@ -475,11 +505,21 @@ fmt_nzd(v: real): string
 
 fmt_short_nzd(v: real): string
 {
+	neg := 0;
+	if(v < 0.0){
+		neg = 1;
+		v = -v;
+	}
+	s: string;
 	if(v >= 1000000.0)
-		return sys->sprint("$%.2fM", v / 1000000.0);
-	if(v >= 1000.0)
-		return sys->sprint("$%.0fK", v / 1000.0);
-	return sys->sprint("$%.0f", v);
+		s = sys->sprint("$%.2fM", v / 1000000.0);
+	else if(v >= 1000.0)
+		s = sys->sprint("$%.0fK", v / 1000.0);
+	else
+		s = sys->sprint("$%.0f", v);
+	if(neg)
+		return "-" + s;
+	return s;
 }
 
 today_ymd(): string
@@ -570,13 +610,14 @@ delete_snap_by_date(dt: string): int
 
 serialize_history(): string
 {
-	out := sys->sprint("# date\t%s\t%s\t%s\t%s\t%s\t%s\ttotal\n",
-		COMP_KEYS[0], COMP_KEYS[1], COMP_KEYS[2], COMP_KEYS[3], COMP_KEYS[4], COMP_KEYS[5]);
+	out := sys->sprint("# date\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\ttotal\n",
+		COMP_KEYS[0], COMP_KEYS[1], COMP_KEYS[2], COMP_KEYS[3],
+		COMP_KEYS[4], COMP_KEYS[5], COMP_KEYS[6], COMP_KEYS[7]);
 	for(i := 0; i < len snaps; i++){
 		s := snaps[i];
-		out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n",
-			s.date, s.acct1, s.acct2, s.emergency,
-			s.investments, s.inv_property, s.home, snap_total(s));
+		out += sys->sprint("%s\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\t%.0f\n",
+			s.date, s.acct1, s.acct2, s.emergency, s.investments,
+			s.savings, s.credit_card, s.inv_property, s.home, snap_total(s));
 	}
 	return out;
 }
@@ -611,10 +652,18 @@ load_data(path: string): int
 			fa[i] = hd fl;
 			fl = tl fl;
 		}
-		acc = ref Snapshot(
-			fa[0],
-			real fa[1], real fa[2], real fa[3],
-			real fa[4], real fa[5], real fa[6]) :: acc;
+		if(nf >= 9){
+			acc = ref Snapshot(
+				fa[0],
+				real fa[1], real fa[2], real fa[3], real fa[4],
+				real fa[5], real fa[6], real fa[7], real fa[8]) :: acc;
+		} else {
+			# Legacy 6-component format (before savings & credit_card)
+			acc = ref Snapshot(
+				fa[0],
+				real fa[1], real fa[2], real fa[3], real fa[4],
+				0.0, 0.0, real fa[5], real fa[6]) :: acc;
+		}
 	}
 	ib.close();
 	n := len acc;
@@ -635,12 +684,12 @@ load_or_seed_data()
 		return;
 	# Seed initial sample timeline so chart & milestones are immediately useful
 	snaps = array[] of {
-		ref Snapshot("2024-06-01",  92000.0, 128000.0, 30000.0, 210000.0, 560000.0, 760000.0),
-		ref Snapshot("2024-12-01", 104000.0, 141000.0, 35000.0, 265000.0, 580000.0, 780000.0),
-		ref Snapshot("2025-06-01", 116000.0, 155000.0, 40000.0, 320000.0, 600000.0, 800000.0),
-		ref Snapshot("2025-12-01", 127000.0, 169000.0, 45000.0, 360000.0, 620000.0, 820000.0),
-		ref Snapshot("2026-06-01", 139000.0, 184000.0, 50000.0, 420000.0, 635000.0, 845000.0),
-		ref Snapshot("2026-12-01", 152000.0, 198000.0, 55000.0, 485000.0, 650000.0, 865000.0),
+		ref Snapshot("2024-06-01",  92000.0, 128000.0, 30000.0, 210000.0, 15000.0, -2000.0, 560000.0, 760000.0),
+		ref Snapshot("2024-12-01", 104000.0, 141000.0, 35000.0, 265000.0, 18000.0, -1500.0, 580000.0, 780000.0),
+		ref Snapshot("2025-06-01", 116000.0, 155000.0, 40000.0, 320000.0, 22000.0, -1800.0, 600000.0, 800000.0),
+		ref Snapshot("2025-12-01", 127000.0, 169000.0, 45000.0, 360000.0, 25000.0, -2200.0, 620000.0, 820000.0),
+		ref Snapshot("2026-06-01", 139000.0, 184000.0, 50000.0, 420000.0, 28000.0, -1600.0, 635000.0, 845000.0),
+		ref Snapshot("2026-12-01", 152000.0, 198000.0, 55000.0, 485000.0, 32000.0, -1200.0, 650000.0, 865000.0),
 	};
 	save_data(DATA_PATH);
 }
@@ -793,7 +842,7 @@ apply_fx_sync(srv: ref Styxserver, msg: ref FxSyncMsg)
 		ls := snaps[len snaps - 1];
 		if(ls.home != msg.prop_home || ls.inv_property != msg.prop_rental){
 			td := today_ymd();
-			ns := ref Snapshot(td, ls.acct1, ls.acct2, ls.emergency, ls.investments, msg.prop_rental, msg.prop_home);
+			ns := ref Snapshot(td, ls.acct1, ls.acct2, ls.emergency, ls.investments, ls.savings, ls.credit_card, msg.prop_rental, msg.prop_home);
 			upsert_snap(ns);
 			save_data(DATA_PATH);
 			emit_event(srv, "update\n");
@@ -855,7 +904,7 @@ poll_peer_9p()
 latest_snap(): ref Snapshot
 {
 	if(len snaps == 0)
-		return ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+		return ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 	return snaps[len snaps - 1];
 }
 
@@ -887,17 +936,17 @@ render_file(q: int): string
 		out += sys->sprint("investments_pct\t%.1f\n", inv_pct);
 		out += sys->sprint("property_nzd\t%.0f\n", prop);
 		out += sys->sprint("property_pct\t%.1f\n", prop_pct);
-		for(i := 0; i < 6; i++)
+		for(i := 0; i < NCOMPS; i++)
 			out += sys->sprint("%s\t%.0f\n", COMP_KEYS[i], snap_comp(s, i));
 		if(vt_price_str != "")
 			out += "vt_price_usd\t" + vt_price_str + "\n";
 		return out;
 	QCOMPONENTS =>
 		out := "# component\tamount_nzd\tcategory\tpct\n";
-		for(i := 0; i < 6; i++){
+		for(i := 0; i < NCOMPS; i++){
 			v := snap_comp(s, i);
 			cat := "investments";
-			if(i >= 4) cat = "property";
+			if(i >= 6) cat = "property";
 			pct := 0.0;
 			if(tot > 0.0) pct = (v / tot) * 100.0;
 			out += sys->sprint("%s\t%.0f\t%s\t%.1f\t%s\n", COMP_LABELS[i], v, cat, pct, COMP_KEYS[i]);
@@ -1132,12 +1181,18 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 	case fa[0] {
 	"add" =>
 		if(nf < 8){
-			req.wreply <-= (0, "usage: add YYYY-MM-DD acct1 acct2 emergency investments inv_property home");
+			req.wreply <-= (0, "usage: add YYYY-MM-DD acct1 acct2 emergency investments [savings credit_card] inv_property home");
 			return 0;
 		}
-		ns := ref Snapshot(fa[1],
-			parse_amount(fa[2]), parse_amount(fa[3]), parse_amount(fa[4]),
-			parse_amount(fa[5]), parse_amount(fa[6]), parse_amount(fa[7]));
+		ns: ref Snapshot;
+		if(nf >= 10)
+			ns = ref Snapshot(fa[1],
+				parse_amount(fa[2]), parse_amount(fa[3]), parse_amount(fa[4]), parse_amount(fa[5]),
+				parse_amount(fa[6]), parse_amount(fa[7]), parse_amount(fa[8]), parse_amount(fa[9]));
+		else
+			ns = ref Snapshot(fa[1],
+				parse_amount(fa[2]), parse_amount(fa[3]), parse_amount(fa[4]), parse_amount(fa[5]),
+				0.0, 0.0, parse_amount(fa[6]), parse_amount(fa[7]));
 		upsert_snap(ns);
 		sel_idx = len snaps - 1;
 		save_data(DATA_PATH);
@@ -1149,7 +1204,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 			return 0;
 		}
 		ci := -1;
-		for(k := 0; k < 6; k++){
+		for(k := 0; k < NCOMPS; k++){
 			if(COMP_KEYS[k] == fa[1]){
 				ci = k;
 				break;
@@ -1160,7 +1215,7 @@ handle_fsreq(srv: ref Styxserver, req: ref FsReq): int
 			return 0;
 		}
 		if(len snaps == 0)
-			upsert_snap(ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
+			upsert_snap(ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0));
 		set_snap_comp(snaps[len snaps - 1], ci, parse_amount(fa[2]));
 		save_data(DATA_PATH);
 		emit_event(srv, "update\n");
@@ -1302,7 +1357,7 @@ open_add_dlg()
 	dlg_err = "";
 	dlg_fields[0] = today_ymd();
 	base := latest_snap();
-	for(i := 0; i < 6; i++)
+	for(i := 0; i < NCOMPS; i++)
 		dlg_fields[i + 1] = sys->sprint("%.0f", snap_comp(base, i));
 }
 
@@ -1321,7 +1376,7 @@ open_edit_dlg(idx: int)
 	dlg_err = "";
 	s := snaps[idx];
 	dlg_fields[0] = s.date;
-	for(i := 0; i < 6; i++)
+	for(i := 0; i < NCOMPS; i++)
 		dlg_fields[i + 1] = sys->sprint("%.0f", snap_comp(s, i));
 }
 
@@ -1340,7 +1395,8 @@ commit_dlg(srv: ref Styxserver): int
 	ns := ref Snapshot(dt,
 		parse_amount(dlg_fields[1]), parse_amount(dlg_fields[2]),
 		parse_amount(dlg_fields[3]), parse_amount(dlg_fields[4]),
-		parse_amount(dlg_fields[5]), parse_amount(dlg_fields[6]));
+		parse_amount(dlg_fields[5]), parse_amount(dlg_fields[6]),
+		parse_amount(dlg_fields[7]), parse_amount(dlg_fields[8]));
 	upsert_snap(ns);
 	for(i := 0; i < len snaps; i++){
 		if(snaps[i].date == dt){
@@ -1385,7 +1441,7 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 			redraw(win);
 			return;
 		}
-		for(i := 0; i < 7; i++){
+		for(i := 0; i < NDLG_FIELDS; i++){
 			if(in_rect(lx, ly, r_dlg_inputs[i])){
 				dlg_focus = i;
 				dlg_sel_all = (len dlg_fields[i] > 0);
@@ -1459,7 +1515,7 @@ sanitize_dlg_paste(s: string, is_date: int): string
 			if((ch >= '0' && ch <= '9') || ch == '-')
 				out[len out] = ch;
 		} else {
-			if((ch >= '0' && ch <= '9') || ch == '.' || ch == ',')
+			if((ch >= '0' && ch <= '9') || ch == '.' || ch == ',' || ch == '-')
 				out[len out] = ch;
 		}
 	}
@@ -1476,10 +1532,10 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		'\n' or '\r' =>
 			commit_dlg(srv);
 		'\t' or Keyboard->Down =>
-			dlg_focus = (dlg_focus + 1) % 7;
+			dlg_focus = (dlg_focus + 1) % NDLG_FIELDS;
 			dlg_sel_all = (len dlg_fields[dlg_focus] > 0);
 		Keyboard->Up =>
-			dlg_focus = (dlg_focus + 6) % 7;
+			dlg_focus = (dlg_focus + NDLG_FIELDS - 1) % NDLG_FIELDS;
 			dlg_sel_all = (len dlg_fields[dlg_focus] > 0);
 		Keyboard->Left or Keyboard->Right =>
 			dlg_sel_all = 0;
@@ -1534,7 +1590,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 							dlg_fields[0][len dlg_fields[0]] = c;
 					}
 				} else {
-					if((c >= '0' && c <= '9') || c == '.' || c == ','){
+					if((c >= '0' && c <= '9') || c == '.' || c == ',' || c == '-'){
 						if(dlg_sel_all){
 							dlg_fields[dlg_focus] = "";
 							dlg_sel_all = 0;
@@ -1582,7 +1638,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 active_snap(): ref Snapshot
 {
 	if(len snaps == 0)
-		return ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+		return ref Snapshot(today_ymd(), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 	idx := sel_idx;
 	if(hover_idx >= 0 && hover_idx < len snaps)
 		idx = hover_idx;
@@ -1751,22 +1807,25 @@ draw_dist_card(img: ref Image, r: Rect)
 		img.text((px, ly), c_amber, (0, 0), f_smbd, plbl);
 	}
 
-	# 6 individual components in a neat 2-column x 3-row breakdown
+	# 8 individual components in a neat 2-column x 4-row breakdown
 	gy := ly + 22;
 	img.draw(Rect((bx, gy - 4), (r.max.x - 12, gy - 3)), c_grid, nil, (0, 0));
 	cw := (bw - 12) / 2;
-	for(i := 0; i < 6; i++){
-		col := i / 3;
-		row := i % 3;
+	for(i := 0; i < NCOMPS; i++){
+		col := i / 4;
+		row := i % 4;
 		cx := bx + col * (cw + 12);
-		cy := gy + row * 21;
+		cy := gy + row * 20;
+		val := snap_comp(s, i);
 		dot_c := c_blue;
-		if(i >= 4) dot_c = c_amber;
+		val_c := c_ink;
+		if(i >= 6) dot_c = c_amber;
+		else if(val < 0.0){ dot_c = c_red; val_c = c_red; }
 		img.draw(Rect((cx, cy + 4), (cx + 6, cy + 10)), dot_c, nil, (0, 0));
 		img.text((cx + 11, cy), c_body, (0, 0), f_sm, COMP_LABELS[i]);
-		vs := fmt_short_nzd(snap_comp(s, i));
+		vs := fmt_short_nzd(val);
 		vw := f_smbd.width(vs);
-		img.text((cx + cw - vw, cy), c_ink, (0, 0), f_smbd, vs);
+		img.text((cx + cw - vw, cy), val_c, (0, 0), f_smbd, vs);
 	}
 }
 
@@ -2000,7 +2059,7 @@ val_to_y(v, ymin, yspan: real): int
 draw_modal(img: ref Image, w, h: int)
 {
 	mw := 440;
-	mh := 346;
+	mh := 406;
 	if(mw > w - 32) mw = w - 32;
 	if(mh > h - 32) mh = h - 32;
 	mx := (w - mw) / 2;
@@ -2018,16 +2077,17 @@ draw_modal(img: ref Image, w, h: int)
 	if(dlg_open == 2) title = "Edit Net Worth Snapshot";
 	img.text((mx + 12, my + 9), c_bg, (0, 0), f_uibd, title);
 
-	# 7 input rows
+	# 9 input rows (Date + 8 components)
 	labels := array[] of {
 		"Date (YYYY-MM-DD)", COMP_LABELS[0], COMP_LABELS[1],
 		COMP_LABELS[2], COMP_LABELS[3], COMP_LABELS[4], COMP_LABELS[5],
+		COMP_LABELS[6], COMP_LABELS[7],
 	};
-	y := my + 46;
+	y := my + 44;
 	lx := mx + 14;
 	ix := mx + 178;
 	iw := mw - 192;
-	for(i := 0; i < 7; i++){
+	for(i := 0; i < NDLG_FIELDS; i++){
 		img.text((lx, y + 6), c_body, (0, 0), f_ui, labels[i]);
 		ir := Rect((ix, y), (ix + iw, y + 28));
 		r_dlg_inputs[i] = ir;
@@ -2049,7 +2109,7 @@ draw_modal(img: ref Image, w, h: int)
 			if(i == dlg_focus) val += "_";
 			img.text((ir.min.x + 8, ir.min.y + 6), c_ink, (0, 0), f_ui, val);
 		}
-		y += 35;
+		y += 34;
 	}
 
 	if(dlg_err != "")
@@ -2091,7 +2151,7 @@ draw_statusbar(img: ref Image, w, h: int)
 run_selftest()
 {
 	rates = ref FxRates(0.80, 0.50, 0.40, 0.40, 0.50, "test", 0);
-	s := ref Snapshot("2026-12-01", 100000.0, 200000.0, 50000.0, 450000.0, 500000.0, 700000.0);
+	s := ref Snapshot("2026-12-01", 100000.0, 200000.0, 50000.0, 440000.0, 12000.0, -2000.0, 500000.0, 700000.0);
 	snaps = array[] of { s };
 
 	inv := snap_investments(s);

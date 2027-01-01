@@ -227,12 +227,23 @@ dlg_dir := "/usr/inferno";
 dlg_ents: array of ref FileEnt;
 dlg_scroll := 0;
 
+# Modal Reclassify / Learn Rule State
+rc_open := 0;
+rc_txn: ref Txn;
+rc_kw := "";
+rc_sel_all := 0;
+rc_sel_rule := 0;
+rc_scroll := 0;
+rc_err := "";
+
 # Hit Rects
 r_btn_load, r_btn_clear, r_btn_sync: Rect;
 r_tab_cat, r_tab_mo, r_tab_cm, r_tab_yr, r_tab_txn, r_clear_flt: Rect;
 r_table: Rect;
 hdr_cols: array of HdrCol;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_list, r_dlg_cancel: Rect;
+r_rc_box, r_rc_kw, r_rc_list, r_rc_save, r_rc_cancel: Rect;
+r_rc_cats: array of Rect;
 
 # 9P/Styx State
 spendsrv: ref Styxserver;
@@ -265,6 +276,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	cat_mo_grid = array[0] of real;
 	cm_order = array[0] of int;
 	hdr_cols = array[0] of HdrCol;
+	r_rc_cats = array[0] of Rect;
 	load_rules();
 
 	if(argv != nil && tl argv != nil && hd tl argv == "-t"){
@@ -352,7 +364,10 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		ly := p.xy.y - win.image.r.min.y;
 		b := p.buttons;
 		if(b & 8){
-			if(dlg_open){
+			if(rc_open){
+				rc_scroll -= 32;
+				if(rc_scroll < 0) rc_scroll = 0;
+			} else if(dlg_open){
 				dlg_scroll -= 52;
 				if(dlg_scroll < 0) dlg_scroll = 0;
 			} else {
@@ -361,7 +376,13 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			}
 			redraw(win);
 		} else if(b & 16){
-			if(dlg_open){
+			if(rc_open){
+				rc_scroll += 32;
+				rows := (len rules + 1) / 2;
+				maxr := rows * 30 - r_rc_list.dy();
+				if(maxr < 0) maxr = 0;
+				if(rc_scroll > maxr) rc_scroll = maxr;
+			} else if(dlg_open){
 				dlg_scroll += 52;
 				maxd := len dlg_ents * 26 - r_dlg_list.dy();
 				if(maxd < 0) maxd = 0;
@@ -728,6 +749,287 @@ classify(search: string, amount: real): (string, string)
 		return (r.category, r.rtype);
 	}
 	return (default_cat, default_type);
+}
+
+# --- Rule Learning & JSON Persistence ---
+
+json_escape(s: string): string
+{
+	out := "";
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		case c {
+		'"'  => out += "\\\"";
+		'\\' => out += "\\\\";
+		'\n' => out += "\\n";
+		'\r' => out += "\\r";
+		'\t' => out += "\\t";
+		*    => out[len out] = c;
+		}
+	}
+	return out;
+}
+
+format_jstr_arr(a: array of string): string
+{
+	out := "[";
+	for(i := 0; i < len a; i++){
+		if(i > 0) out += ", ";
+		out += "\"" + json_escape(a[i]) + "\"";
+	}
+	out += "]";
+	return out;
+}
+
+serialize_rules(): string
+{
+	cs_s := "false";
+	if(case_sensitive) cs_s = "true";
+	out := "{\n";
+	out += "  \"version\": 1,\n";
+	out += "  \"case_sensitive\": " + cs_s + ",\n";
+	out += "  \"default_category\": \"" + json_escape(default_cat) + "\",\n";
+	out += "  \"default_type\": \"" + json_escape(default_type) + "\",\n";
+	out += "  \"rules\": [\n";
+	for(i := 0; i < len rules; i++){
+		r := rules[i];
+		out += "    {\n";
+		out += sys->sprint("      \"priority\": %d,\n", r.priority);
+		out += "      \"category\": \"" + json_escape(r.category) + "\",\n";
+		out += "      \"type\": \"" + json_escape(r.rtype) + "\",\n";
+		sgn := r.amount_sign;
+		if(sgn == "") sgn = "any";
+		out += "      \"amount_sign\": \"" + json_escape(sgn) + "\",\n";
+		if(len r.exclude_any > 0)
+			out += "      \"exclude_any\": " + format_jstr_arr(r.exclude_any) + ",\n";
+		if(len r.match_groups > 0){
+			out += "      \"match_all_groups\": [";
+			for(g := 0; g < len r.match_groups; g++){
+				if(g > 0) out += ", ";
+				out += format_jstr_arr(r.match_groups[g]);
+			}
+			out += "],\n";
+		}
+		out += "      \"match_any\": " + format_jstr_arr(r.match_any) + "\n";
+		if(i + 1 < len rules)
+			out += "    },\n";
+		else
+			out += "    }\n";
+	}
+	out += "  ]\n";
+	out += "}\n";
+	return out;
+}
+
+save_rules_to(path: string): string
+{
+	fd := sys->create(path, Sys->OWRITE, 8r664);
+	if(fd == nil)
+		return sys->sprint("cannot write %s: %r", path);
+	b := array of byte serialize_rules();
+	if(sys->write(fd, b, len b) != len b)
+		return sys->sprint("short write %s: %r", path);
+	return nil;
+}
+
+str_ends_ci(s, suf: string): int
+{
+	if(len s < len suf) return 0;
+	return toupper(s[len s - len suf:]) == toupper(suf);
+}
+
+suggest_keyword(desc: string): string
+{
+	s := trim_str(desc);
+	# Strip common bank/CC transaction suffixes
+	sufs := array[] of {
+		" - BILL PAYMENT", " - EFTPOS TRANSACTION", " - DIRECT CREDIT",
+		" - DIRECT DEBIT", " - AUTOMATIC PAYMENT", " - ONLINE BANKING",
+		" - PAYMENT", " - TELLER", " - ATM",
+	};
+	for(i := 0; i < len sufs; i++){
+		if(str_ends_ci(s, sufs[i])){
+			s = trim_str(s[0:len s - len sufs[i]]);
+			break;
+		}
+	}
+	# Strip glued leading 3..6 digit prefix when directly followed by a letter (e.g. 3711Wellington Water)
+	nd := 0;
+	while(nd < len s && s[nd] >= '0' && s[nd] <= '9')
+		nd++;
+	if(nd >= 3 && nd <= 6 && nd < len s && ((s[nd] >= 'A' && s[nd] <= 'Z') || (s[nd] >= 'a' && s[nd] <= 'z')))
+		s = s[nd:];
+	# Collapse repeated whitespace
+	clean := "";
+	prev_sp := 0;
+	for(i = 0; i < len s; i++){
+		ch := s[i];
+		if(ch == ' ' || ch == '\t'){
+			if(!prev_sp){
+				clean[len clean] = ' ';
+				prev_sp = 1;
+			}
+		} else {
+			clean[len clean] = ch;
+			prev_sp = 0;
+		}
+	}
+	s = trim_str(clean);
+	# Strip trailing 3-letter country codes
+	ccs := array[] of { " NZL", " AUS", " USA", " GBR", " HKG", " SGP" };
+	for(i = 0; i < len ccs; i++){
+		if(str_ends_ci(s, ccs[i])){
+			s = trim_str(s[0:len s - len ccs[i]]);
+			break;
+		}
+	}
+	if(!case_sensitive)
+		s = toupper(s);
+	return s;
+}
+
+arr_has_str(a: array of string, s: string): int
+{
+	for(i := 0; i < len a; i++)
+		if(a[i] == s) return 1;
+	return 0;
+}
+
+arr_add_str(a: array of string, s: string): array of string
+{
+	if(arr_has_str(a, s)) return a;
+	na := array[len a + 1] of string;
+	if(len a > 0) na[0:] = a;
+	na[len a] = s;
+	return na;
+}
+
+arr_rm_str(a: array of string, s: string): array of string
+{
+	if(!arr_has_str(a, s)) return a;
+	na := array[len a] of string;
+	k := 0;
+	for(i := 0; i < len a; i++)
+		if(a[i] != s) na[k++] = a[i];
+	return na[0:k];
+}
+
+count_kw_matches(kw: string): int
+{
+	q := trim_str(kw);
+	if(q == "") return 0;
+	if(!case_sensitive) q = toupper(q);
+	cnt := 0;
+	for(i := 0; i < len txns; i++){
+		hay := txns[i].search;
+		if(!case_sensitive) hay = toupper(hay);
+		if(contains_sub(hay, q)) cnt++;
+	}
+	return cnt;
+}
+
+learn_rule(kw: string, target_idx: int, sample: ref Txn, save_path: string): (int, string)
+{
+	q := trim_str(kw);
+	if(q == "")
+		return (0, "Keyword cannot be empty");
+	if(target_idx < 0 || target_idx >= len rules)
+		return (0, "Select a target category");
+	if(!case_sensitive)
+		q = toupper(q);
+
+	target := rules[target_idx];
+	# Remove exact keyword from any other rule so it is not shadowed
+	for(i := 0; i < len rules; i++){
+		if(i != target_idx)
+			rules[i].match_any = arr_rm_str(rules[i].match_any, q);
+	}
+	target.exclude_any = arr_rm_str(target.exclude_any, q);
+	target.match_any = arr_add_str(target.match_any, q);
+
+	# Ensure sample transaction actually lands in target (add exclude_any to any higher-priority interceptor)
+	if(sample != nil){
+		if(target.amount_sign == "negative" && sample.amount > 0.0)
+			target.amount_sign = "any";
+		else if(target.amount_sign == "positive" && sample.amount < 0.0)
+			target.amount_sign = "any";
+		for(pass := 0; pass < 4; pass++){
+			(got_cat, nil) := classify(sample.search, sample.amount);
+			if(got_cat == target.category)
+				break;
+			did_fix := 0;
+			for(j := 0; j < len rules; j++){
+				if(j == target_idx) continue;
+				if(rules[j].category == got_cat && rules[j].priority <= target.priority){
+					rules[j].exclude_any = arr_add_str(rules[j].exclude_any, q);
+					did_fix = 1;
+					break;
+				}
+			}
+			if(!did_fix) break;
+		}
+	}
+
+	if(save_path != ""){
+		serr := save_rules_to(save_path);
+		if(serr != nil)
+			return (0, serr);
+	}
+
+	changed := 0;
+	for(i = 0; i < len txns; i++){
+		(nc, nt) := classify(txns[i].search, txns[i].amount);
+		if(txns[i].category != nc || txns[i].rtype != nt){
+			txns[i].category = nc;
+			txns[i].rtype = nt;
+			changed++;
+		}
+	}
+	recompute_metrics();
+	return (changed, nil);
+}
+
+open_reclassify(t: ref Txn)
+{
+	if(t == nil || len rules == 0) return;
+	rc_open = 1;
+	rc_txn = t;
+	rc_kw = suggest_keyword(t.desc);
+	rc_sel_all = (len rc_kw > 0);
+	rc_scroll = 0;
+	rc_err = "";
+	rc_sel_rule = 0;
+	for(i := 0; i < len rules; i++){
+		if(rules[i].category == t.category){
+			rc_sel_rule = i;
+			break;
+		}
+	}
+	# If currently on catch-all (priority 999 / Other), default selection to first expense rule
+	if(rc_sel_rule < len rules && rules[rc_sel_rule].priority >= 900){
+		for(i = 0; i < len rules; i++){
+			if(rules[i].rtype == "expense" && rules[i].priority < 900){
+				rc_sel_rule = i;
+				break;
+			}
+		}
+	}
+}
+
+commit_reclassify(srv: ref Styxserver): int
+{
+	(cnt, err) := learn_rule(rc_kw, rc_sel_rule, rc_txn, USER_RULES);
+	if(err != nil){
+		rc_err = err;
+		return 0;
+	}
+	cat := rules[rc_sel_rule].category;
+	status_msg = sys->sprint("Learned '%s' -> %s (%d txns updated, saved to %s)",
+		trim_str(rc_kw), cat, cnt, USER_RULES);
+	emit_event(srv, "update\n");
+	rc_open = 0;
+	rc_err = "";
+	return 1;
 }
 
 # --- RFC-4180 CSV Parser & Westpac Auto-Detection ---
@@ -1836,6 +2138,36 @@ clamp_scroll(win: ref Window)
 
 handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 {
+	if(rc_open){
+		if(in_rect(lx, ly, r_rc_cancel) || !in_rect(lx, ly, r_rc_box)){
+			rc_open = 0;
+			rc_err = "";
+			redraw(win);
+			return;
+		}
+		if(in_rect(lx, ly, r_rc_save)){
+			commit_reclassify(srv);
+			redraw(win);
+			return;
+		}
+		if(in_rect(lx, ly, r_rc_kw)){
+			rc_sel_all = (len rc_kw > 0);
+			redraw(win);
+			return;
+		}
+		if(in_rect(lx, ly, r_rc_list)){
+			for(i := 0; i < len r_rc_cats; i++){
+				if(in_rect(lx, ly, r_rc_cats[i])){
+					rc_sel_rule = i;
+					rc_err = "";
+					redraw(win);
+					return;
+				}
+			}
+		}
+		return;
+	}
+
 	if(dlg_open){
 		if(in_rect(lx, ly, r_dlg_cancel) || !in_rect(lx, ly, r_dlg_box)){
 			dlg_open = 0;
@@ -1975,12 +2307,64 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 			active_tab = 4;
 			scroll_y = 0;
 			redraw(win);
+		} else if(active_tab == 4){
+			list_t := filtered_txns();
+			if(idx >= 0 && idx < len list_t){
+				open_reclassify(list_t[idx]);
+				redraw(win);
+			}
 		}
 	}
 }
 
 handle_key(win: ref Window, srv: ref Styxserver, c: int)
 {
+	if(rc_open){
+		case c {
+		Keyboard->Esc =>
+			rc_open = 0;
+			rc_err = "";
+		'\n' or '\r' =>
+			commit_reclassify(srv);
+		Keyboard->Down =>
+			if(len rules > 0) rc_sel_rule = (rc_sel_rule + 1) % len rules;
+		Keyboard->Up =>
+			if(len rules > 0) rc_sel_rule = (rc_sel_rule + len rules - 1) % len rules;
+		Keyboard->Left or Keyboard->Right =>
+			rc_sel_all = 0;
+		(Keyboard->APP | 'a') or 1 =>
+			rc_sel_all = (len rc_kw > 0);
+		(Keyboard->APP | 'c') or 3 =>
+			wmclient->snarfput(rc_kw);
+		(Keyboard->APP | 'x') or 24 =>
+			wmclient->snarfput(rc_kw);
+			rc_kw = "";
+			rc_sel_all = 0;
+		(Keyboard->APP | 'v') or 22 =>
+			sn := wmclient->snarfget();
+			if(sn != nil){
+				cl := trim_str(sn);
+				if(cl != ""){
+					if(rc_sel_all){ rc_kw = cl; rc_sel_all = 0; }
+					else rc_kw += cl;
+					if(len rc_kw > 64) rc_kw = rc_kw[0:64];
+				}
+			}
+		'\b' or 127 =>
+			if(rc_sel_all){ rc_kw = ""; rc_sel_all = 0; }
+			else if(len rc_kw > 0) rc_kw = rc_kw[0:len rc_kw - 1];
+		21 =>	# Ctrl+U
+			rc_kw = "";
+			rc_sel_all = 0;
+		* =>
+			if(c >= 32 && c < 127){
+				if(rc_sel_all){ rc_kw = ""; rc_sel_all = 0; }
+				if(len rc_kw < 64) rc_kw[len rc_kw] = c;
+			}
+		}
+		redraw(win);
+		return;
+	}
 	if(dlg_open){
 		if(c == Keyboard->Esc){
 			dlg_open = 0;
@@ -2067,6 +2451,8 @@ redraw(win: ref Window)
 	draw_statusbar(img, w, h);
 	if(dlg_open)
 		draw_file_picker(img, w, h);
+	if(rc_open)
+		draw_reclassify_modal(img, w, h);
 
 	win.image.draw(win.image.r, img, nil, (0, 0));
 	display.image.flush(Draw->Flushnow);
@@ -2551,6 +2937,104 @@ draw_file_picker(img: ref Image, w, h: int)
 	img.text((px + 12, py + ph - 30), c_muted, (0, 0), f_sm, "Click a .csv file to load (Bank & CC can both be loaded)");
 }
 
+draw_reclassify_modal(img: ref Image, w, h: int)
+{
+	if(rc_txn == nil) return;
+	pw := 580; ph := 468;
+	if(pw > w - 32) pw = w - 32;
+	if(ph > h - 32) ph = h - 32;
+	px := (w - pw) / 2;
+	py := (h - ph) / 2;
+	r_rc_box = Rect((px, py), (px + pw, py + ph));
+
+	# Drop shadow + panel
+	img.draw(Rect((px + 4, py + 4), (px + pw + 4, py + ph + 4)), c_border, nil, (0, 0));
+	img.draw(r_rc_box, c_bg, nil, (0, 0));
+	img.border(r_rc_box, 2, c_blue, (0, 0));
+
+	# Title bar
+	img.draw(Rect((px + 2, py + 2), (px + pw - 2, py + 34)), c_blue, nil, (0, 0));
+	img.text((px + 12, py + 9), c_bg, (0, 0), f_uibd, "Reclassify Transaction — Learn Rule");
+
+	# Transaction summary strip
+	sy := py + 34;
+	img.draw(Rect((px + 2, sy), (px + pw - 2, sy + 46)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((px + 2, sy + 45), (px + pw - 2, sy + 46)), c_grid, nil, (0, 0));
+	tline1 := sys->sprint("%s  (%s)  %s", rc_txn.date, rc_txn.source, fmt_nzd2(rc_txn.amount));
+	img.text((px + 14, sy + 6), c_ink, (0, 0), f_smbd, tline1);
+	cur_s := "Current: " + rc_txn.category;
+	cw_cur := f_sm.width(cur_s);
+	img.text((px + pw - 14 - cw_cur, sy + 6), c_muted, (0, 0), f_sm, cur_s);
+	img.text((px + 14, sy + 24), c_body, (0, 0), f_sm, clipstr(rc_txn.desc, f_sm, pw - 28));
+
+	# Match keyword input
+	ky := sy + 54;
+	img.text((px + 14, ky), c_ink, (0, 0), f_smbd, "Match keyword (saved to /usr/inferno/lib/spend_rules.json):");
+	mc := count_kw_matches(rc_kw);
+	ms := sys->sprint("Matches %d txn", mc);
+	if(mc != 1) ms += "s";
+	mw_m := f_smbd.width(ms);
+	mcol := c_green;
+	if(mc == 0) mcol = c_red;
+	img.text((px + pw - 14 - mw_m, ky), mcol, (0, 0), f_smbd, ms);
+
+	r_rc_kw = Rect((px + 14, ky + 18), (px + pw - 14, ky + 46));
+	img.draw(r_rc_kw, c_bg, nil, (0, 0));
+	img.border(r_rc_kw, 1, c_blue, (0, 0));
+	kw_disp := rc_kw;
+	if(rc_sel_all && len kw_disp > 0){
+		sw := f_ui.width(kw_disp);
+		if(sw > r_rc_kw.dx() - 16) sw = r_rc_kw.dx() - 16;
+		img.draw(Rect((r_rc_kw.min.x + 6, r_rc_kw.min.y + 4), (r_rc_kw.min.x + 10 + sw, r_rc_kw.max.y - 4)), c_bluebg, nil, (0, 0));
+		img.text((r_rc_kw.min.x + 8, r_rc_kw.min.y + 6), c_ink, (0, 0), f_ui, clipstr(kw_disp, f_ui, r_rc_kw.dx() - 16));
+	} else {
+		img.text((r_rc_kw.min.x + 8, r_rc_kw.min.y + 6), c_ink, (0, 0), f_ui, clipstr(kw_disp + "_", f_ui, r_rc_kw.dx() - 16));
+	}
+
+	# Category picker grid (2 columns, scrollable)
+	cy_hdr := ky + 56;
+	img.text((px + 14, cy_hdr), c_ink, (0, 0), f_smbd, "Assign to category:");
+	ly0 := cy_hdr + 18;
+	ly1 := py + ph - 52;
+	r_rc_list = Rect((px + 14, ly0), (px + pw - 14, ly1));
+	img.draw(r_rc_list, c_bg, nil, (0, 0));
+	img.border(r_rc_list, 1, c_grid, (0, 0));
+
+	n := len rules;
+	r_rc_cats = array[n] of Rect;
+	oldclip := img.clipr;
+	img.clipr = r_rc_list;
+	col_w := (r_rc_list.dx() - 18) / 2;
+	for(i := 0; i < n; i++){
+		col := i % 2;
+		row := i / 2;
+		cx0 := r_rc_list.min.x + 6 + col * (col_w + 6);
+		cy0 := r_rc_list.min.y + 6 + row * 30 - rc_scroll;
+		cr := Rect((cx0, cy0), (cx0 + col_w, cy0 + 26));
+		r_rc_cats[i] = cr;
+		if(cr.max.y < ly0 || cr.min.y > ly1) continue;
+		bg := c_barbg; bdr := c_grid; fg := c_ink;
+		if(i == rc_sel_rule){ bg = c_bluebg; bdr = c_blue; fg = c_blue; }
+		img.draw(cr, bg, nil, (0, 0));
+		img.border(cr, 1, bdr, (0, 0));
+		dc := type_color(rules[i].rtype);
+		img.draw(Rect((cx0 + 7, cy0 + 10), (cx0 + 13, cy0 + 16)), dc, nil, (0, 0));
+		img.text((cx0 + 18, cy0 + 6), fg, (0, 0), f_smbd, clipstr(rules[i].category, f_smbd, col_w - 24));
+	}
+	img.clipr = oldclip;
+
+	# Footer
+	img.draw(Rect((px + 2, ly1 + 6), (px + pw - 2, py + ph - 2)), c_barbg, nil, (0, 0));
+	if(rc_err != "")
+		img.text((px + 14, py + ph - 30), c_red, (0, 0), f_smbd, rc_err);
+	else
+		img.text((px + 14, py + ph - 30), c_muted, (0, 0), f_sm, "Enter: Save Rule   Esc: Cancel");
+	sw := f_uibd.width("Save Rule") + 22;
+	cw := f_uibd.width("Cancel") + 20;
+	r_rc_save   = draw_btn(img, px + pw - 14 - sw, py + ph - 38, "Save Rule", 1);
+	r_rc_cancel = draw_btn(img, r_rc_save.min.x - 8 - cw, py + ph - 38, "Cancel", 0);
+}
+
 draw_statusbar(img: ref Image, w, h: int)
 {
 	y0 := h - STAT_H;
@@ -2630,6 +3114,27 @@ run_selftest()
 			total_income, total_expense, savings_rate_pct);
 		raise "fail:test";
 	}
-	sys->print("wm/spend: self-test passed (%d rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s)\n",
+	# Verify keyword suggestion, rule learning, and JSON save/reload round-trip
+	kw := suggest_keyword("3711Wellington Water - BILL PAYMENT");
+	if(kw != "WELLINGTON WATER"){
+		sys->fprint(sys->fildes(2), "FAIL suggest_keyword: got %q, want WELLINGTON WATER\n", kw);
+		raise "fail:test";
+	}
+	hidx := -1;
+	for(ri := 0; ri < len rules; ri++)
+		if(rules[ri].category == "Housing, Rates & Utilities"){ hidx = ri; break; }
+	tpath := "/tmp/spend_rules_selftest.json";
+	sample := ref Txn("2026-12-17", "2026-12", 0, "Bank", -637.46, "3711Wellington Water - BILL PAYMENT", "3711Wellington Water | BILL PAYMENT", "Other / Misc", "expense");
+	(nil, lerr) := learn_rule("WELLINGTON WATER TEST", hidx, sample, tpath);
+	if(lerr != nil){
+		sys->remove(tpath);
+		sys->fprint(sys->fildes(2), "FAIL learn_rule: %s\n", lerr);
+		raise "fail:test";
+	}
+	load_rules_from(tpath);
+	sys->remove(tpath);
+	assert_cls("3711WELLINGTON WATER TEST | BILL PAYMENT", -637.46, "Housing, Rates & Utilities", "expense");
+
+	sys->print("wm/spend: self-test passed (%d rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s, learn_rule=OK)\n",
 		len rules, savings_rate_pct, last_month);
 }

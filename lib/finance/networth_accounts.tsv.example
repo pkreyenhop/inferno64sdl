@@ -7,5 +7,7 @@ retirement_1	Retirement 1	liquid
 retirement_2	Retirement 2	liquid	
 emergency	Emergency Fund	liquid	
 investments	Investments	liquid	
+savings	Savings Account	liquid	
+credit_card	Credit Card	liquid	
 inv_property	Investment Property	property	rental
 home	Home	property	home

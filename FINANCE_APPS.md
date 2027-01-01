@@ -1,6 +1,6 @@
 # Building 9P/Styx Finance Apps in `inferno64sdl`
 
-This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/improv`, `wm/currency`, `wm/vtstock`, `wm/inflation`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
+This guide documents the architecture, conventions, and hard-won concurrency rules for creating and maintaining apps in the **Finance** group (`wm/improv`, `wm/currency`, `wm/vtstock`, `wm/inflation`, `wm/networth`, `wm/fire`, `wm/property`, `wm/spend`, `wm/progress`, and `Apps/!Finance` **Launch All**) so that cross-app 9P/Styx data sharing, session restore (`wmsession`), and shutdown/restart work cleanly without hangs or `emu` panics.
 
 ---
 
@@ -25,7 +25,7 @@ Each Finance app is a self-contained Limbo GUI app that:
 | *(Charon)* | `appl/charon/` | `/mnt/charon` | `/tmp/charon.addr` | `19960–19969` | Browser 9P control |
 | **NZ Inflation** | `appl/wm/inflation.b` | `/mnt/inflation` | `/tmp/inflation.addr` | `19970–19979` | `/usr/inferno/lib/nz_inflation.tsv` (live OECD / Stats NZ quarterly CPI YoY) |
 | **Currency** | `appl/wm/currency.b` | `/mnt/currency` | `/tmp/currency.addr` | `19980–19989` | `/usr/inferno/lib/currency.conf`, `/usr/inferno/lib/fx_rates.tsv` (live ECB daily FX) |
-| *(Next app)* | `appl/wm/<app>.b` | `/mnt/<app>` | `/tmp/<app>.addr` | `19990–19999` | `/usr/inferno/lib/<app>.tsv` |
+| **Progress** | `appl/wm/progress.b` | `/mnt/progress` | `/tmp/progress.addr` | `19990–19999` | Aggregates all 8 Finance 9P peers (offline TSV fallbacks); writes `/usr/inferno/reports/financial_progress_YYYY-MM.md` + `latest.md` |
 
 > **Single source of truth for FX & market data:** `wm/currency` is the configurable FX daemon—by default it tracks live and historical ECB `NZD → AUD/USD/EUR/CHF/GBP` rates (configurable via `/usr/inferno/lib/currency.conf`), exposes `/mnt/currency/{rates,summary,history,ctl,event}`, and caches rates to `/usr/inferno/lib/fx_rates.tsv`. `wm/networth` and `wm/improv` prefer `/mnt/currency/rates` over 9P and fall back to `/mnt/vt/rates` or `/usr/inferno/lib/fx_rates.tsv` when `wm/currency` is closed.
 
@@ -38,6 +38,7 @@ Each Finance app is a self-contained Limbo GUI app that:
 - **`wm/networth` (`/mnt/networth`) → `wm/improv`**: Syncs configured accounts (`/usr/inferno/lib/networth_accounts.tsv`, with `/usr/inferno/lib/networth.tsv` cache fallback) into workbook cells defined in `/usr/inferno/lib/improv_sync.tsv` automatically on `wm/improv` startup or via the **Sync 9P** toolbar button.
 - **`wm/spend` (`/mnt/spend`) ↔ `wm/improv` (`/mnt/improv`)**: Bank & Credit Card CSV classification (`/usr/inferno/lib/spend_rules.json`), FIRE Annual/Monthly spend, Savings Rate, and per-category Last Month & Per Year totals; `wm/improv` syncs `annual_spend` automatically on startup and via **Sync 9P** (or from `wm/spend`'s **Sync Improv**).
 - **`wm/improv` (`/mnt/improv`) ↔ `wm/fire`**: Live parameter sliders and sensitivity sweeps driving `wm/improv` formulas over 9P; `wm/fire` watches `/mnt/improv/event` and automatically refreshes its `Annual Spending` slider and outcomes whenever `wm/improv` syncs or recalculates.
+- **All 8 Finance peers → `wm/progress` (`/mnt/progress`)**: Aggregates live 9P feeds (with offline `/usr/inferno/lib/*.tsv` fallbacks), computes 1M and 12M nominal & Fisher inflation-adjusted (**real**) returns using live NZ CPI, renders an interactive Overview + Markdown Preview GUI, supports headless CLI generation (`wm/progress -o [path.md]`), and saves monthly reports to `/usr/inferno/reports/financial_progress_YYYY-MM.md` + `latest.md`.
 - **`Apps/!Finance` (**Finance → Launch All**)**: Launches the full Finance suite in one click.
 
 ### Personal Configuration & Privacy (`/lib/finance/` → `/usr/inferno/lib/`)
@@ -54,9 +55,9 @@ All personal finance data and mappings live in `/usr/inferno/lib/` (excluded fro
 
 ---
 
-## 2. The Seven Golden Rules (Preventing Crashes & Hangs)
+## 2. The Eight Golden Rules (Preventing Crashes & Hangs)
 
-Every crash or hang we encountered while building the Finance suite came from violating one of these seven Inferno64 rules. Follow all seven in every new app:
+Every crash or hang we encountered while building the Finance suite came from violating one of these eight Inferno64 rules. Follow all eight in every new app:
 
 ### Rule 1 — Always call `sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil)` in `init()`
 - **`NEWPGRP`** gives the app its own process group. Without it, `win.wmctl("exit")` (`killgrp`) kills the launching shell (`bsh` / `wm/sh`) and leaves orphan white windows.
@@ -130,12 +131,49 @@ Every crash or hang we encountered while building the Finance suite came from vi
 - **Never send `Tmsg.Clunk` / `Tmsg.Flush` synchronously to the main GUI goroutine**: On close, the main goroutine leaves its `alt` loop and calls `sys->unmount(nil, mountpt)`, which sends `Tclunk` on the local pipe and blocks until `Rclunk` returns. If `styx_loop` tries to send `Clunk`/`Flush` to `reqc` (read only by the main goroutine), the app **deadlocks permanently on close**.
 - **Pattern** (see `ev_loop` in `appl/wm/improv.b` and `fire_ev_loop` in `appl/wm/fire.b`): Spawn a tiny dedicated `ev_loop` goroutine that owns `waiters` and `queue` and handles `Read`, `Flush`, `Clunk`, `Drop` (EOF), `Emit`, and `Close`. Because `ev_loop` never calls `sys->unmount()` or UI code, `styx_loop` can always clear flushed/clunked waiters without ever deadlocking with shutdown.
 
+### Rule 8 — Handle non-`Read`/`Write` 9P messages and `Navigator` ops off the main GUI loop (prevents close & walk deadlocks)
+- **Why forwarding all `Tmsg` to `reqc` deadlocks on close**: If `styx_loop` blindly sends every `Tmsg` to `reqc` (which is only drained by the main `alt` loop), then clicking Close (`X`) or pressing `Q` exits the `alt` loop and calls `sys->unmount(nil, mountpt)`. `sys->unmount` sends `Tclunk` on the local pipe and blocks waiting for `Rclunk`, while `styx_loop` blocks forever trying to send `Tclunk` to `reqc`.
+- **Why `navc` must have its own `nav_loop` goroutine**: Calling `srv.default(gm)` for `Twalk`/`Tstat` synchronously sends a request to `navc` and waits for a reply. If `navc` is serviced in the same `alt` loop that calls `srv.default(gm)`, the app deadlocks on the very first walk.
+- **Canonical pattern** (used in `wm/progress`, `wm/currency`, `wm/inflation`, `wm/networth`):
+  ```limbo
+  nav_loop(navc: chan of ref Navop)
+  {
+      while((nav := <-navc) != nil)
+          handle_nav(nav);
+  }
+
+  styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
+  {
+      while((gm := <-tchan) != nil){
+          pick m := gm {
+          Readerror =>
+              return;
+          Read =>
+              if(fs_closing){
+                  srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
+                  continue;
+              }
+              reqc <-= ref FsReq(srv, gm);
+          Write =>
+              if(fs_closing){
+                  srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
+                  continue;
+              }
+              reqc <-= ref FsReq(srv, gm);
+          * =>
+              srv.default(gm);
+          }
+      }
+  }
+  ```
+- Only `Read` and `Write` ever touch `reqc` (and are immediately rejected once `fs_closing` is set); `Tclunk`, `Twalk`, `Tstat`, `Tflush`, and all other 9P messages are answered immediately on `styx_loop` + `nav_loop`, so `sys->unmount(nil, mountpt)` always returns cleanly.
+
 ---
 
 ## 3. Step-by-Step Checklist for Adding a New Finance App
 
 1. **Create the Limbo source** at `appl/wm/<app>.b`:
-   - Follow Rules 1–7 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
+   - Follow Rules 1–8 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
    - Support `-t` CLI self-test (`wm/<app> -t`) to verify math, serialization, and parsing headlessly.
    - Pick the next unused loopback port range (`19960–19969`, etc.) and `/tmp/<app>.addr`.
 2. **Register in `appl/wm/mkfile`**:

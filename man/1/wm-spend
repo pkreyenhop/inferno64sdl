@@ -34,7 +34,20 @@ with two-way sync to
 .PP
 The
 .B -t
-option runs the headless classification and CSV self-test against the generic tracked ruleset.
+option runs the headless classification, CSV, and rule-learning self-test against the generic tracked ruleset.
+.SH CONTROLS
+.TP
+.B Click transaction row (Transactions tab)
+Opens the
+.B "Reclassify Transaction \(en Learn Rule"
+modal dialog. Suggests a cleaned uppercase match keyword with a live match count,
+lets you edit the keyword and pick any target category, and saves the learned rule to
+.B /usr/inferno/lib/spend_rules.json
+(removing conflicting exact keywords from other rules), immediately reclassifying
+matching transactions and notifying 9P listeners.
+.TP
+.B Enter / Esc (in Reclassify modal)
+Save the learned rule or cancel.
 .SH CONFIGURATION
 Copy
 .B /lib/finance/spend_rules.json.example
@@ -65,4 +78,5 @@ Synthetic 9P filesystem.
 .B /appl/wm/spend.b
 .SH "SEE ALSO"
 .IR wm-improv (1),
-.IR wm-fire (1)
+.IR wm-fire (1),
+.IR wm-progress (1)
