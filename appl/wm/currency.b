@@ -50,6 +50,9 @@ include "styxservers.m";
 	Styxserver, Navigator, Navop: import styxservers;
 include "httpget.m";
 	httpget: Httpget;
+include "fin9p.m";
+	fin9p: Fin9p;
+	Server, FsReq: import fin9p;
 
 WmCurrency: module
 {
@@ -110,11 +113,6 @@ FetchMsg: adt {
 	err:  string;
 };
 
-FsReq: adt {
-	srv: ref Styxserver;
-	gm:  ref Tmsg;
-};
-
 RangeSpec: adt {
 	label: string;
 	days:  int;		# approximate trading days (-1 = YTD, 0 = all)
@@ -158,7 +156,7 @@ loading := 0;
 fetch_seq := 0;
 tmp_counter := 0;
 status_msg := "Mounted /mnt/currency";
-fx_srv: ref Styxserver;
+fx_fs: ref Fin9p->Server;
 fetchc: chan of ref FetchMsg;
 
 # Interactive hit rects
@@ -166,15 +164,6 @@ r_btn_ref: Rect;
 r_cards: array of Rect;
 r_ranges: array of Rect;
 r_plot: Rect;
-
-# 9P/Styx server state
-evwaiters: list of ref Tmsg.Read;
-evqueue: list of string;
-fs_closing := 0;
-listen_cfd: ref Sys->FD;
-tcp_cfds: list of ref Sys->FD;
-bound_addr := "";
-listen_donec: chan of int;
 
 init(ctxt: ref Draw->Context, argv: list of string)
 {
@@ -250,8 +239,14 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	status_msg = sys->sprint("9P: /mnt/currency  |  %s (%s) — fetching live ECB rates...", base_ccy, latest_date);
 	redraw(win);
 
-	(srv, reqc) := start_fxfs(MOUNT_PT);
-	fx_srv = srv;
+	styx = load Styx Styx->PATH;
+	styxservers = load Styxservers Styxservers->PATH;
+	styx->init();
+	styxservers->init(styx);
+	fin9p = load Fin9p Fin9p->PATH;
+	fin9p->init();
+	fx_fs = fin9p->start(MOUNT_PT, ADDR_FILE, 19980, 19989, FS_NAMES, QCTL, QEVENT);
+	reqc := fx_fs.reqc;
 
 	trigger_fetch();
 
@@ -260,7 +255,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 	ctl := <-win.ctl or
 	ctl = <-win.ctxt.ctl =>
 		if(ctl == "exit"){
-			shutdown_fxfs(MOUNT_PT);
+			fx_fs.shutdown();
 			win.wmctl(ctl);
 			exit;
 		}
@@ -290,7 +285,7 @@ init(ctxt: ref Draw->Context, argv: list of string)
 				if(last.vals[i] > 0.0)
 					latest_vals[i] = last.vals[i];
 			save_fx_cache();
-			emit_event(srv, "rates\n");
+			fx_fs.emit("rates\n");
 			status_msg = sys->sprint("9P: /mnt/currency  |  Live ECB %s (%s, %d trading days)",
 				base_ccy, latest_date, len days);
 		}
@@ -704,190 +699,7 @@ visible_days(): array of ref FxDay
 	return days[n - nd:n];
 }
 
-# --- 9P / Styx Filesystem (/mnt/currency) ---
-
-start_fxfs(mountpt: string): (ref Styxserver, chan of ref FsReq)
-{
-	styx = load Styx Styx->PATH;
-	styxservers = load Styxservers Styxservers->PATH;
-	styx->init();
-	styxservers->init(styx);
-
-	p := array[2] of ref Sys->FD;
-	if(sys->pipe(p) < 0){
-		sys->fprint(sys->fildes(2), "wm/currency: pipe failed: %r\n");
-		raise "fail:pipe";
-	}
-	navc := chan of ref Navop;
-	reqc := chan of ref FsReq;
-	spawn nav_loop(navc);
-	nav := Navigator.new(navc);
-	(tchan, srv) := Styxserver.new(p[0], nav, big QROOT);
-	spawn styx_loop(tchan, srv, reqc);
-
-	spawn mount_local(p[1], mountpt);
-	spawn start_tcp_listener(navc, reqc);
-
-	return (srv, reqc);
-}
-
-nav_loop(navc: chan of ref Navop)
-{
-	while((nav := <-navc) != nil)
-		handle_nav(nav);
-}
-
-styx_loop(tchan: chan of ref Tmsg, srv: ref Styxserver, reqc: chan of ref FsReq)
-{
-	while((gm := <-tchan) != nil){
-		pick m := gm {
-		Readerror =>
-			return;
-		Read =>
-			if(fs_closing){
-				srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
-				continue;
-			}
-			reqc <-= ref FsReq(srv, gm);
-		Write =>
-			if(fs_closing){
-				srv.reply(ref Rmsg.Error(m.tag, "shutting down"));
-				continue;
-			}
-			reqc <-= ref FsReq(srv, gm);
-		* =>
-			srv.default(gm);
-		}
-	}
-}
-
-mount_local(fd: ref Sys->FD, mountpt: string)
-{
-	sys->mount(fd, nil, mountpt, Sys->MREPL, nil);
-}
-
-start_tcp_listener(navc: chan of ref Navop, reqc: chan of ref FsReq)
-{
-	c: Sys->Connection;
-	addr := "";
-	for(port := 19980; port < 19990; port++){
-		a := sys->sprint("tcp!127.0.0.1!%d", port);
-		(ok, lc) := sys->announce(a);
-		if(ok >= 0){
-			c = lc;
-			addr = a;
-			break;
-		}
-	}
-	if(addr == "")
-		return;
-
-	bound_addr = addr;
-	listen_cfd = c.cfd;
-	listen_donec = chan of int;
-
-	fd := sys->create(ADDR_FILE, Sys->OWRITE, 8r664);
-	if(fd != nil){
-		b := array of byte (addr + "\n");
-		sys->write(fd, b, len b);
-	}
-
-	for(;;){
-		(lok, nc) := sys->listen(c);
-		if(lok < 0 || fs_closing)
-			break;
-		dfd := sys->open(nc.dir + "/data", Sys->ORDWR);
-		if(dfd != nil){
-			if(nc.cfd != nil)
-				tcp_cfds = nc.cfd :: tcp_cfds;
-			(tchan, tsrv) := Styxserver.new(dfd, Navigator.new(navc), big QROOT);
-			dfd = nil;
-			spawn styx_loop(tchan, tsrv, reqc);
-		}
-	}
-	listen_donec <-= 1;
-}
-
-shutdown_fxfs(mountpt: string)
-{
-	fs_closing = 1;
-	sys->remove(ADDR_FILE);
-	if(bound_addr != ""){
-		sys->dial(bound_addr, nil);
-		if(listen_donec != nil)
-			<-listen_donec;
-		bound_addr = "";
-	}
-	if(listen_cfd != nil){
-		sys->fprint(listen_cfd, "hangup");
-		listen_cfd = nil;
-	}
-	for(l := tcp_cfds; l != nil; l = tl l)
-		if(hd l != nil) sys->fprint(hd l, "hangup");
-	tcp_cfds = nil;
-	sys->unmount(nil, mountpt);
-	sys->sleep(50);
-}
-
-mk_dir(qpath: int): ref Sys->Dir
-{
-	d := ref Sys->zerodir;
-	d.uid = "inferno";
-	d.gid = "inferno";
-	if(qpath == QROOT){
-		d.name = ".";
-		d.qid = Sys->Qid(big QROOT, 0, Sys->QTDIR);
-		d.mode = Sys->DMDIR | 8r555;
-	} else {
-		d.name = FS_NAMES[qpath];
-		d.qid = Sys->Qid(big qpath, 0, Sys->QTFILE);
-		if(qpath == QCTL)
-			d.mode = 8r666;
-		else
-			d.mode = 8r444;
-	}
-	return d;
-}
-
-handle_nav(nav: ref Navop)
-{
-	pick m := nav {
-	Stat =>
-		q := int m.path;
-		if(q >= 0 && q < len FS_NAMES)
-			m.reply <-= (mk_dir(q), nil);
-		else
-			m.reply <-= (nil, Styxservers->Enotfound);
-	Walk =>
-		if(int m.path != QROOT){
-			m.reply <-= (nil, Styxservers->Enotfound);
-			return;
-		}
-		if(m.name == ".."){
-			m.reply <-= (mk_dir(QROOT), nil);
-			return;
-		}
-		for(i := 1; i < len FS_NAMES; i++){
-			if(FS_NAMES[i] == m.name){
-				m.reply <-= (mk_dir(i), nil);
-				return;
-			}
-		}
-		m.reply <-= (nil, Styxservers->Enotfound);
-	Readdir =>
-		if(int m.path != QROOT){
-			m.reply <-= (nil, nil);
-			return;
-		}
-		start := m.offset;
-		cnt := m.count;
-		for(i := start; i < len FS_NAMES - 1 && cnt > 0; i++){
-			m.reply <-= (mk_dir(i + 1), nil);
-			cnt--;
-		}
-		m.reply <-= (nil, nil);
-	}
-}
+# --- 9P / Styx Filesystem (/mnt/currency via Fin9p) ---
 
 format_file(qpath: int): string
 {
@@ -923,24 +735,6 @@ format_file(qpath: int): string
 	}
 }
 
-emit_event(srv: ref Styxserver, msg: string)
-{
-	if(evwaiters != nil){
-		r := hd evwaiters;
-		evwaiters = tl evwaiters;
-		srv.reply(ref Rmsg.Read(r.tag, array of byte msg));
-		return;
-	}
-	evqueue = evqueue_append(evqueue, msg);
-}
-
-evqueue_append(l: list of string, s: string): list of string
-{
-	if(l == nil)
-		return s :: nil;
-	return hd l :: evqueue_append(tl l, s);
-}
-
 handle_fsreq(srv: ref Styxserver, gm: ref Tmsg): int
 {
 	if(gm == nil)
@@ -957,16 +751,6 @@ handle_fsreq(srv: ref Styxserver, gm: ref Tmsg): int
 			return 0;
 		}
 		q := int c.path;
-		if(q == QEVENT){
-			if(evqueue != nil){
-				ev := hd evqueue;
-				evqueue = tl evqueue;
-				srv.reply(ref Rmsg.Read(m.tag, array of byte ev));
-			} else {
-				evwaiters = m :: evwaiters;
-			}
-			return 0;
-		}
 		data := array of byte format_file(q);
 		srv.reply(styxservers->readbytes(m, data));
 		return 0;
@@ -1087,7 +871,7 @@ handle_key(win: ref Window, c: int)
 {
 	case c {
 	'q' or 'Q' or 17 =>
-		shutdown_fxfs(MOUNT_PT);
+		fx_fs.shutdown();
 		win.wmctl("exit");
 		exit;
 	'r' or 'R' =>
