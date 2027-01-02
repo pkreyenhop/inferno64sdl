@@ -973,7 +973,7 @@ add_csv_file(path: string, save: int): string
 
 save_files_list()
 {
-	fd := sys->create(FILES_LIST, Sys->OWRITE, 8r664);
+	fd := sys->create(FILES_LIST, Sys->OWRITE, 8r600);
 	if(fd == nil) return;
 	out := "";
 	for(i := 0; i < len loaded_files; i++)

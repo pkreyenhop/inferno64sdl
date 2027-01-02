@@ -1213,13 +1213,13 @@ save_report(r: ref ReportData, custom_path: string): string
 	if(r == nil || r.md_text == "")
 		return nil;
 	if(sys->stat(REPORTS_DIR).t0 < 0)
-		sys->create(REPORTS_DIR, Sys->OREAD, Sys->DMDIR | 8r755);
+		sys->create(REPORTS_DIR, Sys->OREAD, Sys->DMDIR | 8r700);
 
 	path := custom_path;
 	if(path == "")
 		path = sys->sprint("%s/financial_progress_%s.md", REPORTS_DIR, r.gen_ym);
 
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return nil;
 	b := array of byte r.md_text;
@@ -1229,7 +1229,7 @@ save_report(r: ref ReportData, custom_path: string): string
 
 	# Also update latest.md for quick access
 	if(custom_path == ""){
-		lfd := sys->create(LATEST_MD, Sys->OWRITE, 8r664);
+		lfd := sys->create(LATEST_MD, Sys->OWRITE, 8r600);
 		if(lfd != nil)
 			sys->write(lfd, b, len b);
 	}

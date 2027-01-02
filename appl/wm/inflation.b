@@ -505,7 +505,7 @@ parse_oecd_csv(path: string): (array of ref CpiPoint, string)
 
 save_cache(path: string, arr: array of ref CpiPoint): string
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("%r");
 	out := "# period\trate_pct\trate_dec\n";
@@ -1119,7 +1119,7 @@ draw_statusbar(img: ref Image, w, h: int)
 run_selftest()
 {
 	csv_path := "/tmp/inflation_selftest.csv";
-	fd := sys->create(csv_path, Sys->OWRITE, 8r664);
+	fd := sys->create(csv_path, Sys->OWRITE, 8r600);
 	if(fd == nil){
 		sys->fprint(sys->fildes(2), "FAIL: cannot create %s\n", csv_path);
 		raise "fail:test";

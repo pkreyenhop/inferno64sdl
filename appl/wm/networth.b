@@ -624,7 +624,7 @@ serialize_history(): string
 
 save_data(path: string): string
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot write %s: %r", path);
 	txt := serialize_history();
@@ -740,7 +740,7 @@ parse_rates_file(path: string, is_live: int): ref FxRates
 
 save_fx_cache(fx: ref FxRates)
 {
-	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r664);
+	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return;
 	out := sys->sprint("# base=NZD date=%s\n", fx.date);

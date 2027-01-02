@@ -351,7 +351,7 @@ apply_flat_text(b: ref Book, text: string): (int, string)
 
 save_flat(b: ref Book, path: string): string
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot create %s: %r", path);
 	return write_all(fd, array of byte book_to_flat(b));
@@ -851,7 +851,7 @@ ods_content_xml(b: ref Book): string
 
 save_ods(b: ref Book, path: string): string
 {
-	fd := sys->create(path, Sys->OWRITE, 8r666);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot create %s: %r", path);
 
@@ -1042,7 +1042,7 @@ save_csv(b: ref Book, sidx: int, path: string): string
 	if(sidx < 0 || sidx >= len b.sheets)
 		return "invalid sheet";
 	sh := b.sheets[sidx];
-	fd := sys->create(path, Sys->OWRITE, 8r666);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot create %s: %r", path);
 	maxr := -1;
@@ -1079,7 +1079,7 @@ save_compare_csv(b: ref Book, path: string): string
 	if(b == nil || b.scenarios == nil)
 		return "no scenarios";
 	rows := F->build_compare_matrix(b);
-	fd := sys->create(path, Sys->OWRITE, 8r666);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot create %s: %r", path);
 	nsc := len b.scenarios;

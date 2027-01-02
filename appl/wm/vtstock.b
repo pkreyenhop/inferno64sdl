@@ -488,7 +488,7 @@ format_rates_tsv(fx: ref FxRates): string
 
 save_fx_cache(fx: ref FxRates)
 {
-	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r664);
+	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return;
 	b := array of byte format_rates_tsv(fx);

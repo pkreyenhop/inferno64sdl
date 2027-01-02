@@ -719,10 +719,10 @@ savesession()
 	if(slash > 0){
 		dir := sessionpath[0:slash];
 		if(sys->stat(dir).t0 < 0)
-			sys->create(dir, Sys->OREAD, Sys->DMDIR | 8r755);
+			sys->create(dir, Sys->OREAD, Sys->DMDIR | 8r700);
 	}
 
-	fd := sys->create(sessionpath, Sys->OWRITE, 8r644);
+	fd := sys->create(sessionpath, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return;
 	out := "# Saved Inferno desktop session\n";

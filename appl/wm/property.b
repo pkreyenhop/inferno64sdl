@@ -733,7 +733,7 @@ parse_oneroof_html(html: string): real
 
 save_adjustments(path: string)
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil) return;
 	out := "# key\tadj_pct\tadj_fixed\n";
 	for(i := 0; i < len props; i++)
@@ -778,7 +778,7 @@ serialize_history(): string
 
 save_history(path: string)
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil) return;
 	b := array of byte serialize_history();
 	sys->write(fd, b, len b);

@@ -484,7 +484,7 @@ format_rates_tsv(): string
 
 save_fx_cache()
 {
-	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r664);
+	fd := sys->create(FX_CACHE, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return;
 	b := array of byte format_rates_tsv();
@@ -1247,7 +1247,7 @@ run_selftest()
 		raise "fail:test";
 	}
 	jp := "/tmp/currency_selftest.json";
-	fd := sys->create(jp, Sys->OWRITE, 8r664);
+	fd := sys->create(jp, Sys->OWRITE, 8r600);
 	sample := "{\"base\":\"NZD\",\"end_date\":\"2026-12-28\",\"rates\":{" +
 		"\"2026-12-28\":{\"USD\":0.58,\"EUR\":0.53,\"CHF\":0.50,\"GBP\":0.45}," +
 		"\"2026-12-27\":{\"USD\":0.57,\"EUR\":0.52,\"CHF\":0.49,\"GBP\":0.44}}}";
