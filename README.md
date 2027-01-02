@@ -19,7 +19,7 @@ Inferno represents services, devices, network interfaces, and application state 
 
 ### Desktop, Modernized GUI & Window Manager (`wm/wm`)
 - **Hosted `emu` runtime** and **Limbo compiler (`limbo`)**, `mk`, `iyacc`, `ndate`, and full Dis userland (`appl/` -> `dis/`).
-- **Modern cryptography, TLS 1.3 & pure-Limbo HTTP/HTTPS**: thread-safe `$Tls` builtin (`release()`/`acquire()` around blocking TLS handshakes + locked PRNG backed by kernel `/dev/urandom`), pure-Limbo `Httpget` (`module/httpget.m`, `appl/lib/httpget.b`, `hget`) with `gzip` and early-stop support (zero `curl` dependencies across all apps), and **SQLite** builtin bindings (`$Sqlite`).
+- **Modern cryptography, TLS 1.3 & pure-Limbo HTTP/HTTPS**: thread-safe `$Tls` builtin (`release()`/`acquire()` around blocking TLS handshakes, X.509 certificate validity & RFC 6125 SAN/CN hostname verification, and locked PRNG backed by kernel `/dev/urandom`), pure-Limbo `Httpget` (`module/httpget.m`, `appl/lib/httpget.b`, `hget`) with `gzip` and early-stop support (zero `curl` dependencies across all apps), and **SQLite** builtin bindings (`$Sqlite`).
 - **Neutral Modern Light GUI theme** (`libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c`, `appl/lib/titlebar.b`, `appl/lib/dialog.b`, `appl/lib/selectfile.b`, `appl/wm/toolbar.b`, `appl/wm/pinboard.b`, and all legacy `appl/wm/*.b` apps):
   - Clean 18 pt Bitstream Vera typography across widgets, menus, Shell, Acme, Sheet, and FIRE.
   - Flat 1 px hairline borders, high-contrast dark charcoal focused (`#27272a`) / slate unfocused (`#52525b`) title bars, slim `#2563eb` accent sliders, and crisp neutral white/grey surfaces.
