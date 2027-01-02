@@ -43,7 +43,7 @@ Each Finance app is a self-contained Limbo GUI app that:
 
 ### Personal Configuration & Privacy (`/lib/finance/` → `/usr/inferno/lib/`)
 
-All personal finance data and mappings live in `/usr/inferno/lib/` (excluded from git via `/usr/` in `.gitignore`). Run **`finance-init`** (or `finance-init -c` to validate without writing) to automatically scaffold any missing files from `/lib/finance/*.example`, validate JSON/TSV syntax, and check live 9P peer connectivity. Generic templates are tracked in `/lib/finance/`:
+All personal finance data and mappings live in `/usr/inferno/lib/` (excluded from git via `/usr/` in `.gitignore`). Run **`finance-init`** (or `finance-init -c` to validate without writing) to automatically scaffold any missing files from `/lib/finance/*.example`, validate JSON/TSV syntax, and check live 9P peer connectivity. To securely back up and sync `/usr/inferno/` across PCs using `age` encryption + a private Git repo, use `./scripts/vault.sh` (`init`, `keygen`, `push`, `pull`, `status`). Generic templates are tracked in `/lib/finance/`:
 
 - `/lib/finance/properties.tsv.example` → `/usr/inferno/lib/properties.tsv` (1..N properties, types `home`/`rental`/`commercial`/`land`, portal URLs)
 - `/lib/finance/networth_accounts.tsv.example` → `/usr/inferno/lib/networth_accounts.tsv` (account keys & labels)

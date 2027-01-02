@@ -1,0 +1,416 @@
+#!/usr/bin/env sh
+# scripts/vault.sh — End-to-end encrypted backup & multi-PC sync for usr/inferno/
+# Uses `age` (keyfile or passphrase mode) + a private Git repository.
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+USR_DIR="$ROOT/usr/inferno"
+CFG_DIR="${INFERNO_VAULT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/inferno64-vault}"
+CFG_FILE="$CFG_DIR/config"
+DEFAULT_VAULT_DIR="${INFERNO_VAULT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/inferno64-vault}"
+DEFAULT_KEYFILE="$CFG_DIR/key.txt"
+AGE_BIN="${VAULT_AGE_BIN:-age}"
+AGE_KEYGEN_BIN="${VAULT_AGE_KEYGEN_BIN:-age-keygen}"
+
+usage() {
+    cat <<EOF
+Usage: $(basename "$0") <command> [options]
+
+End-to-end encrypted sync of usr/inferno/ configs & financial data via age + private Git repo.
+
+Commands:
+  init <repo-url> [--mode keyfile|passphrase] [--keyfile <path>]
+      Configure private vault repo and encryption mode (supports both keyfile and passphrase).
+  keygen [--keyfile <path>]
+      Generate an age keypair at ~/.config/inferno64-vault/key.txt (chmod 600) and enable keyfile mode.
+  push [message] [--force] [--include-media]
+      Encrypt usr/inferno/ -> vault.tar.gz.age, commit, and push to the private vault repo.
+      Refuses to overwrite if another PC pushed newer commits unless --force is given.
+  pull [--skip-session]
+      Pull latest vault.tar.gz.age, back up current usr/inferno/ to /tmp, decrypt, extract, and validate.
+  status
+      Show vault repo, encryption mode, last sync metadata, and remote sync state.
+EOF
+}
+
+require_age() {
+    if ! command -v "$AGE_BIN" >/dev/null 2>&1; then
+        cat >&2 <<EOF
+Error: '$AGE_BIN' is not installed.
+Install age first:
+  macOS:        brew install age
+  Arch/Omarchy: sudo pacman -S age
+  Debian/Ubuntu:sudo apt-get install age
+EOF
+        exit 1
+    fi
+}
+
+sha256_file() {
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    else
+        echo "unavailable"
+    fi
+}
+
+load_config() {
+    if [ ! -f "$CFG_FILE" ]; then
+        echo "Error: vault not initialized. Run: ./scripts/vault.sh init <private-git-url>" >&2
+        exit 1
+    fi
+    # shellcheck disable=SC1090
+    . "$CFG_FILE"
+    VAULT_DIR="${VAULT_DIR:-$DEFAULT_VAULT_DIR}"
+    VAULT_KEYFILE="${VAULT_KEYFILE:-$DEFAULT_KEYFILE}"
+    VAULT_MODE="${VAULT_MODE:-passphrase}"
+}
+
+save_config() {
+    mkdir -p "$CFG_DIR"
+    chmod 700 "$CFG_DIR"
+    umask 077
+    cat > "$CFG_FILE" <<EOF
+VAULT_REPO="$VAULT_REPO"
+VAULT_DIR="$VAULT_DIR"
+VAULT_MODE="$VAULT_MODE"
+VAULT_KEYFILE="$VAULT_KEYFILE"
+EOF
+    chmod 600 "$CFG_FILE"
+}
+
+detect_emu() {
+    case "$(uname -s)" in
+        Darwin) shost="MacOSX" ;;
+        Linux)  shost="Linux" ;;
+        *)      return 1 ;;
+    esac
+    case "$(uname -m)" in
+        arm64|aarch64) otype="arm64" ;;
+        x86_64|amd64)  otype="amd64" ;;
+        *)             return 1 ;;
+    esac
+    cand="$ROOT/$shost/$otype/bin/emu"
+    [ -x "$cand" ] && echo "$cand"
+}
+
+cmd_keygen() {
+    if ! command -v "$AGE_KEYGEN_BIN" >/dev/null 2>&1; then
+        echo "Error: '$AGE_KEYGEN_BIN' not found. Install age (brew install age / pacman -S age / apt install age)." >&2
+        exit 1
+    fi
+    kf="$DEFAULT_KEYFILE"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --keyfile) kf="$2"; shift 2 ;;
+            *) echo "Unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    mkdir -p "$(dirname "$kf")"
+    chmod 700 "$(dirname "$kf")"
+    if [ -f "$kf" ]; then
+        echo "Keyfile already exists at $kf (not overwriting)."
+        pub="$(awk '/^# public key:/ {print $4}' "$kf")"
+        echo "Public key: $pub"
+    else
+        umask 077
+        "$AGE_KEYGEN_BIN" -o "$kf"
+        chmod 600 "$kf"
+        pub="$(awk '/^# public key:/ {print $4}' "$kf")"
+        echo ""
+        echo "Created age keypair at: $kf (chmod 600)"
+        echo "Public key: $pub"
+        echo "IMPORTANT: Store a copy of $kf in your password manager so you can unlock on other PCs."
+    fi
+    if [ -f "$CFG_FILE" ]; then
+        load_config
+        VAULT_MODE="keyfile"
+        VAULT_KEYFILE="$kf"
+        save_config
+        echo "Updated $CFG_FILE -> VAULT_MODE=keyfile"
+    fi
+}
+
+cmd_init() {
+    if [ $# -lt 1 ]; then
+        echo "Error: missing <private-git-url>" >&2
+        usage >&2
+        exit 1
+    fi
+    repo="$1"
+    shift
+    mode=""
+    kf="$DEFAULT_KEYFILE"
+    vdir="$DEFAULT_VAULT_DIR"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --mode)    mode="$2"; shift 2 ;;
+            --keyfile) kf="$2"; shift 2 ;;
+            --dir)     vdir="$2"; shift 2 ;;
+            *) echo "Unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+    if [ -z "$mode" ]; then
+        if [ -f "$kf" ]; then
+            mode="keyfile"
+        else
+            mode="passphrase"
+        fi
+    fi
+    if [ "$mode" != "keyfile" ] && [ "$mode" != "passphrase" ]; then
+        echo "Error: --mode must be 'keyfile' or 'passphrase'" >&2
+        exit 1
+    fi
+
+    if [ -d "$vdir/.git" ]; then
+        echo "==> Updating existing vault clone at $vdir..."
+        git -C "$vdir" remote set-url origin "$repo"
+        git -C "$vdir" fetch origin || true
+    else
+        echo "==> Cloning vault repository into $vdir..."
+        mkdir -p "$(dirname "$vdir")"
+        git clone "$repo" "$vdir"
+    fi
+
+    VAULT_REPO="$repo"
+    VAULT_DIR="$vdir"
+    VAULT_MODE="$mode"
+    VAULT_KEYFILE="$kf"
+    save_config
+
+    echo "==> Vault initialized!"
+    echo "    Repo:    $VAULT_REPO"
+    echo "    Local:   $VAULT_DIR"
+    echo "    Mode:    $VAULT_MODE"
+    if [ "$VAULT_MODE" = "keyfile" ]; then
+        echo "    Keyfile: $VAULT_KEYFILE"
+        if [ ! -f "$VAULT_KEYFILE" ]; then
+            echo "    Note: $VAULT_KEYFILE does not exist yet. Copy it from your password manager or run:"
+            echo "          ./scripts/vault.sh keygen"
+        fi
+    else
+        echo "    Tip: Run './scripts/vault.sh keygen' anytime to switch to passwordless age keyfile mode."
+    fi
+}
+
+cmd_push() {
+    require_age
+    load_config
+    force=0
+    include_media=0
+    msg=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --force)         force=1; shift ;;
+            --include-media) include_media=1; shift ;;
+            -*)              echo "Unknown option: $1" >&2; exit 1 ;;
+            *)               msg="$1"; shift ;;
+        esac
+    done
+
+    if [ ! -d "$USR_DIR" ]; then
+        echo "Error: $USR_DIR does not exist." >&2
+        exit 1
+    fi
+
+    # Conflict guard: check if another PC pushed newer commits
+    git -C "$VAULT_DIR" fetch origin >/dev/null 2>&1 || true
+    upstream="$(git -C "$VAULT_DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+    if [ -n "$upstream" ]; then
+        behind="$(git -C "$VAULT_DIR" rev-list --count "HEAD..$upstream" 2>/dev/null || echo 0)"
+        if [ "$behind" -gt 0 ] && [ "$force" -eq 0 ]; then
+            echo "Error: vault remote is $behind commit(s) ahead (another PC pushed newer data)." >&2
+            echo "Run './scripts/vault.sh pull' first, or pass '--force' to overwrite." >&2
+            exit 1
+        fi
+    fi
+
+    umask 077
+    tmp_dir="$(mktemp -d /tmp/inferno_vault_push.XXXXXX)"
+    trap 'rm -rf "$tmp_dir"' EXIT INT TERM
+
+    tar_file="$tmp_dir/vault.tar.gz"
+    enc_file="$tmp_dir/vault.tar.gz.age"
+
+    # Build exclusion list
+    set -- \
+        --exclude='usr/inferno/tmp' \
+        --exclude='usr/inferno/tmp/*' \
+        --exclude='usr/inferno/charon' \
+        --exclude='usr/inferno/charon/*' \
+        --exclude='usr/inferno/keyring' \
+        --exclude='usr/inferno/keyring/*' \
+        --exclude='.DS_Store' \
+        --exclude='*/.DS_Store'
+    if [ "$include_media" -eq 0 ]; then
+        set -- "$@" \
+            --exclude='usr/inferno/books' \
+            --exclude='usr/inferno/books/*' \
+            --exclude='usr/inferno/zgames' \
+            --exclude='usr/inferno/zgames/*'
+    fi
+
+    tar -C "$ROOT" -czf "$tar_file" "$@" usr/inferno
+    fcount="$(tar -tzf "$tar_file" | grep -cv '/$' || true)"
+
+    if [ "$VAULT_MODE" = "keyfile" ]; then
+        if [ ! -f "$VAULT_KEYFILE" ]; then
+            echo "Error: keyfile $VAULT_KEYFILE not found. Run './scripts/vault.sh keygen' or copy from password manager." >&2
+            exit 1
+        fi
+        pub="$(awk '/^# public key:/ {print $4}' "$VAULT_KEYFILE")"
+        if [ -z "$pub" ]; then
+            echo "Error: could not read public key from $VAULT_KEYFILE" >&2
+            exit 1
+        fi
+        "$AGE_BIN" -r "$pub" -o "$enc_file" "$tar_file"
+    else
+        echo "==> Encrypting vault with passphrase (age -p)..."
+        "$AGE_BIN" -p -o "$enc_file" "$tar_file"
+    fi
+
+    digest="$(sha256_file "$enc_file")"
+    ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+    host="$(hostname -s 2>/dev/null || hostname)"
+
+    mv "$enc_file" "$VAULT_DIR/vault.tar.gz.age"
+    cat > "$VAULT_DIR/manifest.txt" <<EOF
+timestamp_utc=$ts
+host=$host
+mode=$VAULT_MODE
+file_count=$fcount
+include_media=$include_media
+sha256=$digest
+EOF
+
+    git -C "$VAULT_DIR" add vault.tar.gz.age manifest.txt
+    if [ -z "$msg" ]; then
+        msg="vault: sync from $host ($ts, $fcount files)"
+    fi
+    git -C "$VAULT_DIR" commit -m "$msg"
+    if [ "$force" -eq 1 ]; then
+        git -C "$VAULT_DIR" push --force-with-lease origin HEAD
+    else
+        git -C "$VAULT_DIR" push origin HEAD
+    fi
+
+    echo "==> Pushed encrypted vault ($fcount files, mode=$VAULT_MODE, sha256=${digest})"
+}
+
+cmd_pull() {
+    require_age
+    load_config
+    skip_session=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --skip-session) skip_session=1; shift ;;
+            *) echo "Unknown option: $1" >&2; exit 1 ;;
+        esac
+    done
+
+    echo "==> Pulling latest encrypted vault from $VAULT_REPO..."
+    git -C "$VAULT_DIR" pull --ff-only
+
+    enc_file="$VAULT_DIR/vault.tar.gz.age"
+    if [ ! -f "$enc_file" ]; then
+        echo "Error: $enc_file not found in vault repository." >&2
+        exit 1
+    fi
+
+    # Verify ciphertext SHA-256 against manifest if present
+    if [ -f "$VAULT_DIR/manifest.txt" ]; then
+        expected="$(awk -F= '/^sha256=/ {print $2}' "$VAULT_DIR/manifest.txt")"
+        actual="$(sha256_file "$enc_file")"
+        if [ -n "$expected" ] && [ "$actual" != "unavailable" ] && [ "$expected" != "$actual" ]; then
+            echo "Error: SHA-256 mismatch on vault.tar.gz.age (expected $expected, got $actual)!" >&2
+            exit 1
+        fi
+    fi
+
+    umask 077
+    tmp_dir="$(mktemp -d /tmp/inferno_vault_pull.XXXXXX)"
+    trap 'rm -rf "$tmp_dir"' EXIT INT TERM
+    tar_file="$tmp_dir/vault.tar.gz"
+
+    if [ "$VAULT_MODE" = "keyfile" ]; then
+        if [ ! -f "$VAULT_KEYFILE" ]; then
+            echo "Error: keyfile $VAULT_KEYFILE not found. Copy it from your password manager first." >&2
+            exit 1
+        fi
+        "$AGE_BIN" -d -i "$VAULT_KEYFILE" -o "$tar_file" "$enc_file"
+    else
+        echo "==> Decrypting vault with passphrase..."
+        "$AGE_BIN" -d -o "$tar_file" "$enc_file"
+    fi
+
+    # Safety backup of current local usr/inferno/ before extracting
+    if [ -d "$USR_DIR" ]; then
+        bkp="/tmp/inferno_pre_pull_$(date '+%Y%m%d_%H%M%S').tar.gz"
+        tar -C "$ROOT" -czf "$bkp" usr/inferno
+        chmod 600 "$bkp"
+        echo "==> Backed up existing local usr/inferno/ to $bkp"
+    fi
+
+    mkdir -p "$ROOT/usr"
+    if [ "$skip_session" -eq 1 ]; then
+        tar -C "$ROOT" -xzf "$tar_file" --exclude='usr/inferno/lib/wmsession'
+    else
+        tar -C "$ROOT" -xzf "$tar_file"
+    fi
+
+    echo "==> Restored usr/inferno/ from encrypted vault."
+
+    emu="$(detect_emu || true)"
+    if [ -n "$emu" ] && [ -f "$ROOT/dis/finance-init.dis" ]; then
+        echo "==> Validating restored Finance configs (finance-init -c)..."
+        SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 "$emu" -r "$ROOT" /dis/sh.dis -c \
+            'finance-init -c; echo halt > /dev/sysctl' || true
+    fi
+}
+
+cmd_status() {
+    load_config
+    echo "Vault Configuration ($CFG_FILE):"
+    echo "  Repo:    $VAULT_REPO"
+    echo "  Local:   $VAULT_DIR"
+    echo "  Mode:    $VAULT_MODE"
+    if [ "$VAULT_MODE" = "keyfile" ]; then
+        if [ -f "$VAULT_KEYFILE" ]; then
+            echo "  Keyfile: $VAULT_KEYFILE (present)"
+        else
+            echo "  Keyfile: $VAULT_KEYFILE (MISSING)"
+        fi
+    fi
+    if [ -f "$VAULT_DIR/manifest.txt" ]; then
+        echo ""
+        echo "Last Vault Snapshot:"
+        sed 's/^/  /' "$VAULT_DIR/manifest.txt"
+    fi
+    git -C "$VAULT_DIR" fetch origin >/dev/null 2>&1 || true
+    upstream="$(git -C "$VAULT_DIR" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+    if [ -n "$upstream" ]; then
+        behind="$(git -C "$VAULT_DIR" rev-list --count "HEAD..$upstream" 2>/dev/null || echo 0)"
+        ahead="$(git -C "$VAULT_DIR" rev-list --count "$upstream..HEAD" 2>/dev/null || echo 0)"
+        echo ""
+        echo "Remote Sync: ahead=$ahead, behind=$behind"
+    fi
+}
+
+if [ $# -lt 1 ]; then
+    usage
+    exit 1
+fi
+
+cmd="$1"
+shift
+case "$cmd" in
+    init)       cmd_init "$@" ;;
+    keygen)     cmd_keygen "$@" ;;
+    push)       cmd_push "$@" ;;
+    pull)       cmd_pull "$@" ;;
+    status)     cmd_status "$@" ;;
+    -h|--help)  usage ;;
+    *)          echo "Unknown command: $cmd" >&2; usage >&2; exit 1 ;;
+esac

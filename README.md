@@ -142,6 +142,30 @@ All Limbo apps use native `$Tls` (`appl/lib/httpget.b`) with zero `curl` or thir
 Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 ```
 
+### Encrypted Multi-PC Config & Data Sync (`scripts/vault.sh`)
+
+All personal configs, financial TSVs/CSVs, Improv `.ss9`/`.ods` workbooks, and progress reports live in `usr/inferno/` (gitignored). Use [scripts/vault.sh](scripts/vault.sh) with [`age`](https://github.com/FiloSottile/age) (`brew install age` / `pacman -S age` / `apt install age`) and a **private Git repository** to encrypt and sync your data across PCs in either **passphrase** or **`age` keyfile** mode:
+
+```sh
+# First PC (keyfile mode — store ~/.config/inferno64-vault/key.txt in your password manager)
+./scripts/vault.sh keygen
+./scripts/vault.sh init git@github.com:<you>/inferno64-vault.git --mode keyfile
+./scripts/vault.sh push
+
+# Or passphrase mode (no keyfile to manage; prompted by age -p)
+./scripts/vault.sh init git@github.com:<you>/inferno64-vault.git --mode passphrase
+./scripts/vault.sh push
+
+# Second PC
+git clone https://github.com/pkreyenhop/inferno64sdl.git && cd inferno64sdl
+./build.sh --deps
+./scripts/vault.sh init git@github.com:<you>/inferno64-vault.git
+./scripts/vault.sh pull        # backs up local usr/inferno/ to /tmp first & validates via finance-init -c
+./start-inferno.sh
+```
+
+Supports `./scripts/vault.sh status`, conflict protection (refuses to overwrite if another PC pushed newer data unless `--force`), `--include-media` (for `books/` and `zgames/`), and `--skip-session` (to keep separate `wmsession` layouts per PC).
+
 ### Packaging & Prebuilt Releases
 
 Build a standalone macOS `Inferno64.app` bundle (with bundled `libSDL3` and clean `/usr/inferno/`):
