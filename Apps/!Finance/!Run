@@ -1,5 +1,5 @@
 #!/dis/sh.dis
-# Launch all Finance apps in staggered 9P dependency order (providers first, clients second)
+# Launch all 9 Finance apps in staggered 9P dependency order (providers first, clients second, aggregator last)
 /lib/wmapp /Apps/!Improv &
 /lib/wmapp /Apps/!Currency &
 /lib/wmapp /Apps/!VT &
@@ -10,3 +10,5 @@ sleep 1
 sleep 1
 /lib/wmapp /Apps/!NetWorth &
 /lib/wmapp /Apps/!Fire &
+sleep 1
+/lib/wmapp /Apps/!Progress &

@@ -274,6 +274,24 @@ init(ctxt: ref Draw->Context, argv: list of string)
 			sys->print("wm/progress: wrote %s (%d bytes)\n", p, len array of byte r.md_text);
 			return;
 		}
+		if(arg1 == "-m"){
+			tm := daytime->local(daytime->now());
+			ym := sys->sprint("%04d-%02d", tm.year + 1900, tm.mon + 1);
+			target := sys->sprint("%s/financial_progress_%s.md", REPORTS_DIR, ym);
+			(ok, nil) := sys->stat(target);
+			if(ok >= 0){
+				sys->print("wm/progress: monthly report already exists (%s)\n", target);
+				return;
+			}
+			r := collect_all();
+			p := save_report(r, target);
+			if(p == nil){
+				sys->fprint(sys->fildes(2), "wm/progress: failed to save monthly report: %r\n");
+				raise "fail:save";
+			}
+			sys->print("wm/progress: generated monthly report %s (%d bytes)\n", p, len array of byte r.md_text);
+			return;
+		}
 	}
 
 	sys->pctl(Sys->NEWPGRP | Sys->FORKNS, nil);

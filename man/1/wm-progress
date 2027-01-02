@@ -6,6 +6,8 @@ progress \- financial progress aggregator, real-return analyzer, and Markdown re
 [
 .B -t
 |
+.B -m
+|
 .B -o
 [
 .I path.md
@@ -63,6 +65,11 @@ Options:
 .TP
 .B -t
 Run the built-in CLI self-test (Fisher real-return math, 1M/12M delta calculation, and Markdown generation).
+.TP
+.B -m
+Monthly auto-report mode (headless): checks whether this month's
+.B /usr/inferno/reports/financial_progress_YYYY-MM.md
+already exists; if missing, collects data from all peers and generates it, otherwise exits immediately.
 .TP
 .B -o \fR[\fIpath.md\fR]
 Headless mode: collect all financial data, write the Markdown report to
