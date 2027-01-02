@@ -21,8 +21,6 @@ jobs:
           python3 - <<'EOF'
           import glob, os, re, sys
           missing = []
-          # Legacy upstream bundles without local sources (cleaned up separately)
-          skip = {"wm/tkcalc", "wm/cards", "wm/vixen"}
           for p in sorted(glob.glob("Apps/!*/!Run")):
               for line in open(p):
                   line = line.strip()
@@ -30,8 +28,6 @@ jobs:
                       continue
                   m = re.match(r"wm/bsh -c (\S+)", line)
                   cmd = m.group(1) if m else line.split()[0]
-                  if cmd in skip:
-                      continue
                   dis = f"dis/{cmd}.dis"
                   if not os.path.exists(dis):
                       missing.append((p, cmd, dis))

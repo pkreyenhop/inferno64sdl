@@ -7,6 +7,7 @@ DIRS=\
 	ftree\
 	mailtool\
 	mpeg\
+	vixen\
 
 TARG=\
 	2048.dis\

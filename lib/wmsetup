@@ -129,10 +129,9 @@ menu Games			'Castlevania'		{wmapp /Apps/!Castle}
 menu Games			'Tetris'			{wmapp /Apps/!Tetris}
 menu Games			'Bounce'			{wmapp /Apps/!Bounce}
 menu Games			'Snake'			{wmapp /Apps/!Snake}
-menu Games			'Sweeper'		{wmapp /Apps/!Sweeper}
+menu Games			'Sweeper'		{wmapp /Apps/!Mines}
 menu Games			'Reversi'		{wmapp /Apps/!Reversi}
-menu Games			'Connect4'		{wmapp /Apps/Connect4}
-menu Games			'Cards'			{wmapp /Apps/!Cards}
+menu Games			'Connect4'		{wmapp /Apps/!Connect4}
 #menu Games			'Game client'		{wmrun games/gameclient >/dev/null >[2=1]}
 #menu Games			'Game client (local)'	{wmrun games/gameclient -l > /dev/null >[2=1]}
 menu ''	''

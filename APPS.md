@@ -102,7 +102,7 @@ All built-in `wm/*` applications below share the Neutral Modern Light UI theme (
 
 | App | Bundle | Command | Description |
 | :--- | :--- | :--- | :--- |
-| **Calculator** | `Apps/!Calc` | `wm/tkcalc` | Desktop calculator. |
+| **Calculator** | `Apps/!Calc` | `wm/hp41cv` | Desktop calculator (launches HP-41CV RPN scientific calculator). |
 | **Calendar** | `Apps/!Calendar` | `wm/calendar` | Monthly calendar & schedule viewer. |
 | **Clock** | `Apps/!Clock` | `wm/clock` | Analog desktop clock. |
 | **Date** | `Apps/!Date` | `wm/date` | Digital date & time display. |
@@ -127,7 +127,6 @@ All built-in `wm/*` applications below share the Neutral Modern Light UI theme (
 | **Mines** | `Apps/!Mines` | `wm/sweeper` | Minesweeper puzzle game. |
 | **Reversi** | `Apps/!Reversi` | `wm/reversi` | Reversi / Othello board game. |
 | **Connect 4** | `Apps/!Connect4` | `wm/c4` | Four-in-a-row strategy game. |
-| **Cards** | `Apps/!Cards` | `wm/cards` | Solitaire / card games suite. |
 | **Bounce** | `Apps/!Bounce` | `wm/bounce` | Bouncing ball physics toy. |
 
 ---
