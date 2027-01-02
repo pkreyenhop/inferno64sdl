@@ -14,14 +14,17 @@ ASFLAGS=
 CC=		gcc -c 
 CFLAGS=		-g\
 		-O\
+		-fstack-protector-strong\
+		-Wformat-security\
 		-Wuninitialized -Wunused-variable -Wreturn-type -Wimplicit\
 		-I$ROOT/Linux/arm64/include\
 		-I$ROOT/include\
-		-DLINUX_ARM64
+		-DLINUX_ARM64\
+		$EXTRA_CFLAGS
 
 ANSICPP=
 LD=		gcc 
-LDFLAGS=	
+LDFLAGS=	$EXTRA_LDFLAGS
 
 SYSLIBS=-lm
 

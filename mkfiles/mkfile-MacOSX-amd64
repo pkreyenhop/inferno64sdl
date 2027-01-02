@@ -13,14 +13,14 @@ CC=cc -c
 COPTFLAGS=-O2
 CDEBUGFLAGS=-g
 CTHREADFLAGS=
-CFLAGS=-arch x86_64 -fno-strict-aliasing \
+CFLAGS=-arch x86_64 -fno-strict-aliasing -fstack-protector-strong -Wformat-security \
     -Wno-deprecated-declarations -Wuninitialized -Wunused-variable -Wreturn-type \
     -I$ROOT/MacOSX/amd64/include -I$ROOT/include \
-    $COPTFLAGS $CDEBUGFLAGS
+    $COPTFLAGS $CDEBUGFLAGS $EXTRA_CFLAGS
 
 ANSICPP=
 LD=cc -arch x86_64
-LDFLAGS=
+LDFLAGS=$EXTRA_LDFLAGS
 SYSLIBS=-lm
 YACC=iyacc
 YFLAGS=-d

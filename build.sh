@@ -39,6 +39,7 @@ INSTALL_DEPS=0
 DIS_ONLY=0
 EMU_ONLY=0
 FORCE_MK=0
+ASAN=0
 
 for arg in "$@"; do
     case "$arg" in
@@ -46,6 +47,7 @@ for arg in "$@"; do
         --dis-only) DIS_ONLY=1 ;;
         --emu-only) EMU_ONLY=1 ;;
         --clean-mk) FORCE_MK=1 ;;
+        --asan)     ASAN=1 ;;
         --help|-h)
             cat <<EOF
 Usage: $(basename "$0") [options]
@@ -58,6 +60,7 @@ Options:
   --dis-only  Rebuild only Limbo/Dis apps (including Improv)
   --emu-only  Rebuild only emu ($SYSHOST/$objtype)
   --clean-mk  Force re-bootstrapping mk via ./makemk.sh
+  --asan      Enable AddressSanitizer + UndefinedBehaviorSanitizer in C builds
   -h, --help  Show this help message
 EOF
             exit 0
@@ -101,6 +104,15 @@ fi
 
 BIN_DIR="$ROOT/$SYSHOST/$objtype/bin"
 export PATH="$BIN_DIR:$PATH"
+
+EXTRA_CFLAGS="${EXTRA_CFLAGS:-}"
+EXTRA_LDFLAGS="${EXTRA_LDFLAGS:-}"
+if [ "$ASAN" -eq 1 ]; then
+    echo "==> Enabling AddressSanitizer + UBSan..."
+    EXTRA_CFLAGS="$EXTRA_CFLAGS -fsanitize=address,undefined -fno-omit-frame-pointer"
+    EXTRA_LDFLAGS="$EXTRA_LDFLAGS -fsanitize=address,undefined"
+fi
+export EXTRA_CFLAGS EXTRA_LDFLAGS
 
 mkdir -p "$ROOT/mnt/improv" "$ROOT/mnt/networth" "$ROOT/mnt/vt" "$ROOT/mnt/fire" "$ROOT/mnt/property" "$ROOT/mnt/spend" "$ROOT/mnt/charon" "$ROOT/mnt/currency" "$ROOT/mnt/inflation" "$ROOT/mnt/progress" "$ROOT/dis/improv" "$ROOT/dis/sedit" "$ROOT/tmp"
 

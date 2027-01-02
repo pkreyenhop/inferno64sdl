@@ -32,13 +32,15 @@ CFLAGS=		-arch arm64\
 		-Wno-int-conversion\
 		-pipe\
 		-fno-strict-aliasing\
+		-fstack-protector-strong\
+		-Wformat-security\
 		-I$ROOT/MacOSX/arm64/include\
 		-I$ROOT/include\
-		$COPTFLAGS $CDEBUGFLAGS
+		$COPTFLAGS $CDEBUGFLAGS $EXTRA_CFLAGS
 
 ANSICPP=
 LD=		cc -arch arm64
-LDFLAGS=
+LDFLAGS=	$EXTRA_LDFLAGS
 
 SYSLIBS=	-lm
 

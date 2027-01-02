@@ -105,7 +105,7 @@ cd inferno64sdl
 ./start-inferno.sh                 # Native SDL3 fullscreen
 ```
 
-The build script detects macOS/Linux and `arm64`/`amd64` automatically and writes binaries under `<OS>/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current host. After a `git pull`, rebuild with `./build.sh`; use `--dis-only` for Limbo application changes or `--emu-only` for emulator changes.
+The build script detects macOS/Linux and `arm64`/`amd64` automatically and writes binaries under `<OS>/<architecture>/bin/`. `start-inferno.sh` selects the matching binaries for the current host. After a `git pull`, rebuild with `./build.sh`; use `--dis-only` for Limbo application changes, `--emu-only` for emulator changes, or `--asan` to enable AddressSanitizer + UBSan (`-fstack-protector-strong` and `-Wformat-security` are enabled by default).
 
 ### Omarchy Linux / Arch Linux (`amd64` / `arm64` — Native SDL3 / Wayland)
 

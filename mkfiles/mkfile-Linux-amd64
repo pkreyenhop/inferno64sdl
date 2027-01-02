@@ -16,16 +16,19 @@ CFLAGS=		-g\
 		#-O\
 		-fno-strict-aliasing\
 		-fno-aggressive-loop-optimizations\
+		-fstack-protector-strong\
+		-Wformat-security\
 		-Wuninitialized -Wunused-variable -Wreturn-type -Wimplicit\
 		-I$ROOT/Linux/amd64/include\
 		-I$ROOT/include\
 		-DLINUX_AMD64\
 		-DSQLITE_OS_INFERNO\
 		-D_GNU_SOURCE\
+		$EXTRA_CFLAGS
 
 ANSICPP=
 LD=		cc
-LDFLAGS=
+LDFLAGS=	$EXTRA_LDFLAGS
 
 SYSLIBS= -lm
 
