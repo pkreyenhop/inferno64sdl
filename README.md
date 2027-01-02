@@ -142,7 +142,7 @@ All Limbo apps use native `$Tls` (`appl/lib/httpget.b`) with zero `curl` or thir
 Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 ```
 
-### Encrypted Multi-PC Config & Data Sync (`scripts/vault.sh`)
+### Encrypted Multi-PC Config & Data Sync (`scripts/vault.sh` — see [SYNC.md](SYNC.md))
 
 All personal configs, financial TSVs/CSVs, Improv `.ss9`/`.ods` workbooks, and progress reports live in `usr/inferno/` (gitignored). Use [scripts/vault.sh](scripts/vault.sh) with [`age`](https://github.com/FiloSottile/age) (`brew install age` / `pacman -S age` / `apt install age`) and a **private Git repository** to encrypt and sync your data across PCs in either **passphrase** or **`age` keyfile** mode:
 
@@ -183,7 +183,7 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 | :--- | :--- |
 | `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, `--clean`, restart loop) |
 | `build.sh`, `build-9front.rc`, `test-all.sh`, `.github/workflows/{c-cpp,release}.yml` | Automated build scripts for macOS/Linux/9front, unified `./test-all.sh` verification suite, CI, and tagged GitHub Releases |
-| `scripts/vault.sh`, `scripts/package-macos-app.sh` | `age`-encrypted multi-PC `usr/inferno/` vault sync (`init`/`keygen`/`push`/`pull`/`status`) and standalone macOS `Inferno64.app` packager |
+| `scripts/vault.sh`, `SYNC.md`, `scripts/package-macos-app.sh` | `age`-encrypted multi-PC `usr/inferno/` vault sync ([SYNC.md](SYNC.md)) and standalone macOS `Inferno64.app` packager |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
