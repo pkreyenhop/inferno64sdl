@@ -142,6 +142,15 @@ All Limbo apps use native `$Tls` (`appl/lib/httpget.b`) with zero `curl` or thir
 Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 ```
 
+### Packaging & Prebuilt Releases
+
+Build a standalone macOS `Inferno64.app` bundle (with bundled `libSDL3` and clean `/usr/inferno/`):
+```sh
+./scripts/package-macos-app.sh
+open dist/Inferno64.app
+```
+Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/release.yml), which builds, runs `./test-all.sh`, and publishes macOS (`arm64` `.app`) and Linux (`amd64`) release tarballs to GitHub Releases.
+
 ---
 
 ## Key Paths

@@ -21,6 +21,7 @@ y.debug
 /grid/
 /tmp/
 /usr/
+/dist/
 
 /keydb/keys
 /keydb/countersigned

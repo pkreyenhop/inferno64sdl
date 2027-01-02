@@ -1,0 +1,68 @@
+name: Release Artifacts
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos:
+    name: Package macOS (arm64)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install sdl3 pkg-config bison
+      - name: Build & test
+        run: ./build.sh && ./test-all.sh
+      - name: Package Inferno64.app
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [ -n "$VER" ] || VER="0.1.0"
+          ./scripts/package-macos-app.sh "$VER"
+          tar -C dist -czf "inferno64sdl-${GITHUB_REF_NAME}-macos-arm64.tar.gz" Inferno64.app
+      - name: Upload macOS release asset
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: inferno64sdl-*-macos-arm64.tar.gz
+
+  release-linux:
+    name: Package Linux (amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git pkg-config cmake libpulse-dev libx11-dev libxext-dev
+          if apt-cache show libsdl3-dev >/dev/null 2>&1; then
+            sudo apt-get install -y libsdl3-dev
+          else
+            git clone --depth 1 --branch release-3.2.8 https://github.com/libsdl-org/SDL.git /tmp/SDL3
+            cmake -S /tmp/SDL3 -B /tmp/SDL3/build -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF
+            cmake --build /tmp/SDL3/build -j"$(nproc)"
+            sudo cmake --install /tmp/SDL3/build
+            sudo ldconfig
+          fi
+      - name: Build & test
+        run: ./build.sh && ./test-all.sh
+      - name: Package Linux tarball
+        run: |
+          STAGE="dist/inferno64sdl-linux-amd64"
+          mkdir -p "$STAGE/Linux/amd64/bin" "$STAGE/tmp" "$STAGE/usr/inferno/lib" "$STAGE/usr/inferno/reports"
+          cp Linux/amd64/bin/emu "$STAGE/Linux/amd64/bin/emu"
+          cp start-inferno.sh "$STAGE/start-inferno.sh"
+          for dir in Apps dis fonts icons lib man module mnt services; do
+            [ -d "$dir" ] && cp -R "$dir" "$STAGE/$dir"
+          done
+          tar -C dist -czf "inferno64sdl-${GITHUB_REF_NAME}-linux-amd64.tar.gz" inferno64sdl-linux-amd64
+      - name: Upload Linux release asset
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: inferno64sdl-*-linux-amd64.tar.gz
