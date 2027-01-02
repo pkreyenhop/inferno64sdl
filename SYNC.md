@@ -107,13 +107,18 @@ chmod 600 ~/.config/inferno64-vault/key.txt
 
 # Include EPUBs and Infocom games in a push
 ./scripts/vault.sh push --include-media
+# Rotate your age keypair (e.g., if a device is lost/stolen) and re-encrypt & push immediately
+./scripts/vault.sh rotate-key
+
+# Delete all local pre-pull safety backups
+./scripts/vault.sh clean-backups
 ```
 
 ### Built-In Protections
 - **Safe config parsing**: `~/.config/inferno64-vault/config` is parsed as strict `KEY=VALUE` lines (never `source`d or `eval`ed), eliminating shell-injection risk.
 - **Strict keyfile permissions**: In `keyfile` mode, `vault.sh` refuses to run if `key.txt` is group- or world-readable (must be `600` or `400`).
 - **Tar-slip & symlink protection**: Before extracting on `pull`, `vault.sh` inspects every archive entry and aborts if any path escapes `usr/inferno/` (`..` or leading `/`) or contains symlinks, hardlinks, or special files.
-- **No plaintext in `/tmp`**: Temporary tarballs are created under `chmod 700` `~/.config/inferno64-vault/` with `umask 077` and deleted immediately after encryption/extraction; pre-pull safety backups are stored in `chmod 700` `~/.config/inferno64-vault/backups/` (`chmod 600`).
+- **No plaintext in `/tmp` & encrypted, auto-pruned backups**: Temporary tarballs are created under `chmod 700` `~/.config/inferno64-vault/` with `umask 077` and deleted immediately after encryption/extraction; pre-pull safety backups in `~/.config/inferno64-vault/backups/` are `age`-encrypted in keyfile mode, `chmod 600`, and automatically pruned to the last 3 (or cleared via `clean-backups`).
 - **Multi-PC conflict guard**: Before `push`, `vault.sh` runs `git fetch` and **refuses to push** if another PC pushed newer commits since your last `pull`. Run `./scripts/vault.sh pull` first, or pass `--force` only if you intentionally want to overwrite remote.
 - **Ciphertext verification**: `pull` verifies `vault.tar.gz.age`'s SHA-256 against `manifest.txt` before decrypting.
 - **Config validation & least-privilege file modes**: After extracting, `pull` runs `finance-init -c` headlessly; `finance-init` and `spendrules` create personal files under `/usr/inferno/lib/` with `0600`/`0700` permissions.

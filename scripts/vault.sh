@@ -29,7 +29,12 @@ Commands:
       Refuses to overwrite if another PC pushed newer commits unless --force is given.
   pull [--skip-session]
       Pull latest vault.tar.gz.age, verify SHA-256 & archive paths, back up current usr/inferno/
-      to ~/.config/inferno64-vault/backups/ (chmod 700), decrypt, extract, and validate.
+      to ~/.config/inferno64-vault/backups/ (encrypted in keyfile mode, auto-pruned to last 3),
+      decrypt, extract, and validate.
+  rotate-key
+      Generate a new age keypair, archive the old key, and immediately re-encrypt & push the vault.
+  clean-backups
+      Remove all local pre-pull safety backups under ~/.config/inferno64-vault/backups/.
   status
       Show vault repo, encryption mode, last sync metadata, and remote sync state.
 EOF
@@ -422,14 +427,26 @@ cmd_pull() {
     # Verify archive paths & types before touching local usr/inferno/
     verify_tar_safety "$tar_file"
 
-    # Private safety backup of existing local usr/inferno/ (inside chmod 700 $BACKUP_DIR, never /tmp)
+    # Private safety backup of existing local usr/inferno/ (encrypted in keyfile mode, auto-pruned to last 3)
     if [ -d "$USR_DIR" ]; then
         mkdir -p "$BACKUP_DIR"
         chmod 700 "$BACKUP_DIR"
-        bkp="$(mktemp "$BACKUP_DIR/pre_pull_$(date '+%Y%m%d_%H%M%S').XXXXXX")"
-        chmod 600 "$bkp"
-        tar -C "$ROOT" -czf "$bkp" usr/inferno
-        echo "==> Backed up existing local usr/inferno/ to $bkp (chmod 600)"
+        bkp_raw="$tmp_dir/pre_pull.tar.gz"
+        tar -C "$ROOT" -czf "$bkp_raw" usr/inferno
+        if [ "$VAULT_MODE" = "keyfile" ]; then
+            pub="$(awk '/^# public key:/ {print $4}' "$VAULT_KEYFILE")"
+            bkp="$(mktemp "$BACKUP_DIR/pre_pull_$(date '+%Y%m%d_%H%M%S').XXXXXX")"
+            chmod 600 "$bkp"
+            "$AGE_BIN" -r "$pub" -o "$bkp" "$bkp_raw"
+            rm -f "$bkp_raw"
+            echo "==> Backed up existing local usr/inferno/ to $bkp (age-encrypted, chmod 600)"
+        else
+            bkp="$(mktemp "$BACKUP_DIR/pre_pull_$(date '+%Y%m%d_%H%M%S').XXXXXX")"
+            chmod 600 "$bkp"
+            mv "$bkp_raw" "$bkp"
+            echo "==> Backed up existing local usr/inferno/ to $bkp (chmod 600)"
+        fi
+        prune_backups
     fi
 
     mkdir -p "$ROOT/usr"
@@ -449,6 +466,56 @@ cmd_pull() {
         SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 "$emu" -r "$ROOT" /dis/sh.dis -c \
             'finance-init -c; echo halt > /dev/sysctl' || true
     fi
+}
+
+prune_backups() {
+    [ -d "$BACKUP_DIR" ] || return 0
+    # Keep only the 3 most recent pre_pull_* backups
+    cnt=0
+    for f in $(ls -1t "$BACKUP_DIR"/pre_pull_* 2>/dev/null || true); do
+        cnt=$((cnt + 1))
+        if [ "$cnt" -gt 3 ]; then
+            rm -f "$f"
+        fi
+    done
+}
+
+cmd_clean_backups() {
+    if [ -d "$BACKUP_DIR" ]; then
+        rm -f "$BACKUP_DIR"/pre_pull_*
+        echo "==> Cleared local pre-pull backups in $BACKUP_DIR"
+    else
+        echo "==> No local backups directory ($BACKUP_DIR)."
+    fi
+}
+
+cmd_rotate_key() {
+    require_age
+    if ! command -v "$AGE_KEYGEN_BIN" >/dev/null 2>&1; then
+        echo "Error: '$AGE_KEYGEN_BIN' not found." >&2
+        exit 1
+    fi
+    load_config
+    kf="$VAULT_KEYFILE"
+    mkdir -p "$(dirname "$kf")"
+    chmod 700 "$(dirname "$kf")"
+    if [ -f "$kf" ]; then
+        old_kf="${kf}.old.$(date '+%Y%m%d_%H%M%S')"
+        mv "$kf" "$old_kf"
+        chmod 600 "$old_kf"
+        echo "==> Archived previous keyfile to: $old_kf (delete after updating your password manager)"
+    fi
+    umask 077
+    "$AGE_KEYGEN_BIN" -o "$kf"
+    chmod 600 "$kf"
+    pub="$(awk '/^# public key:/ {print $4}' "$kf")"
+    VAULT_MODE="keyfile"
+    VAULT_KEYFILE="$kf"
+    save_config
+    echo "==> Generated new age keypair at: $kf (public key: $pub)"
+    echo "==> Re-encrypting and pushing vault with the new key..."
+    cmd_push "vault: rotate age keypair"
+    echo "IMPORTANT: Save the new $kf in your password manager and update your other PCs."
 }
 
 cmd_status() {
@@ -488,11 +555,13 @@ fi
 cmd="$1"
 shift
 case "$cmd" in
-    init)       cmd_init "$@" ;;
-    keygen)     cmd_keygen "$@" ;;
-    push)       cmd_push "$@" ;;
-    pull)       cmd_pull "$@" ;;
-    status)     cmd_status "$@" ;;
+    init)          cmd_init "$@" ;;
+    keygen)        cmd_keygen "$@" ;;
+    push)          cmd_push "$@" ;;
+    pull)          cmd_pull "$@" ;;
+    rotate-key)    cmd_rotate_key "$@" ;;
+    clean-backups) cmd_clean_backups "$@" ;;
+    status)        cmd_status "$@" ;;
     -h|--help)  usage ;;
     *)          echo "Unknown command: $cmd" >&2; usage >&2; exit 1 ;;
 esac

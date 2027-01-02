@@ -107,6 +107,19 @@ Pass
 to preserve the local machine's
 .BR lib/wmsession .
 .TP
+.B rotate-key
+Generate a new
+.I age
+keypair (archiving the old key with
+.BR "chmod 600" ),
+switch to
+.B keyfile
+mode, and immediately re-encrypt and push the vault.
+.TP
+.B clean-backups
+Delete all local pre-pull safety backups under
+.BR ~/.config/inferno64-vault/backups/ .
+.TP
 .B status
 Display vault repository, encryption mode, keyfile status, last snapshot manifest, and remote ahead/behind counts.
 .SH FILES
