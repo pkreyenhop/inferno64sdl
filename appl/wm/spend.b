@@ -197,7 +197,9 @@ income_annual := 0.0;
 savings_rate_pct := 0.0;
 
 # UI State
-active_tab := 0;	# 0=Categories, 1=Monthly, 2=By Cat/Mo, 3=Yearly, 4=Transactions
+active_tab := 0;	# 0=Categories, 1=Monthly, 2=By Cat/Mo, 3=Yearly, 4=Transactions, 5=Rules
+sel_rule_idx := 0;
+dedup_total := 0;
 filter_cat := "";	# ""=all categories
 filter_period := "";	# ""=all periods, else "YYYY-MM" or "YYYY"
 scroll_y := 0;
@@ -234,7 +236,8 @@ rc_err := "";
 
 # Hit Rects
 r_btn_load, r_btn_clear, r_btn_sync: Rect;
-r_tab_cat, r_tab_mo, r_tab_cm, r_tab_yr, r_tab_txn, r_clear_flt: Rect;
+r_tab_cat, r_tab_mo, r_tab_cm, r_tab_yr, r_tab_txn, r_tab_rules, r_clear_flt: Rect;
+r_rule_up, r_rule_dn, r_rule_delkw: Rect;
 r_table: Rect;
 hdr_cols: array of HdrCol;
 r_dlg_box, r_dlg_home, r_dlg_tmp, r_dlg_root, r_dlg_list, r_dlg_cancel: Rect;
@@ -896,6 +899,21 @@ load_csv_txns(path: string): (array of ref Txn, string, string)
 	return (out, src_lbl, nil);
 }
 
+txn_key(t: ref Txn): string
+{
+	return sys->sprint("%s|%s|%.2f|%s", t.date, t.source, t.amount, t.desc);
+}
+
+reclassify_all()
+{
+	for(i := 0; i < len txns; i++){
+		(nc, nt) := classify(txns[i].search, txns[i].amount);
+		txns[i].category = nc;
+		txns[i].rtype = nt;
+	}
+	recompute_metrics();
+}
+
 add_csv_file(path: string, save: int): string
 {
 	# Avoid loading the exact same file twice
@@ -914,16 +932,42 @@ add_csv_file(path: string, save: int): string
 	nlf[nf] = path;
 	loaded_files = nlf;
 
-	# Append txns
+	# Deduplicate overlapping rows against already-loaded txns
+	# (preserves identical rows that appear multiple times within the same file)
 	ot := len txns;
-	comb := array[ot + len nt] of ref Txn;
+	used := array[ot] of { * => 0 };
+	kept := array[len nt] of ref Txn;
+	k := 0;
+	skipped := 0;
+	for(i = 0; i < len nt; i++){
+		tk := txn_key(nt[i]);
+		dup := 0;
+		for(j := 0; j < ot; j++){
+			if(!used[j] && txn_key(txns[j]) == tk){
+				used[j] = 1;
+				dup = 1;
+				break;
+			}
+		}
+		if(dup)
+			skipped++;
+		else
+			kept[k++] = nt[i];
+	}
+	dedup_total += skipped;
+
+	# Append kept txns
+	comb := array[ot + k] of ref Txn;
 	if(ot > 0) comb[0:] = txns;
-	if(len nt > 0) comb[ot:] = nt;
+	if(k > 0) comb[ot:] = kept[0:k];
 	txns = comb;
 
 	if(save)
 		save_files_list();
-	status_msg = sys->sprint("Loaded %d %s txns from %s", len nt, src, base_of_path(path));
+	if(skipped > 0)
+		status_msg = sys->sprint("Loaded %d %s txns from %s (%d duplicates skipped)", k, src, base_of_path(path), skipped);
+	else
+		status_msg = sys->sprint("Loaded %d %s txns from %s", k, src, base_of_path(path));
 	return nil;
 }
 
@@ -961,6 +1005,7 @@ clear_all_data()
 	cm_order = array[0] of int;
 	filter_cat = "";
 	filter_period = "";
+	dedup_total = 0;
 	scroll_y = 0;
 	scroll_x = 0;
 	save_files_list();
@@ -1843,6 +1888,7 @@ clamp_scroll(win: ref Window)
 	2 => nrows = len cat_stats;
 	3 => nrows = len year_stats;
 	4 => nrows = len filtered_txns();
+	5 => nrows = len rules;
 	}
 	maxs := nrows * ROW_H - vh;
 	if(maxs < 0) maxs = 0;
@@ -1951,6 +1997,49 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 	if(in_rect(lx, ly, r_tab_txn)){
 		active_tab = 4; scroll_y = 0; redraw(win); return;
 	}
+	if(in_rect(lx, ly, r_tab_rules)){
+		active_tab = 5; scroll_y = 0; redraw(win); return;
+	}
+	if(active_tab == 5 && ruleset != nil && len rules > 0){
+		if(in_rect(lx, ly, r_rule_up)){
+			(ni, err) := ruleset.move_rule(sel_rule_idx, -1, USER_RULES);
+			if(err == nil){
+				sel_rule_idx = ni;
+				rules = ruleset.rules;
+				reclassify_all();
+				emit_event(srv, "update\n");
+				status_msg = sys->sprint("Moved rule '%s' up (saved to %s)", rules[sel_rule_idx].category, USER_RULES);
+			} else status_msg = err;
+			redraw(win); return;
+		}
+		if(in_rect(lx, ly, r_rule_dn)){
+			(ni, err) := ruleset.move_rule(sel_rule_idx, 1, USER_RULES);
+			if(err == nil){
+				sel_rule_idx = ni;
+				rules = ruleset.rules;
+				reclassify_all();
+				emit_event(srv, "update\n");
+				status_msg = sys->sprint("Moved rule '%s' down (saved to %s)", rules[sel_rule_idx].category, USER_RULES);
+			} else status_msg = err;
+			redraw(win); return;
+		}
+		if(in_rect(lx, ly, r_rule_delkw) && sel_rule_idx >= 0 && sel_rule_idx < len rules){
+			ma := rules[sel_rule_idx].match_any;
+			if(len ma > 0){
+				kw := ma[len ma - 1];
+				err := ruleset.remove_kw(sel_rule_idx, kw, USER_RULES);
+				if(err == nil){
+					rules = ruleset.rules;
+					reclassify_all();
+					emit_event(srv, "update\n");
+					status_msg = sys->sprint("Removed keyword '%s' from %s", kw, rules[sel_rule_idx].category);
+				} else status_msg = err;
+			} else {
+				status_msg = "Selected rule has no match_any keywords to remove";
+			}
+			redraw(win); return;
+		}
+	}
 	if((filter_cat != "" || filter_period != "") && in_rect(lx, ly, r_clear_flt)){
 		filter_cat = ""; filter_period = ""; scroll_y = 0; redraw(win); return;
 	}
@@ -2025,6 +2114,11 @@ handle_click(win: ref Window, srv: ref Styxserver, lx, ly: int)
 			list_t := filtered_txns();
 			if(idx >= 0 && idx < len list_t){
 				open_reclassify(list_t[idx]);
+				redraw(win);
+			}
+		} else if(active_tab == 5){
+			if(idx >= 0 && idx < len rules){
+				sel_rule_idx = idx;
 				redraw(win);
 			}
 		}
@@ -2103,7 +2197,7 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		status_msg = sync_to_improv();
 		redraw(win);
 	'\t' =>
-		active_tab = (active_tab + 1) % 5;
+		active_tab = (active_tab + 1) % 6;
 		scroll_y = 0;
 		redraw(win);
 	'1' =>
@@ -2116,6 +2210,20 @@ handle_key(win: ref Window, srv: ref Styxserver, c: int)
 		active_tab = 3; scroll_y = 0; redraw(win);
 	'5' =>
 		active_tab = 4; scroll_y = 0; redraw(win);
+	'6' =>
+		active_tab = 5; scroll_y = 0; redraw(win);
+	'[' =>
+		if(active_tab == 5 && ruleset != nil && len rules > 0){
+			(ni, err) := ruleset.move_rule(sel_rule_idx, -1, USER_RULES);
+			if(err == nil){ sel_rule_idx = ni; rules = ruleset.rules; reclassify_all(); emit_event(srv, "update\n"); }
+			redraw(win);
+		}
+	']' =>
+		if(active_tab == 5 && ruleset != nil && len rules > 0){
+			(ni, err) := ruleset.move_rule(sel_rule_idx, 1, USER_RULES);
+			if(err == nil){ sel_rule_idx = ni; rules = ruleset.rules; reclassify_all(); emit_event(srv, "update\n"); }
+			redraw(win);
+		}
 	Keyboard->Left or 'h' =>
 		if(active_tab == 2 && scroll_x > 0){
 			scroll_x--;
@@ -2160,7 +2268,8 @@ redraw(win: ref Window)
 	1 => draw_periods(img, w, h, month_stats, "Month");
 	2 => draw_cat_monthly(img, w, h);
 	3 => draw_periods(img, w, h, year_stats, "Year");
-	* => draw_transactions(img, w, h);
+	4 => draw_transactions(img, w, h);
+	* => draw_rules(img, w, h);
 	}
 	draw_statusbar(img, w, h);
 	if(dlg_open)
@@ -2244,6 +2353,7 @@ draw_tabbar(img: ref Image, w: int)
 	r_tab_cm  = draw_btn(img, r_tab_mo.max.x + 6, y0 + 5, "By Cat/Mo", active_tab == 2);
 	r_tab_yr  = draw_btn(img, r_tab_cm.max.x + 6, y0 + 5, "Yearly", active_tab == 3);
 	r_tab_txn = draw_btn(img, r_tab_yr.max.x + 6, y0 + 5, "Transactions", active_tab == 4);
+	r_tab_rules = draw_btn(img, r_tab_txn.max.x + 6, y0 + 5, "Rules", active_tab == 5);
 
 	flt := "";
 	if(filter_cat != "" && filter_period != "")
@@ -2252,11 +2362,21 @@ draw_tabbar(img: ref Image, w: int)
 		flt = filter_cat;
 	else if(filter_period != "")
 		flt = filter_period;
-	if(flt != ""){
-		flbl := "Filter: " + flt + "  [x]";
-		r_clear_flt = draw_btn(img, r_tab_txn.max.x + 10, y0 + 5, flbl, 1);
-	} else {
+	if(active_tab == 5){
 		r_clear_flt = Rect((0, 0), (0, 0));
+		r_rule_up = draw_btn(img, r_tab_rules.max.x + 12, y0 + 5, "Up [", 0);
+		r_rule_dn = draw_btn(img, r_rule_up.max.x + 6, y0 + 5, "Down ]", 0);
+		r_rule_delkw = draw_btn(img, r_rule_dn.max.x + 6, y0 + 5, "- Last Kw", 0);
+	} else {
+		r_rule_up = Rect((0, 0), (0, 0));
+		r_rule_dn = Rect((0, 0), (0, 0));
+		r_rule_delkw = Rect((0, 0), (0, 0));
+		if(flt != ""){
+			flbl := "Filter: " + flt + "  [x]";
+			r_clear_flt = draw_btn(img, r_tab_rules.max.x + 10, y0 + 5, flbl, 1);
+		} else {
+			r_clear_flt = Rect((0, 0), (0, 0));
+		}
 	}
 
 	hint := "Click any category to inspect";
@@ -2264,10 +2384,13 @@ draw_tabbar(img: ref Image, w: int)
 	1 => hint = "Click month row to inspect";
 	2 => hint = "Left/Right: scroll months  |  Click cell to inspect";
 	3 => hint = "Click year row to inspect";
-	4 => hint = "Classified transactions (newest first)";
+	4 => hint = "Click any transaction to reclassify & learn rule";
+	5 => hint = "Select rule; [ / ] reorder priority, - Last Kw removes last keyword";
 	}
 	hw := f_sm.width(hint);
-	if(w - 14 - hw > r_tab_txn.max.x + 16 && flt == "")
+	right_edge := r_tab_rules.max.x + 16;
+	if(active_tab == 5) right_edge = r_rule_delkw.max.x + 16;
+	if(w - 14 - hw > right_edge && flt == "")
 		img.text((w - 14 - hw, y0 + (TBAR_H - f_sm.height) / 2), c_muted, (0, 0), f_sm, hint);
 }
 
@@ -2598,6 +2721,64 @@ draw_scrollbar(img: ref Image, tw, w, y0, y1, tot_h: int)
 	}
 }
 
+draw_rules(img: ref Image, w, h: int)
+{
+	hy0 := HERO_H + TBAR_H;
+	hy1 := hy0 + HDR_H;
+	ty1 := h - STAT_H;
+	r_table = Rect((0, hy1), (w - SB_W, ty1));
+	hdr_cols = array[0] of HdrCol;
+
+	img.draw(Rect((0, hy0), (w, hy1)), c_hdrbg, nil, (0, 0));
+	img.draw(Rect((0, hy1 - 1), (w, hy1)), c_border, nil, (0, 0));
+
+	ht := hy0 + (HDR_H - f_smbd.height) / 2;
+	img.text((12, ht), c_body, (0, 0), f_smbd, "Pri");
+	img.text((54, ht), c_body, (0, 0), f_smbd, "Category");
+	img.text((270, ht), c_body, (0, 0), f_smbd, "Type");
+	img.text((352, ht), c_body, (0, 0), f_smbd, "Sign");
+	img.text((420, ht), c_body, (0, 0), f_smbd, "Keywords (newest first)");
+
+	n := len rules;
+	if(n == 0){
+		img.text((16, hy1 + 16), c_muted, (0, 0), f_ui, "No classification rules loaded.");
+		return;
+	}
+
+	oldclip := img.clipr;
+	img.clipr = r_table;
+	for(i := 0; i < n; i++){
+		ry := hy1 + i * ROW_H - scroll_y;
+		if(ry + ROW_H < hy1 || ry > ty1) continue;
+		bg := c_bg;
+		if(i == sel_rule_idx) bg = c_selbg;
+		else if(i % 2 == 1) bg = c_altrow;
+		img.draw(Rect((0, ry), (w - SB_W, ry + ROW_H)), bg, nil, (0, 0));
+		img.draw(Rect((0, ry + ROW_H - 1), (w - SB_W, ry + ROW_H)), c_grid, nil, (0, 0));
+
+		r := rules[i];
+		yt := ry + (ROW_H - f_sm.height) / 2;
+		img.text((12, yt), c_muted, (0, 0), f_sm, sys->sprint("%d", r.priority));
+		dc := type_color(r.rtype);
+		img.draw(Rect((54, ry + 11), (60, ry + 17)), dc, nil, (0, 0));
+		img.text((66, yt), c_ink, (0, 0), f_smbd, clipstr(r.category, f_smbd, 196));
+		img.text((270, yt), dc, (0, 0), f_sm, clipstr(r.rtype, f_sm, 76));
+		sgn := r.amount_sign;
+		if(sgn == "") sgn = "any";
+		img.text((352, yt), c_muted, (0, 0), f_sm, clipstr(sgn, f_sm, 62));
+
+		kws := sys->sprint("(%d) ", len r.match_any);
+		for(k := len r.match_any - 1; k >= 0; k--){
+			if(k < len r.match_any - 1) kws += ", ";
+			kws += r.match_any[k];
+			if(len kws > 140) break;
+		}
+		img.text((420, yt), c_body, (0, 0), f_sm, clipstr(kws, f_sm, w - SB_W - 432));
+	}
+	img.clipr = oldclip;
+	draw_scrollbar(img, w - SB_W, w, hy1, ty1, n * ROW_H);
+}
+
 draw_file_picker(img: ref Image, w, h: int)
 {
 	pw := 520; ph := 380;
@@ -2815,10 +2996,19 @@ run_selftest()
 	txns = array[0] of ref Txn;
 	e1 := add_csv_file(bcsv, 0);
 	e2 := add_csv_file(ccsv, 0);
+	# Verify overlapping CSV duplicate detection
+	bcsv2 := "/tmp/spend_test_bank_overlap.csv";
+	bfd2 := sys->create(bcsv2, Sys->OWRITE, 8r600);
+	sys->fprint(bfd2, "Date,Amount,Other Party,Description,Reference,Particulars,Analysis Code\n");
+	sys->fprint(bfd2, "15/06/2026,-2000.00,\"SUPERMARKET CENTRAL\",\"EFTPOS\",\"\",\"\",\"\"\n");
+	bfd2 = nil;
+	dedup_total = 0;
+	e3 := add_csv_file(bcsv2, 0);
 	sys->remove(bcsv);
 	sys->remove(ccsv);
-	if(e1 != nil || e2 != nil){
-		sys->fprint(sys->fildes(2), "FAIL CSV load: %s / %s\n", e1, e2);
+	sys->remove(bcsv2);
+	if(e1 != nil || e2 != nil || e3 != nil || dedup_total != 1){
+		sys->fprint(sys->fildes(2), "FAIL CSV load/dedup: %s / %s / %s (dedup=%d)\n", e1, e2, e3, dedup_total);
 		raise "fail:test";
 	}
 	recompute_metrics();
@@ -2846,9 +3036,16 @@ run_selftest()
 		raise "fail:test";
 	}
 	load_rules_from(tpath);
-	sys->remove(tpath);
 	assert_cls("3711WELLINGTON WATER TEST | BILL PAYMENT", -637.46, "Housing, Rates & Utilities", "expense");
+	# Verify rule remove_kw & move_rule round-trip
+	rerr := ruleset.remove_kw(hidx, "WELLINGTON WATER TEST", tpath);
+	(nil, merr) := ruleset.move_rule(hidx, -1, tpath);
+	sys->remove(tpath);
+	if(rerr != nil || merr != nil){
+		sys->fprint(sys->fildes(2), "FAIL rule edit: rm=%s mv=%s\n", rerr, merr);
+		raise "fail:test";
+	}
 
-	sys->print("wm/spend: self-test passed (%d rules, Bank+CC CSV, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s, learn_rule=OK)\n",
-		len rules, savings_rate_pct, last_month);
+	sys->print("wm/spend: self-test passed (%d rules, Bank+CC CSV, dedup=%d, inc=$10,000, exp=$3,000, savings=%.1f%%, last_month=%s, rules_edit=OK)\n",
+		len rules, dedup_total, savings_rate_pct, last_month);
 }

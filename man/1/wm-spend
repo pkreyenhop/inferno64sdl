@@ -11,18 +11,20 @@ spend \- Bank & Credit Card CSV spending classifier and 9P service
 .SH DESCRIPTION
 .I Spend
 auto-detects and merges Bank (7-column) and Credit Card (8-column)
-CSV exports, classifies every transaction via JSON rules in
+CSV exports (automatically deduplicating overlapping rows across files),
+classifies every transaction via JSON rules in
 .B /usr/inferno/lib/spend_rules.json
 (falling back to the generic ruleset in
 .BR /lib/spend_rules.json ),
 computes FIRE Annual/Monthly spend, Savings Rate, and per-category
-Last Month and Per Year totals across five sortable views
+Last Month and Per Year totals across six views
 .RB ( Categories ,
 .BR Monthly ,
 .BR "By Cat/Mo" ,
 .BR Yearly ,
-and
 .BR Transactions ,
+and
+.BR Rules ,
 with clickable column headers and click-to-filter drill-down), and exposes
 .B /mnt/spend
 (loopback TCP
@@ -48,6 +50,21 @@ matching transactions and notifying 9P listeners.
 .TP
 .B Enter / Esc (in Reclassify modal)
 Save the learned rule or cancel.
+.TP
+.B Rules tab (key 6)
+Inspect all classification rules in priority order; click
+.B "Up ["
+/
+.B "Down ]"
+(or press
+.B [
+/
+.BR ] )
+to reorder rule priority, or
+.B "- Last Kw"
+to remove the most recently added keyword, saving immediately to
+.B /usr/inferno/lib/spend_rules.json
+and reclassifying all loaded transactions.
 .SH CONFIGURATION
 Copy
 .B /lib/finance/spend_rules.json.example
