@@ -380,22 +380,12 @@ ensure_oauth_token(): string
 	if(err != nil || resp == nil)
 		return "OAuth token request failed: " + err;
 
-	tmp_counter++;
-	path := sys->sprint("/tmp/rd_tok_%d_%d.tmp", sys->pctl(0, nil), tmp_counter);
-	fd := sys->create(path, Sys->OWRITE, 8r600);
-	if(fd == nil)
-		return "Cannot create OAuth temp file";
-	sys->write(fd, resp.body, len resp.body);
-	fd = nil;
-
-	ib := bufio->open(path, Bufio->OREAD);
-	if(ib == nil){
-		sys->remove(path);
-		return "Cannot read OAuth token response";
-	}
+	# Parse OAuth token directly in memory (never write bearer tokens to /tmp)
+	ib := bufio->sopen(string resp.body);
+	if(ib == nil)
+		return "Cannot parse OAuth token response";
 	(jv, jerr) := json->readjson(ib);
 	ib.close();
-	sys->remove(path);
 	if(jerr != nil || jv == nil)
 		return "Invalid OAuth JSON response (check client_id/client_secret)";
 
