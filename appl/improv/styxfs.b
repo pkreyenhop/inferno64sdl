@@ -546,7 +546,7 @@ start(mountpt: string): (ref Styxserver, chan of ref Navop, chan of ref FsReq)
 		if(ok >= 0){
 			bound_addr = addr;
 			listen_donec = chan of int;
-			afd := sys->create(ADDRFILE, Sys->OWRITE, 8r666);
+			afd := sys->create(ADDRFILE, Sys->OWRITE, 8r600);
 			if(afd != nil){
 				b := array of byte (addr + "\n");
 				sys->write(afd, b, len b);

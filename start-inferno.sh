@@ -25,7 +25,8 @@ run_wm() {
     FS="$1"
     shift
     RESTART_FLAG="$ROOT/tmp/restart"
-    mkdir -p "$ROOT/tmp"
+    mkdir -p "$ROOT/tmp" "$ROOT/usr/inferno"
+    chmod 700 "$ROOT/tmp" "$ROOT/usr/inferno"
     while :; do
         rm -f "$RESTART_FLAG" "$ROOT"/tmp/*.addr "$ROOT"/tmp/launcher.open
         if INFERNO_FULLSCREEN="$FS" "$EMU" -pmain=128m -pheap=128m -pimage=256m -r "$ROOT" "$@" /dis/wm/wm.dis; then

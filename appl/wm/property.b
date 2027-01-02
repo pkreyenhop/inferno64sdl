@@ -1391,7 +1391,7 @@ listen_propfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 		return;
 	}
 	bound_addr = addr;
-	afd := sys->create(ADDR_FILE, Sys->OWRITE, 8r664);
+	afd := sys->create(ADDR_FILE, Sys->OWRITE, 8r600);
 	if(afd != nil)
 		sys->fprint(afd, "%s\n", addr);
 	listen_cfd = c.cfd;

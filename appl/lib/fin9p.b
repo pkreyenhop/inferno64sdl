@@ -112,8 +112,10 @@ Server.shutdown(s: self ref Server)
 make_dir(s: ref Server, qid: int): ref Sys->Dir
 {
 	d := ref sys->zerodir;
-	d.uid = "inferno";
-	d.gid = "inferno";
+	u := read_all("/dev/user");
+	if(u == "") u = "inferno";
+	d.uid = u;
+	d.gid = u;
 	d.qid.path = big qid;
 	if(qid == 0){
 		d.name = "/";
@@ -123,9 +125,9 @@ make_dir(s: ref Server, qid: int): ref Sys->Dir
 		d.name = s.files[qid];
 		d.qid.qtype = Sys->QTFILE;
 		if(qid == s.ctl_q)
-			d.mode = 8r666;
+			d.mode = 8r600;
 		else
-			d.mode = 8r444;
+			d.mode = 8r400;
 	}
 	return d;
 }
@@ -280,7 +282,7 @@ start_tcp_listener(s: ref Server, navc: chan of ref Navop)
 	s.listen_donec = chan of int;
 
 	if(s.addrfile != ""){
-		fd := sys->create(s.addrfile, Sys->OWRITE, 8r664);
+		fd := sys->create(s.addrfile, Sys->OWRITE, 8r600);
 		if(fd != nil){
 			b := array of byte (addr + "\n");
 			sys->write(fd, b, len b);

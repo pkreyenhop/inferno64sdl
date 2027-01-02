@@ -1388,7 +1388,7 @@ listen_vtfs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 		return;
 	}
 	vt_bound_addr = bound;
-	afd := sys->create(VT_ADDR_FILE, Sys->OWRITE, 8r664);
+	afd := sys->create(VT_ADDR_FILE, Sys->OWRITE, 8r600);
 	if(afd != nil)
 		sys->fprint(afd, "%s\n", bound);
 	vt_listen_cfd = c.cfd;

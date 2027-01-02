@@ -8,7 +8,7 @@ This guide documents the architecture, conventions, and hard-won concurrency rul
 
 Each Finance app is a self-contained Limbo GUI app that:
 1. Serves its own synthetic 9P/Styx filesystem locally (via `sys->pipe` + `sys->mount`) **and** over loopback TCP (`tcp!127.0.0.1!<port>`) for sibling apps and shells.
-2. Publishes its loopback address in `/tmp/<app>.addr` while running, and removes it on exit.
+2. Publishes its loopback address in `/tmp/<app>.addr` (`0600` inside `0700` `$ROOT/tmp`) while running, and removes it on exit.
 3. Consumes sibling apps by dialing `/tmp/<peer>.addr` and mounting it into its **own private namespace**.
 4. Persists user data and cached external data (such as FX rates) as plain text TSV files in `/usr/inferno/lib/` so every app still works gracefully when peer apps or the internet are offline.
 

@@ -2414,7 +2414,7 @@ chfs_listen(navc: chan of ref Navop)
 	}
 	chfs_bound_addr = addr;
 	chfs_listen_cfd = c.cfd;
-	afd := sys->create(CHARON_ADDR, Sys->OWRITE, 8r664);
+	afd := sys->create(CHARON_ADDR, Sys->OWRITE, 8r600);
 	if(afd != nil){
 		b := array of byte (addr + "\n");
 		sys->write(afd, b, len b);

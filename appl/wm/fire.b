@@ -1110,7 +1110,7 @@ listen_firefs(navc: chan of ref Navop, reqc: chan of ref FsReq)
 	}
 	fire_bound_addr = addr;
 	fire_listen_cfd = c.cfd;
-	fd := sys->create(FIRE_ADDR_FILE, Sys->OWRITE, 8r664);
+	fd := sys->create(FIRE_ADDR_FILE, Sys->OWRITE, 8r600);
 	if(fd != nil){
 		b := array of byte (addr + "\n");
 		sys->write(fd, b, len b);
