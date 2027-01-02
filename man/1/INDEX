@@ -326,6 +326,7 @@ uudecode uuencode
 uuencode uuencode
 vacget vacget
 vacput vacget
+vault vault
 view wm-misc
 vixen vixen
 vtstock wm-vtstock

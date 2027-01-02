@@ -182,7 +182,8 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 | Path | Description |
 | :--- | :--- |
 | `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, `--clean`, restart loop) |
-| `build.sh`, `build-9front.rc`, `test-all.sh`, `.github/workflows/c-cpp.yml` | Automated build scripts for macOS/Linux/9front, unified `./test-all.sh` verification suite, and GitHub Actions CI |
+| `build.sh`, `build-9front.rc`, `test-all.sh`, `.github/workflows/{c-cpp,release}.yml` | Automated build scripts for macOS/Linux/9front, unified `./test-all.sh` verification suite, CI, and tagged GitHub Releases |
+| `scripts/vault.sh`, `scripts/package-macos-app.sh` | `age`-encrypted multi-PC `usr/inferno/` vault sync (`init`/`keygen`/`push`/`pull`/`status`) and standalone macOS `Inferno64.app` packager |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
@@ -202,9 +203,11 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 | `appl/wm/currency.b`, `Apps/!Currency/` | Configurable ECB FX tracker (`AUD/USD/EUR/CHF/GBP` vs `NZD`, `1W`–`All`) serving `/mnt/currency` |
 | `appl/wm/vtstock.b`, `Apps/!VT/` | Vanguard VT live stock chart (`1D`–`All`) & fallback ECB FX daemon serving `/mnt/vt` |
 | `appl/wm/inflation.b`, `Apps/!Inflation/` | NZ CPI annual (% YoY) tracker (OECD / Stats NZ, RBNZ 1%–3% band) feeding `wm/improv` & `wm/fire` via `/mnt/inflation` |
-| `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker with 7 milestones (`1M NZD/AUD/USD/EUR/CHF/GBP`, `2M NZD`), `/mnt/currency` + `/mnt/property` sync, and `/mnt/networth` |
+| `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker (8 asset/liability components, 7 milestones `1M NZD/AUD/USD/EUR/CHF/GBP` & `2M NZD`, `/mnt/currency` + `/mnt/property` sync, `/mnt/networth`) |
 | `appl/wm/property.b`, `Apps/!Property/` | NZ Property Tracker (3-portal blend + ~20Y Homes.co.nz CV/Sales timeline, `1Y`–`All`) serving `/mnt/property` |
-| `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Bank & CC CSV classifier with 5 sortable views (**Categories**, **Monthly**, **By Cat/Mo**, **Yearly**, **Transactions**), `/mnt/spend` 9P FS, and Improv sync |
+| `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Bank & CC CSV classifier with cross-file duplicate detection, 6 views (**Categories**, **Monthly**, **By Cat/Mo**, **Yearly**, **Transactions**, **Rules** editor), click-to-reclassify rule learning, `/mnt/spend` 9P FS, and Improv sync |
+| `appl/wm/progress.b`, `Apps/!Progress/` | Financial Progress Reporter aggregating all 8 Finance 9P peers, 1M/12M nominal & Fisher real returns, Markdown reports (`-o`, `-m` monthly auto-report), and `/mnt/progress` |
+| `appl/cmd/finance-init.b` | Finance Suite onboarding & diagnostics CLI (`finance-init [-c\|-f\|-t]`) scaffolding templates, validating configs, and probing 9P peers |
 | `Apps/!Finance/`, `FINANCE_APPS.md`, `appl/lib/{fin9p,finui,spendrules}.b` | **Finance → Launch All** launcher, shared 9P/Styx, UI, and spending-rules libraries, and developer guide |
 | `Limbo.md`, `LIMBO_STYLE_GUIDE.md`, `STYLE_GUIDE.md` | Limbo snags/gotchas guide, Limbo code style guide, and Neutral Modern Light UI/UX style guide |
 | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b`, `Apps/!Pleasant/` | NZ Weather Pleasantness GUI (`wm/pleasant`) and CLI (`pleasant`) across 17 NZ cities |

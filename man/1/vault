@@ -1,0 +1,129 @@
+.TH VAULT 1
+.SH NAME
+vault \- end-to-end encrypted backup and multi-PC sync for /usr/inferno/
+.SH SYNOPSIS
+.B ./scripts/vault.sh
+.I command
+[
+.I options
+]
+.SH DESCRIPTION
+.I Vault
+is a host-side shell utility
+.RB ( scripts/vault.sh )
+that encrypts your personal Inferno state under
+.B usr/inferno/
+using
+.IR age (1)
+and synchronizes it across machines via a separate
+.B private
+Git repository.
+Plaintext financial data, CSV exports, Improv workbooks, and configs stay inside the gitignored
+.B usr/inferno/
+directory; only the encrypted archive
+.B vault.tar.gz.age
+and non-sensitive metadata
+.RB ( manifest.txt )
+are committed to the private vault repository.
+.PP
+Both
+.B keyfile
+mode (passwordless sync using an
+.I age
+identity stored at
+.BR ~/.config/inferno64-vault/key.txt ,
+backed up in your password manager) and
+.B passphrase
+mode
+.RB ( "age -p" )
+are supported.
+.SH COMMANDS
+.TP
+.B init \fIrepo-url\fP \fR[\fP--mode keyfile|passphrase\fR] [\fP--keyfile \fIpath\fP\fR]\fP
+Clone or attach the private vault Git repository at
+.B ~/.local/share/inferno64-vault
+and save configuration to
+.BR ~/.config/inferno64-vault/config .
+If
+.B --mode
+is omitted, uses
+.B keyfile
+when
+.B key.txt
+exists and
+.B passphrase
+otherwise.
+.TP
+.B keygen \fR[\fP--keyfile \fIpath\fP\fR]\fP
+Generate a new
+.I age
+keypair
+.RB ( "chmod 600" )
+and enable
+.B keyfile
+mode.
+.TP
+.B push \fR[\fI"message"\fP] [--force] [--include-media]\fP
+Pack
+.B usr/inferno/
+(excluding
+.BR tmp/ ,
+.BR charon/ ,
+.BR keyring/ ,
+.BR .DS_Store ,
+and by default
+.B books/
+and
+.B zgames/
+unless
+.B --include-media
+is passed), encrypt with
+.IR age ,
+write
+.BR manifest.txt ,
+commit, and push.
+Refuses to push if another PC pushed newer commits unless
+.B --force
+is specified.
+.TP
+.B pull \fR[--skip-session]\fP
+Pull the latest encrypted vault, verify its SHA-256 against
+.BR manifest.txt ,
+create a safety backup of the current local
+.B usr/inferno/
+under
+.BR /tmp/inferno_pre_pull_*.tar.gz ,
+decrypt and extract into
+.BR usr/inferno/ ,
+and validate configs with
+.IR finance-init (1)
+.BR -c .
+Pass
+.B --skip-session
+to preserve the local machine's
+.BR lib/wmsession .
+.TP
+.B status
+Display vault repository, encryption mode, keyfile status, last snapshot manifest, and remote ahead/behind counts.
+.SH FILES
+.TF ~/.config/inferno64-vault/key.txt
+.TP
+.B scripts/vault.sh
+Host-side vault sync script.
+.TP
+.B ~/.config/inferno64-vault/config
+Local vault configuration
+.RB ( "chmod 600" ).
+.TP
+.B ~/.config/inferno64-vault/key.txt
+Private
+.I age
+identity for keyfile mode
+.RB ( "chmod 600" ).
+.TP
+.B ~/.local/share/inferno64-vault/
+Local clone of the private encrypted vault Git repository.
+.SH SEE ALSO
+.IR finance-init (1),
+.IR wm-progress (1),
+.IR wm-improv (1)

@@ -66,6 +66,7 @@ Private user configuration files (gitignored).
 .SH SOURCE
 .B /appl/cmd/finance-init.b
 .SH SEE ALSO
+.IR vault (1),
 .IR wm-improv (1),
 .IR wm-networth (1),
 .IR wm-spend (1),
