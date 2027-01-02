@@ -207,7 +207,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 
 ## 4. Required Verification Before Committing
 
-Run all four checks in headless `emu` before committing (always end scripts with `echo halt > /dev/sysctl` because `ndb/cs` stays resident inside `emu`, and wrap runs in a host timeout watchdog):
+Run `./test-all.sh` to execute the automated verification suite (compiled `!App` check, all 9 headless `-t` self-tests, cross-namespace `/lib/wmapp` 9P mounts, and `wm/wm` smoke test with timeout watchdogs), or run individual checks manually:
 
 ```sh
 # 1. Self-test

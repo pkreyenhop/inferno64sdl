@@ -16,36 +16,8 @@ jobs:
         run: brew install sdl3 pkg-config bison
       - name: Full build
         run: ./build.sh
-      - name: Verify compiled !App targets
-        run: |
-          python3 - <<'EOF'
-          import glob, os, re, sys
-          missing = []
-          for p in sorted(glob.glob("Apps/!*/!Run")):
-              for line in open(p):
-                  line = line.strip()
-                  if not line or line.startswith(("#", "load ", "if ", "mount ", "}", "sleep ", "/lib/wmapp")):
-                      continue
-                  m = re.match(r"wm/bsh -c (\S+)", line)
-                  cmd = m.group(1) if m else line.split()[0]
-                  dis = f"dis/{cmd}.dis"
-                  if not os.path.exists(dis):
-                      missing.append((p, cmd, dis))
-          if missing:
-              for p, cmd, dis in missing:
-                  print(f"MISSING: {p} -> {cmd} ({dis})", file=sys.stderr)
-              sys.exit(1)
-          print("All !App targets verified.")
-          EOF
-      - name: Run headless self-tests
-        run: |
-          OUT="$(SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 MacOSX/arm64/bin/emu -r "$PWD" /dis/sh.dis -c '
-          load std
-          wm/improv -t && wm/currency -t && wm/inflation -t && wm/networth -t && wm/property -t && wm/spend -t && wm/progress -t && wm/pdf -t && echo ALL_SELFTESTS_PASSED
-          echo halt > /dev/sysctl
-          ')"
-          echo "$OUT"
-          echo "$OUT" | grep -q "ALL_SELFTESTS_PASSED"
+      - name: Run unified test suite
+        run: ./test-all.sh
 
   build-linux:
     name: Linux (amd64 / SDL3)
@@ -67,12 +39,5 @@ jobs:
           fi
       - name: Full build
         run: ./build.sh
-      - name: Run headless self-tests
-        run: |
-          OUT="$(SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 Linux/amd64/bin/emu -r "$PWD" /dis/sh.dis -c '
-          load std
-          wm/improv -t && wm/currency -t && wm/inflation -t && wm/networth -t && wm/property -t && wm/spend -t && wm/progress -t && wm/pdf -t && echo ALL_SELFTESTS_PASSED
-          echo halt > /dev/sysctl
-          ')"
-          echo "$OUT"
-          echo "$OUT" | grep -q "ALL_SELFTESTS_PASSED"
+      - name: Run unified test suite
+        run: ./test-all.sh
