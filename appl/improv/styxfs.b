@@ -716,7 +716,9 @@ handle_fsreq(srv: ref Styxserver, b: ref Book, cur_sheet: int, req: ref FsReq): 
 				dirty = 1;
 			"save" =>
 				if(tl args == nil){ req.wreply <-= (0, "usage: save path"); return (b, cur_sheet, 0); }
-				serr := IO->save_flat(b, M->trim(cmd[len "save":]));
+				sp := M->trim(cmd[len "save":]);
+				if(!safe_ctl_path(sp)){ req.wreply <-= (0, "save path must be under /usr/inferno/ or /tmp/"); return (b, cur_sheet, 0); }
+				serr := IO->save_flat(b, sp);
 				if(serr != nil){ req.wreply <-= (0, serr); return (b, cur_sheet, 0); }
 			"load" =>
 				if(tl args == nil){ req.wreply <-= (0, "usage: load path"); return (b, cur_sheet, 0); }
@@ -1092,4 +1094,23 @@ apply_9p_sync(b: ref Book, srv: ref Styxserver, msg: ref Sync9pMsg): (int, strin
 		return (1, "Synced " + parts);
 	}
 	return (0, "No matching 9P sync targets in workbook");
+}
+
+safe_ctl_path(path: string): int
+{
+	p := M->trim(path);
+	if(len p == 0)
+		return 0;
+	ok_pref := 0;
+	if(len p > 13 && p[0:13] == "/usr/inferno/")
+		ok_pref = 1;
+	else if(len p > 5 && p[0:5] == "/tmp/")
+		ok_pref = 1;
+	if(!ok_pref)
+		return 0;
+	(nil, segs) := sys->tokenize(p, "/");
+	for(l := segs; l != nil; l = tl l)
+		if(hd l == "..")
+			return 0;
+	return 1;
 }

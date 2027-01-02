@@ -349,3 +349,23 @@ read_all(path: string): string
 	}
 	return out;
 }
+
+# Allow only normalized paths under /usr/inferno/ or /tmp/ with no ".." traversal
+safe_user_path(path: string): int
+{
+	p := trim_str(path);
+	if(len p == 0)
+		return 0;
+	ok_pref := 0;
+	if(len p > 13 && p[0:13] == "/usr/inferno/")
+		ok_pref = 1;
+	else if(len p > 5 && p[0:5] == "/tmp/")
+		ok_pref = 1;
+	if(!ok_pref)
+		return 0;
+	(nil, segs) := sys->tokenize(p, "/");
+	for(l := segs; l != nil; l = tl l)
+		if(hd l == "..")
+			return 0;
+	return 1;
+}

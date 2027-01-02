@@ -37,8 +37,9 @@ Fin9p: module
 		data: string;
 	};
 
-	init:       fn();
-	start:      fn(mountpt, addrfile: string, port0, port1: int, files: array of string, ctl_q, event_q: int): ref Server;
-	mount_peer: fn(addrfile, mountpt: string): int;
-	read_all:   fn(path: string): string;
+	init:           fn();
+	start:          fn(mountpt, addrfile: string, port0, port1: int, files: array of string, ctl_q, event_q: int): ref Server;
+	mount_peer:     fn(addrfile, mountpt: string): int;
+	read_all:       fn(path: string): string;
+	safe_user_path: fn(path: string): int;
 };

@@ -1293,7 +1293,13 @@ handle_fsreq(srv: ref Styxserver, gm: ref Tmsg): int
 				spawn collect_worker(repc);
 			} else if(verb == "save" && rep != nil){
 				p := "";
-				if(nf >= 2) p = hd tl fl;
+				if(nf >= 2){
+					p = hd tl fl;
+					if(!fin9p->safe_user_path(p)){
+						srv.reply(ref Rmsg.Error(m.tag, "save path must be under /usr/inferno/ or /tmp/"));
+						return 0;
+					}
+				}
 				sp := save_report(rep, p);
 				if(sp != nil){ saved_path = sp; status_msg = "Saved " + sp; }
 			}
