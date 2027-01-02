@@ -185,7 +185,7 @@ Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/re
 | `build.sh`, `build-9front.rc`, `test-all.sh`, `.github/workflows/{c-cpp,release}.yml` | Automated build scripts for macOS/Linux/9front, unified `./test-all.sh` verification suite, CI, and tagged GitHub Releases |
 | `scripts/vault.sh`, `SYNC.md`, `scripts/package-macos-app.sh` | `age`-encrypted multi-PC `usr/inferno/` vault sync ([SYNC.md](SYNC.md)) and standalone macOS `Inferno64.app` packager |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
-| `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
+| `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`, blocks HTTPS→HTTP downgrade & cross-origin credential leaks) and `hget` CLI |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
 | `libtk/colrs.c`, `libtk/utils.c`, `libtk/scale.c` | Neutral Modern Light Tk theme, 1 px hairline reliefs, 18 pt default font, and slim sliders |
 | `appl/charon/{gui,layout,http,github,wiki,lex,build,charon}.b` | Modernized Charon browser (Vera typography, Smart Omnibox, Reader Mode, native GitHub & Wikipedia renderers, HTML5 `#id` jumps, `Ctrl+F`, `/mnt/charon` 9P control) |

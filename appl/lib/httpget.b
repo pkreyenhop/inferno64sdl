@@ -161,6 +161,23 @@ has_header(headers: list of (string, string), name: string): int
 	return 0;
 }
 
+strip_sensitive_headers(headers: list of (string, string)): list of (string, string)
+{
+	out: list of (string, string);
+	for(l := headers; l != nil; l = tl l){
+		(k, v) := hd l;
+		lk := tolower(k);
+		if(lk == "authorization" || lk == "cookie" || lk == "proxy-authorization")
+			continue;
+		out = (k, v) :: out;
+	}
+	# Preserve original order
+	rev: list of (string, string);
+	for(l = out; l != nil; l = tl l)
+		rev = hd l :: rev;
+	return rev;
+}
+
 append_bytes(buf: array of byte, n: int, src: array of byte, sn: int, maxb: int): (array of byte, int)
 {
 	if(sn <= 0) return (buf, n);
@@ -291,6 +308,7 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 	cur_url := url;
 	cur_method := method;
 	cur_body := reqbody;
+	cur_headers := headers;
 
 	for(hop := 0; hop <= MAX_REDIRECTS; hop++){
 		(scheme, host, port, path, perr) := parse_url(cur_url);
@@ -318,23 +336,23 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 
 		req := cur_method + " " + path + " HTTP/1.1\r\n";
 		req += "Host: " + hosthdr + "\r\n";
-		if(!has_header(headers, "User-Agent"))
+		if(!has_header(cur_headers, "User-Agent"))
 			req += "User-Agent: " + DEF_UA + "\r\n";
-		if(!has_header(headers, "Accept"))
+		if(!has_header(cur_headers, "Accept"))
 			req += "Accept: */*\r\n";
-		if(!has_header(headers, "Accept-Encoding")){
+		if(!has_header(cur_headers, "Accept-Encoding")){
 			if(inflate != nil)
 				req += "Accept-Encoding: gzip\r\n";
 			else
 				req += "Accept-Encoding: identity\r\n";
 		}
 		req += "Connection: close\r\n";
-		for(l := headers; l != nil; l = tl l){
+		for(l := cur_headers; l != nil; l = tl l){
 			(k, v) := hd l;
 			req += k + ": " + v + "\r\n";
 		}
 		if(cur_body != nil && len cur_body > 0){
-			if(!has_header(headers, "Content-Length"))
+			if(!has_header(cur_headers, "Content-Length"))
 				req += sys->sprint("Content-Length: %d\r\n", len cur_body);
 		}
 		req += "\r\n";
@@ -434,11 +452,18 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 		if(stline == "")
 			return (nil, "missing HTTP status line from " + host);
 
-		# Handle redirects
+		# Handle redirects (block HTTPS -> HTTP downgrade & strip credentials cross-origin)
 		if((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && location != ""){
 			next_url := resolve_redirect(cur_url, location);
 			if(next_url == "")
 				return (nil, "invalid redirect from " + cur_url);
+			(nscheme, nhost, nport, nil, nerr) := parse_url(next_url);
+			if(nerr != nil)
+				return (nil, "invalid redirect target: " + nerr);
+			if(scheme == "https" && nscheme != "https")
+				return (nil, "refused insecure redirect downgrade from https to " + nscheme);
+			if(nscheme != scheme || tolower(nhost) != tolower(host) || nport != port)
+				cur_headers = strip_sensitive_headers(cur_headers);
 			cur_url = next_url;
 			if(code == 303 || ((code == 301 || code == 302) && cur_method == "POST")){
 				cur_method = "GET";
