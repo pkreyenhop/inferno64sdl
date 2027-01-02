@@ -173,7 +173,7 @@ Build a standalone macOS `Inferno64.app` bundle (with bundled `libSDL3` and clea
 ./scripts/package-macos-app.sh
 open dist/Inferno64.app
 ```
-Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/release.yml), which builds, runs `./test-all.sh`, and publishes macOS (`arm64` `.app`) and Linux (`amd64`) release tarballs to GitHub Releases.
+Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/release.yml) (SHA-pinned Actions), which builds, runs `./test-all.sh`, and publishes macOS (`arm64` `.app`) and Linux (`amd64`) release tarballs with `SHA256SUMS` checksums to GitHub Releases.
 
 ---
 

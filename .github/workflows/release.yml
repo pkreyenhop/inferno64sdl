@@ -14,28 +14,33 @@ jobs:
     name: Package macOS (arm64)
     runs-on: macos-14
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install dependencies
         run: brew install sdl3 pkg-config bison
       - name: Build & test
         run: ./build.sh && ./test-all.sh
-      - name: Package Inferno64.app
+      - name: Package Inferno64.app & SHA256SUMS
         run: |
           VER="${GITHUB_REF_NAME#v}"
           [ -n "$VER" ] || VER="0.1.0"
           ./scripts/package-macos-app.sh "$VER"
-          tar -C dist -czf "inferno64sdl-${GITHUB_REF_NAME}-macos-arm64.tar.gz" Inferno64.app
+          ASSET="inferno64sdl-${GITHUB_REF_NAME}-macos-arm64.tar.gz"
+          tar -C dist -czf "$ASSET" Inferno64.app
+          shasum -a 256 "$ASSET" > "SHA256SUMS-macos-arm64.txt"
+          cat "SHA256SUMS-macos-arm64.txt"
       - name: Upload macOS release asset
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa1b2ef237fc2 # v2.2.1
         with:
-          files: inferno64sdl-*-macos-arm64.tar.gz
+          files: |
+            inferno64sdl-*-macos-arm64.tar.gz
+            SHA256SUMS-macos-arm64.txt
 
   release-linux:
     name: Package Linux (amd64)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -51,7 +56,7 @@ jobs:
           fi
       - name: Build & test
         run: ./build.sh && ./test-all.sh
-      - name: Package Linux tarball
+      - name: Package Linux tarball & SHA256SUMS
         run: |
           STAGE="dist/inferno64sdl-linux-amd64"
           mkdir -p "$STAGE/Linux/amd64/bin" "$STAGE/tmp" "$STAGE/usr/inferno/lib" "$STAGE/usr/inferno/reports"
@@ -60,9 +65,14 @@ jobs:
           for dir in Apps dis fonts icons lib man module mnt services; do
             [ -d "$dir" ] && cp -R "$dir" "$STAGE/$dir"
           done
-          tar -C dist -czf "inferno64sdl-${GITHUB_REF_NAME}-linux-amd64.tar.gz" inferno64sdl-linux-amd64
+          ASSET="inferno64sdl-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
+          tar -C dist -czf "$ASSET" inferno64sdl-linux-amd64
+          sha256sum "$ASSET" > "SHA256SUMS-linux-amd64.txt"
+          cat "SHA256SUMS-linux-amd64.txt"
       - name: Upload Linux release asset
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@c95fe1489396fe8a9eb87c0abf8aa1b2ef237fc2 # v2.2.1
         with:
-          files: inferno64sdl-*-linux-amd64.tar.gz
+          files: |
+            inferno64sdl-*-linux-amd64.tar.gz
+            SHA256SUMS-linux-amd64.txt
