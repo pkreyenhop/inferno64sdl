@@ -80,9 +80,33 @@ str_index(hay, needle: string): int
 	return -1;
 }
 
+has_ctl_chars(s: string): int
+{
+	for(i := 0; i < len s; i++){
+		c := s[i];
+		if(c == '\r' || c == '\n' || c == 0)
+			return 1;
+	}
+	return 0;
+}
+
+valid_hdr_name(k: string): int
+{
+	if(len k == 0)
+		return 0;
+	for(i := 0; i < len k; i++){
+		c := k[i];
+		if(c <= 32 || c >= 127 || c == ':')
+			return 0;
+	}
+	return 1;
+}
+
 # Parse http(s)://host[:port][/path] -> (scheme, host, port, path, err)
 parse_url(url: string): (string, string, string, string, string)
 {
+	if(has_ctl_chars(url))
+		return (nil, nil, nil, nil, "invalid control character in URL");
 	scheme := "";
 	rest := "";
 	if(len url >= 8 && tolower(url[0:8]) == "https://"){
@@ -304,6 +328,13 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 {
 	if(sys == nil) init();
 	if(maxbytes <= 0) maxbytes = DEF_MAXBYTES;
+	if(has_ctl_chars(method) || !valid_hdr_name(method))
+		return (nil, "invalid HTTP method");
+	for(hl0 := headers; hl0 != nil; hl0 = tl hl0){
+		(hk, hv) := hd hl0;
+		if(!valid_hdr_name(hk) || has_ctl_chars(hv))
+			return (nil, "invalid HTTP header: " + hk);
+	}
 
 	cur_url := url;
 	cur_method := method;
@@ -394,9 +425,9 @@ do_request(method, url: string, headers: list of (string, string), reqbody: arra
 					}
 				}
 				if(hend < 0){
-					for(i := 0; i + 1 < rn; i++){
-						if(raw[i] == byte '\n' && raw[i+1] == byte '\n'){
-							hend = i; bstart = i + 2; break;
+					for(j := 0; j + 1 < rn; j++){
+						if(raw[j] == byte '\n' && raw[j+1] == byte '\n'){
+							hend = j; bstart = j + 2; break;
 						}
 					}
 				}
