@@ -1,0 +1,72 @@
+.TH FINANCE-INIT 1
+.SH NAME
+finance-init \- scaffold, validate, and diagnose Finance Suite configs and 9P mesh
+.SH SYNOPSIS
+.B finance-init
+[
+.B -c
+] [
+.B -f
+] [
+.B -t
+]
+.SH DESCRIPTION
+.I Finance-init
+prepares a fresh or existing
+.B inferno64sdl
+installation for the 9P/Styx Finance Suite:
+.IP \(bu 3
+Creates
+.B /usr/inferno/lib
+and
+.B /usr/inferno/reports
+if missing.
+.IP \(bu 3
+Copies any missing template files from
+.B /lib/finance/*.example
+into
+.B /usr/inferno/lib/
+without overwriting existing personal configurations.
+.IP \(bu 3
+Validates JSON syntax and rule count for
+.B spend_rules.json
+(via
+.IR spendrules )
+and checks TSV/key-value formatting for all remaining configs.
+.IP \(bu 3
+Probes all nine Finance 9P/Styx loopback TCP endpoints
+.RB ( /tmp/*.addr )
+and reports which peers are
+.BR LIVE ,
+.BR OFF ,
+or
+.BR STALE .
+.PP
+Options:
+.TP
+.B -c
+Check-only mode: validate existing configs and 9P peers without creating or modifying files.
+.TP
+.B -f
+Force-overwrite existing configs with the generic templates from
+.BR /lib/finance/ .
+.TP
+.B -t
+Run the built-in headless self-test in
+.B /tmp
+and exit.
+.SH FILES
+.TF /usr/inferno/lib/networth_accounts.tsv
+.TP
+.B /lib/finance/*.example
+Tracked generic configuration templates.
+.TP
+.B /usr/inferno/lib/*
+Private user configuration files (gitignored).
+.SH SOURCE
+.B /appl/cmd/finance-init.b
+.SH SEE ALSO
+.IR wm-improv (1),
+.IR wm-networth (1),
+.IR wm-spend (1),
+.IR wm-progress (1)
