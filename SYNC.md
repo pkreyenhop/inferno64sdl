@@ -110,10 +110,13 @@ chmod 600 ~/.config/inferno64-vault/key.txt
 ```
 
 ### Built-In Protections
+- **Safe config parsing**: `~/.config/inferno64-vault/config` is parsed as strict `KEY=VALUE` lines (never `source`d or `eval`ed), eliminating shell-injection risk.
+- **Strict keyfile permissions**: In `keyfile` mode, `vault.sh` refuses to run if `key.txt` is group- or world-readable (must be `600` or `400`).
+- **Tar-slip & symlink protection**: Before extracting on `pull`, `vault.sh` inspects every archive entry and aborts if any path escapes `usr/inferno/` (`..` or leading `/`) or contains symlinks, hardlinks, or special files.
+- **No plaintext in `/tmp`**: Temporary tarballs are created under `chmod 700` `~/.config/inferno64-vault/` with `umask 077` and deleted immediately after encryption/extraction; pre-pull safety backups are stored in `chmod 700` `~/.config/inferno64-vault/backups/` (`chmod 600`).
 - **Multi-PC conflict guard**: Before `push`, `vault.sh` runs `git fetch` and **refuses to push** if another PC pushed newer commits since your last `pull`. Run `./scripts/vault.sh pull` first, or pass `--force` only if you intentionally want to overwrite remote.
-- **Pre-pull safety backup**: Before overwriting `usr/inferno/`, `pull` saves a compressed backup of your existing local `usr/inferno/` to `/tmp/inferno_pre_pull_YYYYMMDD_HHMMSS.tar.gz` (`chmod 600`).
 - **Ciphertext verification**: `pull` verifies `vault.tar.gz.age`'s SHA-256 against `manifest.txt` before decrypting.
-- **Config validation**: After extracting, `pull` runs `finance-init -c` headlessly to verify all Finance JSON/TSV/KV configs.
+- **Config validation & least-privilege file modes**: After extracting, `pull` runs `finance-init -c` headlessly; `finance-init` and `spendrules` create personal files under `/usr/inferno/lib/` with `0600`/`0700` permissions.
 
 ---
 

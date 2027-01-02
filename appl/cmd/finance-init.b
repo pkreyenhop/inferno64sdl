@@ -112,7 +112,7 @@ ensure_dir(path: string)
 {
 	(ok, nil) := sys->stat(path);
 	if(ok < 0)
-		sys->create(path, Sys->OREAD, Sys->DMDIR | 8r775);
+		sys->create(path, Sys->OREAD, Sys->DMDIR | 8r700);
 }
 
 file_exists(path: string): int
@@ -126,7 +126,7 @@ copy_file(src, dst: string): string
 	in := sys->open(src, Sys->OREAD);
 	if(in == nil)
 		return sys->sprint("cannot open %s: %r", src);
-	out := sys->create(dst, Sys->OWRITE, 8r664);
+	out := sys->create(dst, Sys->OWRITE, 8r600);
 	if(out == nil)
 		return sys->sprint("cannot create %s: %r", dst);
 	buf := array[8192] of byte;

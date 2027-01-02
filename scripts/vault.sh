@@ -7,6 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 USR_DIR="$ROOT/usr/inferno"
 CFG_DIR="${INFERNO_VAULT_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/inferno64-vault}"
 CFG_FILE="$CFG_DIR/config"
+BACKUP_DIR="$CFG_DIR/backups"
 DEFAULT_VAULT_DIR="${INFERNO_VAULT_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/inferno64-vault}"
 DEFAULT_KEYFILE="$CFG_DIR/key.txt"
 AGE_BIN="${VAULT_AGE_BIN:-age}"
@@ -27,7 +28,8 @@ Commands:
       Encrypt usr/inferno/ -> vault.tar.gz.age, commit, and push to the private vault repo.
       Refuses to overwrite if another PC pushed newer commits unless --force is given.
   pull [--skip-session]
-      Pull latest vault.tar.gz.age, back up current usr/inferno/ to /tmp, decrypt, extract, and validate.
+      Pull latest vault.tar.gz.age, verify SHA-256 & archive paths, back up current usr/inferno/
+      to ~/.config/inferno64-vault/backups/ (chmod 700), decrypt, extract, and validate.
   status
       Show vault repo, encryption mode, last sync metadata, and remote sync state.
 EOF
@@ -38,9 +40,9 @@ require_age() {
         cat >&2 <<EOF
 Error: '$AGE_BIN' is not installed.
 Install age first:
-  macOS:        brew install age
-  Arch/Omarchy: sudo pacman -S age
-  Debian/Ubuntu:sudo apt-get install age
+  macOS:         brew install age
+  Arch/Omarchy:  sudo pacman -S age
+  Debian/Ubuntu: sudo apt-get install age
 EOF
         exit 1
     fi
@@ -56,29 +58,98 @@ sha256_file() {
     fi
 }
 
+file_mode_octal() {
+    if stat -f '%Lp' "$1" >/dev/null 2>&1; then
+        stat -f '%Lp' "$1"
+    else
+        stat -c '%a' "$1"
+    fi
+}
+
+check_keyfile_perms() {
+    kf="$1"
+    if [ ! -f "$kf" ]; then
+        echo "Error: keyfile $kf not found. Run './scripts/vault.sh keygen' or copy from password manager." >&2
+        exit 1
+    fi
+    perm="$(file_mode_octal "$kf")"
+    case "$perm" in
+        600|400) ;;
+        *)
+            echo "Error: keyfile $kf has overly open permissions ($perm); must be 600 or 400." >&2
+            echo "Fix with: chmod 600 \"$kf\"" >&2
+            exit 1
+            ;;
+    esac
+}
+
+validate_no_newline() {
+    if [ "$(printf '%s' "$1" | tr -d '\n\r')" != "$1" ]; then
+        echo "Error: invalid control character in config value." >&2
+        exit 1
+    fi
+}
+
+# Safe key=value parser (never executes or sources the config file)
 load_config() {
     if [ ! -f "$CFG_FILE" ]; then
         echo "Error: vault not initialized. Run: ./scripts/vault.sh init <private-git-url>" >&2
         exit 1
     fi
-    # shellcheck disable=SC1090
-    . "$CFG_FILE"
+    VAULT_REPO=""
+    VAULT_DIR=""
+    VAULT_MODE=""
+    VAULT_KEYFILE=""
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            ''|'#'*) continue ;;
+            VAULT_REPO=*)    VAULT_REPO="${line#VAULT_REPO=}" ;;
+            VAULT_DIR=*)     VAULT_DIR="${line#VAULT_DIR=}" ;;
+            VAULT_MODE=*)    VAULT_MODE="${line#VAULT_MODE=}" ;;
+            VAULT_KEYFILE=*) VAULT_KEYFILE="${line#VAULT_KEYFILE=}" ;;
+        esac
+    done < "$CFG_FILE"
+    if [ -z "$VAULT_REPO" ]; then
+        echo "Error: VAULT_REPO missing in $CFG_FILE" >&2
+        exit 1
+    fi
     VAULT_DIR="${VAULT_DIR:-$DEFAULT_VAULT_DIR}"
     VAULT_KEYFILE="${VAULT_KEYFILE:-$DEFAULT_KEYFILE}"
     VAULT_MODE="${VAULT_MODE:-passphrase}"
 }
 
 save_config() {
+    validate_no_newline "$VAULT_REPO"
+    validate_no_newline "$VAULT_DIR"
+    validate_no_newline "$VAULT_MODE"
+    validate_no_newline "$VAULT_KEYFILE"
     mkdir -p "$CFG_DIR"
     chmod 700 "$CFG_DIR"
     umask 077
-    cat > "$CFG_FILE" <<EOF
-VAULT_REPO="$VAULT_REPO"
-VAULT_DIR="$VAULT_DIR"
-VAULT_MODE="$VAULT_MODE"
-VAULT_KEYFILE="$VAULT_KEYFILE"
-EOF
+    printf 'VAULT_REPO=%s\nVAULT_DIR=%s\nVAULT_MODE=%s\nVAULT_KEYFILE=%s\n' \
+        "$VAULT_REPO" "$VAULT_DIR" "$VAULT_MODE" "$VAULT_KEYFILE" > "$CFG_FILE"
     chmod 600 "$CFG_FILE"
+}
+
+# Verify archive contains ONLY safe relative paths under usr/inferno/ with no symlinks/hardlinks
+verify_tar_safety() {
+    tf="$1"
+    bad="$(tar -tvzf "$tf" | awk '
+        {
+            mode = $1
+            path = $NF
+            # Reject symlinks, hardlinks, device nodes, FIFOs
+            t = substr(mode, 1, 1)
+            if (t != "-" && t != "d") { print "DISALLOWED_TYPE:" mode ":" $0; exit 1 }
+            # Strip leading ./ if present
+            sub(/^\.\//, "", path)
+            if (path ~ /^\// || path ~ /(^|\/)\.\.(\/|$)/) { print "PATH_TRAVERSAL:" path; exit 1 }
+            if (path != "usr/inferno" && path !~ /^usr\/inferno\//) { print "OUTSIDE_PREFIX:" path; exit 1 }
+        }
+    ' 2>&1)" || {
+        echo "Error: unsafe archive entry detected — aborting extraction ($bad)" >&2
+        exit 1
+    }
 }
 
 detect_emu() {
@@ -111,6 +182,7 @@ cmd_keygen() {
     mkdir -p "$(dirname "$kf")"
     chmod 700 "$(dirname "$kf")"
     if [ -f "$kf" ]; then
+        check_keyfile_perms "$kf"
         echo "Keyfile already exists at $kf (not overwriting)."
         pub="$(awk '/^# public key:/ {print $4}' "$kf")"
         echo "Public key: $pub"
@@ -171,8 +243,10 @@ cmd_init() {
     else
         echo "==> Cloning vault repository into $vdir..."
         mkdir -p "$(dirname "$vdir")"
+        umask 077
         git clone "$repo" "$vdir"
     fi
+    chmod 700 "$vdir"
 
     VAULT_REPO="$repo"
     VAULT_DIR="$vdir"
@@ -228,7 +302,9 @@ cmd_push() {
     fi
 
     umask 077
-    tmp_dir="$(mktemp -d /tmp/inferno_vault_push.XXXXXX)"
+    mkdir -p "$CFG_DIR"
+    chmod 700 "$CFG_DIR"
+    tmp_dir="$(mktemp -d "$CFG_DIR/push.XXXXXX")"
     trap 'rm -rf "$tmp_dir"' EXIT INT TERM
 
     tar_file="$tmp_dir/vault.tar.gz"
@@ -256,10 +332,7 @@ cmd_push() {
     fcount="$(tar -tzf "$tar_file" | grep -cv '/$' || true)"
 
     if [ "$VAULT_MODE" = "keyfile" ]; then
-        if [ ! -f "$VAULT_KEYFILE" ]; then
-            echo "Error: keyfile $VAULT_KEYFILE not found. Run './scripts/vault.sh keygen' or copy from password manager." >&2
-            exit 1
-        fi
+        check_keyfile_perms "$VAULT_KEYFILE"
         pub="$(awk '/^# public key:/ {print $4}' "$VAULT_KEYFILE")"
         if [ -z "$pub" ]; then
             echo "Error: could not read public key from $VAULT_KEYFILE" >&2
@@ -270,6 +343,8 @@ cmd_push() {
         echo "==> Encrypting vault with passphrase (age -p)..."
         "$AGE_BIN" -p -o "$enc_file" "$tar_file"
     fi
+    # Delete plaintext tarball immediately after encryption
+    rm -f "$tar_file"
 
     digest="$(sha256_file "$enc_file")"
     ts="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
@@ -330,27 +405,31 @@ cmd_pull() {
     fi
 
     umask 077
-    tmp_dir="$(mktemp -d /tmp/inferno_vault_pull.XXXXXX)"
+    mkdir -p "$CFG_DIR"
+    chmod 700 "$CFG_DIR"
+    tmp_dir="$(mktemp -d "$CFG_DIR/pull.XXXXXX")"
     trap 'rm -rf "$tmp_dir"' EXIT INT TERM
     tar_file="$tmp_dir/vault.tar.gz"
 
     if [ "$VAULT_MODE" = "keyfile" ]; then
-        if [ ! -f "$VAULT_KEYFILE" ]; then
-            echo "Error: keyfile $VAULT_KEYFILE not found. Copy it from your password manager first." >&2
-            exit 1
-        fi
+        check_keyfile_perms "$VAULT_KEYFILE"
         "$AGE_BIN" -d -i "$VAULT_KEYFILE" -o "$tar_file" "$enc_file"
     else
         echo "==> Decrypting vault with passphrase..."
         "$AGE_BIN" -d -o "$tar_file" "$enc_file"
     fi
 
-    # Safety backup of current local usr/inferno/ before extracting
+    # Verify archive paths & types before touching local usr/inferno/
+    verify_tar_safety "$tar_file"
+
+    # Private safety backup of existing local usr/inferno/ (inside chmod 700 $BACKUP_DIR, never /tmp)
     if [ -d "$USR_DIR" ]; then
-        bkp="/tmp/inferno_pre_pull_$(date '+%Y%m%d_%H%M%S').tar.gz"
-        tar -C "$ROOT" -czf "$bkp" usr/inferno
+        mkdir -p "$BACKUP_DIR"
+        chmod 700 "$BACKUP_DIR"
+        bkp="$(mktemp "$BACKUP_DIR/pre_pull_$(date '+%Y%m%d_%H%M%S').XXXXXX")"
         chmod 600 "$bkp"
-        echo "==> Backed up existing local usr/inferno/ to $bkp"
+        tar -C "$ROOT" -czf "$bkp" usr/inferno
+        echo "==> Backed up existing local usr/inferno/ to $bkp (chmod 600)"
     fi
 
     mkdir -p "$ROOT/usr"
@@ -359,6 +438,8 @@ cmd_pull() {
     else
         tar -C "$ROOT" -xzf "$tar_file"
     fi
+    rm -f "$tar_file"
+    chmod 700 "$USR_DIR" 2>/dev/null || true
 
     echo "==> Restored usr/inferno/ from encrypted vault."
 
@@ -378,7 +459,8 @@ cmd_status() {
     echo "  Mode:    $VAULT_MODE"
     if [ "$VAULT_MODE" = "keyfile" ]; then
         if [ -f "$VAULT_KEYFILE" ]; then
-            echo "  Keyfile: $VAULT_KEYFILE (present)"
+            perm="$(file_mode_octal "$VAULT_KEYFILE")"
+            echo "  Keyfile: $VAULT_KEYFILE (present, mode=$perm)"
         else
             echo "  Keyfile: $VAULT_KEYFILE (MISSING)"
         fi

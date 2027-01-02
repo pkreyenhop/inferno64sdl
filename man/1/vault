@@ -88,11 +88,15 @@ is specified.
 .TP
 .B pull \fR[--skip-session]\fP
 Pull the latest encrypted vault, verify its SHA-256 against
-.BR manifest.txt ,
-create a safety backup of the current local
+.B manifest.txt
+and validate that all archive entries stay under
+.B usr/inferno/
+with no symlinks or path traversal,
+create a private safety backup of the current local
 .B usr/inferno/
 under
-.BR /tmp/inferno_pre_pull_*.tar.gz ,
+.B ~/.config/inferno64-vault/backups/
+.RB ( "chmod 700/600" ),
 decrypt and extract into
 .BR usr/inferno/ ,
 and validate configs with

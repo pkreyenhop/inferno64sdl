@@ -320,7 +320,7 @@ RuleSet.serialize(rs: self ref RuleSet): string
 
 RuleSet.save(rs: self ref RuleSet, path: string): string
 {
-	fd := sys->create(path, Sys->OWRITE, 8r664);
+	fd := sys->create(path, Sys->OWRITE, 8r600);
 	if(fd == nil)
 		return sys->sprint("cannot write %s: %r", path);
 	b := array of byte rs.serialize();
