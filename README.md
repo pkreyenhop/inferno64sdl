@@ -27,7 +27,7 @@ Inferno represents services, devices, network interfaces, and application state 
 - **Modern window management (`appl/wm/wm.b`)**:
   - **Direct corner & edge resizing**: grab any window corner or edge to sweep-resize directly.
   - **Maximize / restore toggle (`+`)**: remembers the window's bounds and expands to fill the screen above the taskbar; clicking `+` again restores the previous size and position.
-  - **Automatic session persistence (`/usr/inferno/lib/wmsession`)**: automatically remembers open apps, exact window positions/sizes, and z-order across **Restart** and **Exit / reopen**.
+  - **Automatic session persistence (`/usr/inferno/lib/wmsession`)**: automatically remembers open apps, exact window positions/sizes, and z-order across **Restart** and **Exit / reopen**, clamping restored windows cleanly inside the usable desktop above the taskbar when moving to a smaller display.
 - **Pre-configured desktop (`lib/wmsetup`)**:
   - Restores your last session from `/usr/inferno/lib/wmsession` (or opens **Acme** and **Shell** on first boot)
   - **Charon** browser (Neutral Modern Light UI, Bitstream Vera `12–20 pt` page fonts, TLS 1.3, Gemini, Smart Omnibox with auto-HTTPS & DuckDuckGo Lite search, one-click Reader Mode, native **GitHub** & **Wikipedia** renderers, Bookmarks, HTML5 `#id` section jumping, `Ctrl+F` find-in-page, hover URL preview, and `/mnt/charon` 9P control reused by `wm/hn` & `wm/reddit`)

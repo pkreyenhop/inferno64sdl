@@ -314,16 +314,19 @@ handlerequest(win: ref Wmclient->Window, wmctxt: ref Wmcontext, c: ref Client, r
 		r.max.x = int hd args; args = tl args;
 		r.max.y = int hd args; args = tl args;
 		if(args != nil){
+			bounds := screen.image.r;
+			if(c != controller && (c.flags & Sticky) == 0)
+				bounds = maxrect();
 			case hd args{
 			"onscreen" =>
-				r = fitrect(r, screen.image.r);
+				r = fitrect(r, bounds);
 			"place" =>
-				r = fitrect(r, screen.image.r);
-				r = newrect(r, screen.image.r);
+				r = fitrect(r, bounds);
+				r = newrect(r, bounds);
 			"exact" =>
 				;
 			"max" =>
-				r = screen.image.r;			# XXX don't obscure toolbar?
+				r = bounds;
 			* =>
 				return "unkown placement method";
 			}
