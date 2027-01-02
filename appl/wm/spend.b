@@ -45,6 +45,9 @@ include "wmclient.m";
 	wmclient: Wmclient;
 	Window: import wmclient;
 include "keyboard.m";
+include "spendrules.m";
+	spendrules: Spendrules;
+	Rule, RuleSet: import spendrules;
 
 WmSpend: module
 {
@@ -95,15 +98,8 @@ SPEND_FS_NAMES := array[] of {
 	"summary", "categories", "monthly", "monthly_by_cat", "yearly", "transactions", "ctl", "event",
 };
 
-Rule: adt {
-	priority: int;
-	category: string;
-	rtype: string;		# expense, income, transfer, investment, one_off, excluded
-	amount_sign: string;	# "", "positive", "negative"
-	match_any: array of string;
-	match_groups: array of array of string;
-	exclude_any: array of string;
-};
+# Ruleset state (managed via Spendrules)
+ruleset: ref RuleSet;
 
 Txn: adt {
 	date: string;		# YYYY-MM-DD
@@ -267,6 +263,12 @@ init(ctxt: ref Draw->Context, argv: list of string)
 		raise "fail:load";
 	}
 	json->init(bufio);
+	spendrules = load Spendrules Spendrules->PATH;
+	if(spendrules == nil){
+		sys->fprint(sys->fildes(2), "wm/spend: cannot load %s: %r\n", Spendrules->PATH);
+		raise "fail:load";
+	}
+	spendrules->init();
 
 	loaded_files = array[0] of string;
 	txns = array[0] of ref Txn;
@@ -640,278 +642,24 @@ load_rules()
 
 load_rules_from(path: string)
 {
-	ib := bufio->open(path, Bufio->OREAD);
-	if(ib == nil){
-		rules = array[0] of ref Rule;
-		return;
-	}
-	(jv, err) := json->readjson(ib);
-	ib.close();
-	if(err != nil || jv == nil){
-		rules = array[0] of ref Rule;
-		return;
-	}
-	cs := jv.get("case_sensitive");
-	case_sensitive = (cs != nil && cs.istrue());
-	dc := jstr(jv, "default_category");
-	if(dc != "") default_cat = dc;
-	dt := jstr(jv, "default_type");
-	if(dt != "") default_type = dt;
-
-	up := !case_sensitive;
-	rv := jv.get("rules");
-	if(rv == nil){
-		rules = array[0] of ref Rule;
-		return;
-	}
-	pick ra := rv {
-	Array =>
-		out := array[len ra.a] of ref Rule;
-		cnt := 0;
-		for(i := 0; i < len ra.a; i++){
-			ro := ra.a[i];
-			pri := jint(ro, "priority");
-			cat := jstr(ro, "category");
-			rt := jstr(ro, "type");
-			sgn := jstr(ro, "amount_sign");
-			ma := jstr_arr(ro, "match_any", up);
-			mg := jgroups_arr(ro, "match_all_groups", up);
-			ex := jstr_arr(ro, "exclude_any", up);
-			if(cat != "")
-				out[cnt++] = ref Rule(pri, cat, rt, sgn, ma, mg, ex);
-		}
-		rules = out[0:cnt];
-		# Sort ascending by priority
-		for(i = 0; i < len rules; i++){
-			for(j := i + 1; j < len rules; j++){
-				if(rules[j].priority < rules[i].priority){
-					tmp := rules[i]; rules[i] = rules[j]; rules[j] = tmp;
-				}
-			}
-		}
-	* =>
-		rules = array[0] of ref Rule;
-	}
+	(rs, nil) := spendrules->load_from(path);
+	ruleset = rs;
+	case_sensitive = rs.case_sensitive;
+	default_cat = rs.default_cat;
+	default_type = rs.default_type;
+	rules = rs.rules;
 }
 
 classify(search: string, amount: real): (string, string)
 {
-	hay := search;
-	if(!case_sensitive)
-		hay = toupper(search);
-
-	for(i := 0; i < len rules; i++){
-		r := rules[i];
-		# Amount sign filter
-		if(r.amount_sign == "positive" && amount <= 0.0)
-			continue;
-		if(r.amount_sign == "negative" && amount >= 0.0)
-			continue;
-
-		# Check match_any or match_all_groups
-		matched := 0;
-		for(k := 0; k < len r.match_any; k++){
-			if(contains_sub(hay, r.match_any[k])){
-				matched = 1;
-				break;
-			}
-		}
-		if(!matched && len r.match_groups > 0){
-			for(g := 0; g < len r.match_groups; g++){
-				grp := r.match_groups[g];
-				all_ok := 1;
-				for(k = 0; k < len grp; k++){
-					if(!contains_sub(hay, grp[k])){
-						all_ok = 0;
-						break;
-					}
-				}
-				if(all_ok){
-					matched = 1;
-					break;
-				}
-			}
-		}
-		if(!matched)
-			continue;
-
-		# Check exclude_any
-		excluded := 0;
-		for(k = 0; k < len r.exclude_any; k++){
-			if(contains_sub(hay, r.exclude_any[k])){
-				excluded = 1;
-				break;
-			}
-		}
-		if(excluded)
-			continue;
-
-		return (r.category, r.rtype);
-	}
-	return (default_cat, default_type);
-}
-
-# --- Rule Learning & JSON Persistence ---
-
-json_escape(s: string): string
-{
-	out := "";
-	for(i := 0; i < len s; i++){
-		c := s[i];
-		case c {
-		'"'  => out += "\\\"";
-		'\\' => out += "\\\\";
-		'\n' => out += "\\n";
-		'\r' => out += "\\r";
-		'\t' => out += "\\t";
-		*    => out[len out] = c;
-		}
-	}
-	return out;
-}
-
-format_jstr_arr(a: array of string): string
-{
-	out := "[";
-	for(i := 0; i < len a; i++){
-		if(i > 0) out += ", ";
-		out += "\"" + json_escape(a[i]) + "\"";
-	}
-	out += "]";
-	return out;
-}
-
-serialize_rules(): string
-{
-	cs_s := "false";
-	if(case_sensitive) cs_s = "true";
-	out := "{\n";
-	out += "  \"version\": 1,\n";
-	out += "  \"case_sensitive\": " + cs_s + ",\n";
-	out += "  \"default_category\": \"" + json_escape(default_cat) + "\",\n";
-	out += "  \"default_type\": \"" + json_escape(default_type) + "\",\n";
-	out += "  \"rules\": [\n";
-	for(i := 0; i < len rules; i++){
-		r := rules[i];
-		out += "    {\n";
-		out += sys->sprint("      \"priority\": %d,\n", r.priority);
-		out += "      \"category\": \"" + json_escape(r.category) + "\",\n";
-		out += "      \"type\": \"" + json_escape(r.rtype) + "\",\n";
-		sgn := r.amount_sign;
-		if(sgn == "") sgn = "any";
-		out += "      \"amount_sign\": \"" + json_escape(sgn) + "\",\n";
-		if(len r.exclude_any > 0)
-			out += "      \"exclude_any\": " + format_jstr_arr(r.exclude_any) + ",\n";
-		if(len r.match_groups > 0){
-			out += "      \"match_all_groups\": [";
-			for(g := 0; g < len r.match_groups; g++){
-				if(g > 0) out += ", ";
-				out += format_jstr_arr(r.match_groups[g]);
-			}
-			out += "],\n";
-		}
-		out += "      \"match_any\": " + format_jstr_arr(r.match_any) + "\n";
-		if(i + 1 < len rules)
-			out += "    },\n";
-		else
-			out += "    }\n";
-	}
-	out += "  ]\n";
-	out += "}\n";
-	return out;
-}
-
-save_rules_to(path: string): string
-{
-	fd := sys->create(path, Sys->OWRITE, 8r664);
-	if(fd == nil)
-		return sys->sprint("cannot write %s: %r", path);
-	b := array of byte serialize_rules();
-	if(sys->write(fd, b, len b) != len b)
-		return sys->sprint("short write %s: %r", path);
-	return nil;
-}
-
-str_ends_ci(s, suf: string): int
-{
-	if(len s < len suf) return 0;
-	return toupper(s[len s - len suf:]) == toupper(suf);
+	if(ruleset == nil)
+		return (default_cat, default_type);
+	return ruleset.classify(search, amount);
 }
 
 suggest_keyword(desc: string): string
 {
-	s := trim_str(desc);
-	# Strip common bank/CC transaction suffixes
-	sufs := array[] of {
-		" - BILL PAYMENT", " - EFTPOS TRANSACTION", " - DIRECT CREDIT",
-		" - DIRECT DEBIT", " - AUTOMATIC PAYMENT", " - ONLINE BANKING",
-		" - PAYMENT", " - TELLER", " - ATM",
-	};
-	for(i := 0; i < len sufs; i++){
-		if(str_ends_ci(s, sufs[i])){
-			s = trim_str(s[0:len s - len sufs[i]]);
-			break;
-		}
-	}
-	# Strip glued leading 3..6 digit prefix when directly followed by a letter (e.g. 3711Wellington Water)
-	nd := 0;
-	while(nd < len s && s[nd] >= '0' && s[nd] <= '9')
-		nd++;
-	if(nd >= 3 && nd <= 6 && nd < len s && ((s[nd] >= 'A' && s[nd] <= 'Z') || (s[nd] >= 'a' && s[nd] <= 'z')))
-		s = s[nd:];
-	# Collapse repeated whitespace
-	clean := "";
-	prev_sp := 0;
-	for(i = 0; i < len s; i++){
-		ch := s[i];
-		if(ch == ' ' || ch == '\t'){
-			if(!prev_sp){
-				clean[len clean] = ' ';
-				prev_sp = 1;
-			}
-		} else {
-			clean[len clean] = ch;
-			prev_sp = 0;
-		}
-	}
-	s = trim_str(clean);
-	# Strip trailing 3-letter country codes
-	ccs := array[] of { " NZL", " AUS", " USA", " GBR", " HKG", " SGP" };
-	for(i = 0; i < len ccs; i++){
-		if(str_ends_ci(s, ccs[i])){
-			s = trim_str(s[0:len s - len ccs[i]]);
-			break;
-		}
-	}
-	if(!case_sensitive)
-		s = toupper(s);
-	return s;
-}
-
-arr_has_str(a: array of string, s: string): int
-{
-	for(i := 0; i < len a; i++)
-		if(a[i] == s) return 1;
-	return 0;
-}
-
-arr_add_str(a: array of string, s: string): array of string
-{
-	if(arr_has_str(a, s)) return a;
-	na := array[len a + 1] of string;
-	if(len a > 0) na[0:] = a;
-	na[len a] = s;
-	return na;
-}
-
-arr_rm_str(a: array of string, s: string): array of string
-{
-	if(!arr_has_str(a, s)) return a;
-	na := array[len a] of string;
-	k := 0;
-	for(i := 0; i < len a; i++)
-		if(a[i] != s) na[k++] = a[i];
-	return na[0:k];
+	return spendrules->suggest_keyword(desc, case_sensitive);
 }
 
 count_kw_matches(kw: string): int
@@ -930,54 +678,20 @@ count_kw_matches(kw: string): int
 
 learn_rule(kw: string, target_idx: int, sample: ref Txn, save_path: string): (int, string)
 {
-	q := trim_str(kw);
-	if(q == "")
-		return (0, "Keyword cannot be empty");
-	if(target_idx < 0 || target_idx >= len rules)
-		return (0, "Select a target category");
-	if(!case_sensitive)
-		q = toupper(q);
-
-	target := rules[target_idx];
-	# Remove exact keyword from any other rule so it is not shadowed
-	for(i := 0; i < len rules; i++){
-		if(i != target_idx)
-			rules[i].match_any = arr_rm_str(rules[i].match_any, q);
-	}
-	target.exclude_any = arr_rm_str(target.exclude_any, q);
-	target.match_any = arr_add_str(target.match_any, q);
-
-	# Ensure sample transaction actually lands in target (add exclude_any to any higher-priority interceptor)
+	if(ruleset == nil)
+		return (0, "No ruleset loaded");
+	s_search := "";
+	s_amt := 0.0;
 	if(sample != nil){
-		if(target.amount_sign == "negative" && sample.amount > 0.0)
-			target.amount_sign = "any";
-		else if(target.amount_sign == "positive" && sample.amount < 0.0)
-			target.amount_sign = "any";
-		for(pass := 0; pass < 4; pass++){
-			(got_cat, nil) := classify(sample.search, sample.amount);
-			if(got_cat == target.category)
-				break;
-			did_fix := 0;
-			for(j := 0; j < len rules; j++){
-				if(j == target_idx) continue;
-				if(rules[j].category == got_cat && rules[j].priority <= target.priority){
-					rules[j].exclude_any = arr_add_str(rules[j].exclude_any, q);
-					did_fix = 1;
-					break;
-				}
-			}
-			if(!did_fix) break;
-		}
+		s_search = sample.search;
+		s_amt = sample.amount;
 	}
-
-	if(save_path != ""){
-		serr := save_rules_to(save_path);
-		if(serr != nil)
-			return (0, serr);
-	}
-
+	err := ruleset.learn(kw, target_idx, s_search, s_amt, save_path);
+	if(err != nil)
+		return (0, err);
+	rules = ruleset.rules;
 	changed := 0;
-	for(i = 0; i < len txns; i++){
+	for(i := 0; i < len txns; i++){
 		(nc, nt) := classify(txns[i].search, txns[i].amount);
 		if(txns[i].category != nc || txns[i].rtype != nt){
 			txns[i].category = nc;

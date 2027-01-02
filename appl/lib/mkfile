@@ -120,6 +120,7 @@ TARG=\
 	slip.dis\
 	smtp.dis\
 	sort.dis\
+	spendrules.dis\
 	ssl.dis\
 	string.dis\
 	strinttab.dis\
@@ -252,6 +253,7 @@ csv.dis: $ROOT/module/csv.m
 httpget.dis: $ROOT/module/httpget.m
 fin9p.dis: $ROOT/module/fin9p.m
 finui.dis: $ROOT/module/finui.m
+spendrules.dis: $ROOT/module/spendrules.m
 json.dis: $ROOT/module/json.m
 lists.dis:	$ROOT/module/lists.m
 vac.dis:	$ROOT/module/vac.m $ROOT/module/venti.m

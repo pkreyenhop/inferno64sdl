@@ -171,7 +171,7 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | `appl/wm/networth.b`, `Apps/!NetWorth/` | Net Worth tracker with 7 milestones (`1M NZD/AUD/USD/EUR/CHF/GBP`, `2M NZD`), `/mnt/currency` + `/mnt/property` sync, and `/mnt/networth` |
 | `appl/wm/property.b`, `Apps/!Property/` | NZ Property Tracker (3-portal blend + ~20Y Homes.co.nz CV/Sales timeline, `1Y`–`All`) serving `/mnt/property` |
 | `appl/wm/spend.b`, `lib/spend_rules.json`, `Apps/!Spend/` | Bank & CC CSV classifier with 5 sortable views (**Categories**, **Monthly**, **By Cat/Mo**, **Yearly**, **Transactions**), `/mnt/spend` 9P FS, and Improv sync |
-| `Apps/!Finance/`, `FINANCE_APPS.md`, `appl/lib/fin{9p,ui}.b` | **Finance → Launch All** launcher, shared 9P/Styx & UI Finance libraries (`fin9p`, `finui`), and developer guide |
+| `Apps/!Finance/`, `FINANCE_APPS.md`, `appl/lib/{fin9p,finui,spendrules}.b` | **Finance → Launch All** launcher, shared 9P/Styx, UI, and spending-rules libraries, and developer guide |
 | `Limbo.md`, `LIMBO_STYLE_GUIDE.md`, `STYLE_GUIDE.md` | Limbo snags/gotchas guide, Limbo code style guide, and Neutral Modern Light UI/UX style guide |
 | `appl/wm/pleasant.b`, `appl/cmd/pleasant.b`, `Apps/!Pleasant/` | NZ Weather Pleasantness GUI (`wm/pleasant`) and CLI (`pleasant`) across 17 NZ cities |
 | `appl/wm/mandelbrot.b` | Interactive graphical Mandelbrot viewer |

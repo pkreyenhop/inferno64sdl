@@ -172,7 +172,7 @@ Every crash or hang we encountered while building the Finance suite came from vi
 
 ## 3. Step-by-Step Checklist for Adding a New Finance App
 
-> **Shared Finance Libraries**: Use `module/fin9p.m` (`appl/lib/fin9p.b`) to start a compliant local + loopback TCP 9P/Styx server (`fin9p->start(...)`, `fs.emit(...)`, `fs.shutdown()`, `fin9p->mount_peer(...)`) that automatically implements Rules 2, 3, 7, and 8 (as used in `appl/wm/currency.b`), and `module/finui.m` (`appl/lib/finui.b`) for the Neutral Modern Light palette, Vera fonts, and common UI helpers.
+> **Shared Finance Libraries**: Use `module/fin9p.m` (`appl/lib/fin9p.b`) to start a compliant local + loopback TCP 9P/Styx server (`fin9p->start(...)`, `fs.emit(...)`, `fs.shutdown()`, `fin9p->mount_peer(...)`) that automatically implements Rules 2, 3, 7, and 8 (used in `wm/currency`, `wm/inflation`, and `wm/progress`), `module/finui.m` (`appl/lib/finui.b`) for the Neutral Modern Light palette/fonts/helpers, and `module/spendrules.m` (`appl/lib/spendrules.b`) for JSON spending rule parsing, classification, keyword suggestion, and rule learning/reordering.
 
 1. **Create the Limbo source** at `appl/wm/<app>.b`:
    - Follow Rules 1–8 above and the visual/UX standards in [STYLE_GUIDE.md](STYLE_GUIDE.md).
