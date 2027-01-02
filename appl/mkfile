@@ -9,9 +9,11 @@ DIRS=\
 #	demo\
 	ebook\
 	grid\
+	improv\
 	lib\
 	math\
 #	mux\
+	sedit\
 	spree\
 	svc\
 	tiny\
