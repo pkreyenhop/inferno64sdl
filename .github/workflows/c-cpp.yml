@@ -1,4 +1,4 @@
-name: C/C++ CI
+name: Build & Self-Test CI
 
 on:
   push:
@@ -7,23 +7,76 @@ on:
     branches: [ "main" ]
 
 jobs:
-  build:
-
-    runs-on: ubuntu-latest
-
+  build-macos:
+    name: macOS (arm64 / SDL3)
+    runs-on: macos-14
     steps:
-    - uses: actions/checkout@v4
-    - name: install_deps
-      run: sudo apt-get install -y libx11-dev libxext-dev linux-libc-dev libpulse-dev
-    - name: objtype
-      run: echo "objtype=amd64" >> $GITHUB_ENV
-    - name: inferno_root
-      run: echo "ROOT=${{ github.workspace }}" >> $GITHUB_ENV
-    - name: update_path
-      run: echo "$ROOT/Linux/$objtype/bin" >> $GITHUB_PATH
-    - name: build_mk
-      run: ./makemk.sh
-    - name: mk_dirs
-      run: mk mkdirs
-    - name: mk_install
-      run: mk install
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: brew install sdl3 pkg-config bison
+      - name: Full build
+        run: ./build.sh
+      - name: Verify compiled !App targets
+        run: |
+          python3 - <<'EOF'
+          import glob, os, re, sys
+          missing = []
+          # Legacy upstream bundles without local sources (cleaned up separately)
+          skip = {"wm/tkcalc", "wm/cards", "wm/vixen"}
+          for p in sorted(glob.glob("Apps/!*/!Run")):
+              for line in open(p):
+                  line = line.strip()
+                  if not line or line.startswith(("#", "load ", "if ", "mount ", "}", "sleep ", "/lib/wmapp")):
+                      continue
+                  m = re.match(r"wm/bsh -c (\S+)", line)
+                  cmd = m.group(1) if m else line.split()[0]
+                  if cmd in skip:
+                      continue
+                  dis = f"dis/{cmd}.dis"
+                  if not os.path.exists(dis):
+                      missing.append((p, cmd, dis))
+          if missing:
+              for p, cmd, dis in missing:
+                  print(f"MISSING: {p} -> {cmd} ({dis})", file=sys.stderr)
+              sys.exit(1)
+          print("All !App targets verified.")
+          EOF
+      - name: Run headless self-tests
+        run: |
+          OUT="$(SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 MacOSX/arm64/bin/emu -r "$PWD" /dis/sh.dis -c '
+          load std
+          wm/improv -t && wm/currency -t && wm/inflation -t && wm/networth -t && wm/property -t && wm/spend -t && wm/progress -t && wm/pdf -t && echo ALL_SELFTESTS_PASSED
+          echo halt > /dev/sysctl
+          ')"
+          echo "$OUT"
+          echo "$OUT" | grep -q "ALL_SELFTESTS_PASSED"
+
+  build-linux:
+    name: Linux (amd64 / SDL3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git pkg-config cmake libpulse-dev libx11-dev libxext-dev
+          if apt-cache show libsdl3-dev >/dev/null 2>&1; then
+            sudo apt-get install -y libsdl3-dev
+          else
+            git clone --depth 1 --branch release-3.2.8 https://github.com/libsdl-org/SDL.git /tmp/SDL3
+            cmake -S /tmp/SDL3 -B /tmp/SDL3/build -DCMAKE_BUILD_TYPE=Release -DSDL_TESTS=OFF
+            cmake --build /tmp/SDL3/build -j"$(nproc)"
+            sudo cmake --install /tmp/SDL3/build
+            sudo ldconfig
+          fi
+      - name: Full build
+        run: ./build.sh
+      - name: Run headless self-tests
+        run: |
+          OUT="$(SDL_VIDEODRIVER=dummy INFERNO_FULLSCREEN=0 Linux/amd64/bin/emu -r "$PWD" /dis/sh.dis -c '
+          load std
+          wm/improv -t && wm/currency -t && wm/inflation -t && wm/networth -t && wm/property -t && wm/spend -t && wm/progress -t && wm/pdf -t && echo ALL_SELFTESTS_PASSED
+          echo halt > /dev/sysctl
+          ')"
+          echo "$OUT"
+          echo "$OUT" | grep -q "ALL_SELFTESTS_PASSED"

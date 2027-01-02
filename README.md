@@ -148,7 +148,7 @@ Plan9/amd64/bin/emu -r `{pwd} /dis/wm/wm.dis
 | Path | Description |
 | :--- | :--- |
 | `start-inferno.sh` | Startup script (defaults to native SDL3 fullscreen `wm/wm`, `-pimage=256m`, `--clean`, restart loop) |
-| `build.sh`, `build-9front.rc` | Unified automated build script for macOS/Linux (`arm64`/`amd64`) and native 9front `amd64` build script |
+| `build.sh`, `build-9front.rc`, `.github/workflows/c-cpp.yml` | Automated build scripts for macOS/Linux/9front and GitHub Actions CI (SDL3 builds, `!App` target check, and headless `-t` self-tests) |
 | `emu/port/win-sdl3.c` | Shared native SDL3 display, input, cursor, and clipboard backend (macOS & Linux) |
 | `module/httpget.m`, `appl/lib/httpget.b`, `appl/cmd/hget.b` | Pure-Limbo HTTP/HTTPS client (`$Tls` + `Dial` + `gzip`) and `hget` CLI used by all network apps |
 | `appl/wm/wm.b`, `appl/lib/titlebar.b`, `appl/wm/toolbar.b` | Window manager (corner/edge resize, `+` maximize toggle, session persistence), dark title bars, and taskbar |
